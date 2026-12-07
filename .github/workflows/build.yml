@@ -70,7 +70,10 @@ jobs:
           SIGNING=$([ "$HAVE_KEY" = "true" ] && echo release || echo debug)
           gh release view latest >/dev/null 2>&1 || gh release create latest --prerelease --target "$GITHUB_SHA" --title "Latest build" --notes "Rolling build from main"
           # Reject stale publications: an older run that finishes late must not replace a newer build.
-          CURRENT=$(gh release download latest -p version.json -O - 2>/dev/null | python3 -c "import json,sys; print(json.load(sys.stdin).get('versionCode',0))" 2>/dev/null || echo 0)
+          rm -rf /tmp/rel && mkdir -p /tmp/rel
+          gh release download latest -p version.json -D /tmp/rel 2>/dev/null || true
+          CURRENT=$(python3 -c "import json; print(json.load(open('/tmp/rel/version.json')).get('versionCode',0))" 2>/dev/null || echo 0)
+          echo "Published build: $CURRENT, this build: $CODE"
           if [ "$CURRENT" -ge "$CODE" ]; then echo "Release already has build $CURRENT >= $CODE; not publishing"; exit 0; fi
           # 1) versioned APK (immutable name), 2) convenience alias, 3) manifest LAST so it never points at a missing file.
           VAPK="FieldSurveyCamera-build-$CODE.apk"
