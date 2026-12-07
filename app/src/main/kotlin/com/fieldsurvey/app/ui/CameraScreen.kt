@@ -149,6 +149,23 @@ fun CameraScreen(
     val markers by c.markers.markers.collectAsStateWithLifecycle()
     val activeMarker by c.markers.active.collectAsStateWithLifecycle()
     var pins by remember { mutableStateOf(listOf<ArPin>()) }
+    // Repeat Photo (reference chosen in Gallery detail)
+    val repeatRef by c.pipeline.repeatReference.collectAsStateWithLifecycle()
+    var repeatOpacity by remember { mutableStateOf(0.5f) }
+    var repeatShown by remember { mutableStateOf(true) }
+    var repeatAppliedFor by remember { mutableStateOf<String?>(null) }
+    var repeatLive by remember { mutableStateOf<com.fieldsurvey.core.RepeatSection?>(null) }
+    var refPin by remember { mutableStateOf<ArPin?>(null) }
+    var refMissing by remember { mutableStateOf(false) }
+    val refImage by produceState<Bitmap?>(null, repeatRef?.captureId) {
+        val ref = repeatRef
+        value = if (ref == null) null else withContext(Dispatchers.IO) {
+            val f = c.storage.original(c.repository.baseOf(ref))
+            val bmp = try { ImageLoading.loadUpright(f, ref.image.exifOrientation, 1600) } catch (e: Exception) { null }
+            refMissing = bmp == null
+            bmp
+        }
+    }
     var guideLine by remember { mutableStateOf<String?>(null) }
     // guided orbit
     var orbitMenu by remember { mutableStateOf(false) }
@@ -213,6 +230,19 @@ fun CameraScreen(
                     ArPin("${m.name} ${distLabel(la.distanceM)}", u, v, la.elevationDeg == null, m.id == c.markers.active.value)
                 }
             }
+            // Repeat Photo: live differences from the reference (capture-rotation pose, like the saved roll) and where its centre is
+            val ref = c.pipeline.repeatReference.value
+            repeatLive = ref?.let { rf -> record?.let { com.fieldsurvey.core.RepeatPhoto.compare(rf, it) } }
+            refPin = if (ref == null || el == null || rl == null || fv == null) null else {
+                val useT = ref.orientation.trueBearingCorrectedDeg != null && tb != null
+                val rb = if (useT) ref.orientation.trueBearingCorrectedDeg else ref.orientation.magneticBearingCorrectedDeg
+                val cb = if (useT) tb else display.magneticBearing
+                val re = ref.orientation.elevationCorrectedDeg
+                if (rb == null || cb == null || re == null) null else {
+                    val (hF, vF) = com.fieldsurvey.core.ScreenMapping.screenFov(fv.first, fv.second, land)
+                    com.fieldsurvey.core.ViewGeometry.project(cb, el, rl, hF, vF, rb, re)?.let { (u, v) -> ArPin("reference centre", u, v, false, true) }
+                }
+            }
             guideLine = c.markers.active.value?.let { id -> c.markers.markers.value.firstOrNull { it.id == id } }?.let { m ->
                 if (here == null) "→ ${m.name}: waiting for GPS" else {
                     val la = com.fieldsurvey.core.MarkerMath.lookAngle(here.lat, here.lon, here.altMsl, m.latitude, m.longitude, m.altitudeMslM)
@@ -234,6 +264,21 @@ fun CameraScreen(
             }
             delay(100)
         }
+    }
+    fun restoreReferenceView(ref: CaptureRecord) {
+        val z = com.fieldsurvey.core.RepeatPhoto.targetZoom(ref, c.engine.mainEquivalentFocalMm)
+        if (z == null) { message = "The reference has no saved zoom: match the framing by eye"; return }
+        val got = c.engine.restoreView(ref.camera.cameraId, z)
+        message = when {
+            got == null -> "Camera not ready (or recording): lens and zoom not changed"
+            kotlin.math.abs(got - z) > 0.05 -> String.format(Locale.ROOT, "The reference zoom %.1f× is outside this camera's range: set to %.1f×", z, got)
+            else -> String.format(Locale.ROOT, "Lens and zoom restored from the reference: %.1f× (%.0f mm equiv.)", z, ref.camera.equivalentFocalMm ?: 0.0)
+        }
+    }
+    LaunchedEffect(repeatRef?.captureId, st.bound) {
+        val ref = repeatRef
+        if (ref == null) { repeatAppliedFor = null; refPin = null; repeatLive = null; return@LaunchedEffect }
+        if (st.bound && repeatAppliedFor != ref.captureId) { repeatAppliedFor = ref.captureId; repeatShown = true; restoreReferenceView(ref) }
     }
     LaunchedEffect(message) { if (message != null) { delay(6000); message = null } }
     // Live crosshair estimate: only when the user switched it on; computed off the main thread twice a second.
@@ -273,6 +318,7 @@ fun CameraScreen(
                     }
                     message = when (outcome) {
                         is CaptureOutcome.Saved -> "Saved ${outcome.record.originalFilename}" +
+                            (outcome.record.repeat?.let { " (repeat of ${it.referenceFilename})" } ?: "") +
                             (if (outcome.warnings.isNotEmpty()) "\n⚠ " + outcome.warnings.joinToString("\n⚠ ") else "")
                         is CaptureOutcome.Failed -> "⚠ ${outcome.message}"
                     }
@@ -352,12 +398,17 @@ fun CameraScreen(
                     },
             )
             freeze?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+            val ref = repeatRef; val refBmp = refImage
+            if (ref != null && refBmp != null && repeatShown) {
+                RepeatReferenceImage(refBmp, ref, imageAspect, fov?.let { com.fieldsurvey.core.ScreenMapping.screenFov(it.first, it.second, landscape) },
+                    com.fieldsurvey.core.RepeatPhoto.quarterTurns(c.rotationProvider(), ScreenRotation.fromSurfaceRotation(surfaceRotation())), repeatOpacity)
+            }
             PreviewGraphics(
                 imageAspect = imageAspect, screenFov = fov?.let { com.fieldsurvey.core.ScreenMapping.screenFov(it.first, it.second, landscape) },
                 elevation = display.elevation, roll = display.roll,
                 showGrid = settings.showGrid, showHorizon = settings.showHorizon, reticle = settings.reticle,
                 focusPoint = focusPoint, focusLocked = st.focusLocked,
-                pins = pins, night = settings.nightMode,
+                pins = pins + listOfNotNull(refPin), night = settings.nightMode,
             )
             if (shutterFlash) Box(Modifier.fillMaxSize().background(Color(0x55FFFFFF)))
             if (countdown > 0) Text("$countdown", color = Color.White, fontSize = 96.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center))
@@ -397,6 +448,17 @@ fun CameraScreen(
                 voice.recordingFor?.let { b ->
                     val s = (android.os.SystemClock.elapsedRealtime() - voice.startedElapsedMs) / 1000
                     Banner("● Recording voice note for $b  ${s / 60}:${"%02d".format(s % 60)}  (tap Voice to stop)", HudColors.Warn)
+                }
+                if (settings.cameraSettingsDisplay && settings.cameraDisplayItems.isNotEmpty()) {
+                    Banner("Camera  " + com.fieldsurvey.core.CameraSettingsText.line(settings.cameraDisplayItems, liveCameraSection(c), st.zoom), HudColors.Text)
+                    repeatRef?.let { rf -> Banner("Ref     " + com.fieldsurvey.core.CameraSettingsText.line(settings.cameraDisplayItems, rf.camera,
+                        com.fieldsurvey.core.RepeatPhoto.targetZoom(rf, c.engine.mainEquivalentFocalMm)), HudColors.Accent) }
+                }
+                repeatRef?.let { rf ->
+                    RepeatPanel(rf, repeatLive, imageMissing = refMissing,
+                        opacity = repeatOpacity, shown = repeatShown, onOpacity = { repeatOpacity = it }, onToggleShown = { repeatShown = !repeatShown },
+                        onRestoreZoom = { restoreReferenceView(rf) },
+                        onExit = { c.pipeline.repeatReference.value = null; message = "Repeat Photo off" })
                 }
                 message?.let { Banner(it, HudColors.Text) }
                 orbit?.let { tr ->
@@ -502,6 +564,14 @@ fun CameraScreen(
             dismissButton = { TextButton({ title = ""; notes = ""; c.pipeline.pendingTitle = null; c.pipeline.pendingNotes = null; showNote = false }) { Text("Clear") } },
         )
     }
+}
+
+/** The camera's settings right now, in the record's shape so the display line can show live and reference values alike. */
+private fun liveCameraSection(c: AppContainer): com.fieldsurvey.core.CameraSection {
+    val fs = c.engine.frameSettings(); val lr = c.engine.lastResult
+    return com.fieldsurvey.core.CameraSection(null, null, null, null, null, null, lr?.exposureTimeNs?.let { it / 1e9 }, lr?.iso, null,
+        lensLabel = fs.lensLabel, equivalentFocalMm = fs.equivalentFocalMm, exposureMode = fs.exposureMode, focusMode = fs.focusMode,
+        focusDistanceDiopters = fs.focusDistanceDiopters ?: lr?.focusDistanceDiopters?.toDouble(), whiteBalance = fs.whiteBalance)
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

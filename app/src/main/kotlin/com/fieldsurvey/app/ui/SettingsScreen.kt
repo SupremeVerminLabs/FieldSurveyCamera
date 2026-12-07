@@ -145,6 +145,14 @@ private fun SettingsTab(c: AppContainer) {
         SwitchRow("Compass heading tape", s.showHeadingTape) { v -> c.settings.update { it.copy(showHeadingTape = v) } }
         SwitchRow("Artificial horizon / pitch ladder", s.showHorizon) { v -> c.settings.update { it.copy(showHorizon = v) } }
         SwitchRow("Thirds grid", s.showGrid) { v -> c.settings.update { it.copy(showGrid = v) } }
+        CheckRow("Camera settings display (one line on the camera screen)", s.cameraSettingsDisplay) { v -> c.settings.update { it.copy(cameraSettingsDisplay = v) } }
+        if (s.cameraSettingsDisplay) Column(Modifier.padding(start = 24.dp)) {
+            com.fieldsurvey.core.CameraDisplayItem.values().forEach { item ->
+                CheckRow(item.label, item in s.cameraDisplayItems) { v ->
+                    c.settings.update { it.copy(cameraDisplayItems = if (v) it.cameraDisplayItems + item else it.cameraDisplayItems - item) }
+                }
+            }
+        }
         CycleRow("Reticle", s.reticle.label) { c.settings.update { it.copy(reticle = ReticleStyle.values()[(it.reticle.ordinal + 1) % ReticleStyle.values().size]) } }
         OutlinedTextField(project, { project = it }, label = { Text("Project name for new captures") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         TextButton({ c.settings.update { it.copy(project = project.trim()) } }) { Text("Save project name") }
@@ -368,6 +376,14 @@ private fun SwitchRow(label: String, value: Boolean, onChange: (Boolean) -> Unit
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), fontSize = 14.sp)
         Switch(value, onChange)
+    }
+}
+
+@Composable
+private fun CheckRow(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.material3.Checkbox(value, onChange)
+        Text(label, Modifier.weight(1f), fontSize = 14.sp)
     }
 }
 

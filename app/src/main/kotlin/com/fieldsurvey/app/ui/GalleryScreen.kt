@@ -58,7 +58,7 @@ import kotlinx.coroutines.withContext
 private enum class SortMode(val label: String) { NEWEST("Newest first"), OLDEST("Oldest first"), BEARING("Bearing") }
 
 @Composable
-fun GalleryScreen(c: AppContainer, onBack: () -> Unit) {
+fun GalleryScreen(c: AppContainer, onBack: () -> Unit, onRepeat: (CaptureRecord) -> Unit = {}) {
     val snap by c.repository.state.collectAsStateWithLifecycle()
     val settings by c.settings.state.collectAsStateWithLifecycle()
     val exports = rememberExportActions(c)
@@ -93,7 +93,7 @@ fun GalleryScreen(c: AppContainer, onBack: () -> Unit) {
 
     val detail = detailId?.let { id -> snap.records.firstOrNull { it.captureId == id } }
     if (detail != null) {
-        DetailScreen(c, detail, onBack = { detailId = null })
+        DetailScreen(c, detail, onBack = { detailId = null }, onRepeat = onRepeat)
         return
     }
 

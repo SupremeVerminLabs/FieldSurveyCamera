@@ -94,6 +94,17 @@ Use a sighting you trust: a surveyed target, or a compass/map bearing to a dista
 - [ ] Take a 16:9 photo and a 4:3 photo of the same scene: the recorded horizontal field of view should be equal, vertical smaller for 16:9.
 - [ ] Google Earth: a photo taken with the phone deliberately rolled ~15° clockwise shows rolled the same way in the KMZ overlay.
 
+## O. Repeat Photo
+- [ ] Gallery › a photo › **Repeat this photo**: camera opens with the photo as a translucent overlay, upright, and the opacity slider changes it.
+- [ ] Take the reference at 3× (or with the telephoto). Repeat it: the zoom/lens comes back to the same value (message shows it).
+- [ ] Stand where the reference was taken and frame it: distant edges (ridge, roofline) in the overlay sit on the live ones across the **whole** frame, not just the centre.
+- [ ] Repeat a 4:3 reference with the camera set to 16:9 (and the reverse): the overlay still lines up (it is placed by angle).
+- [ ] Repeat a portrait reference while holding the phone in landscape: overlay still upright and aligned.
+- [ ] Turn until the "reference centre" pin sits on the crosshair: Δbearing and Δelevation read about 0 and turn green.
+- [ ] Take the repeat: the saved message says "repeat of …"; its detail screen shows "Repeat of …" and the metadata shows the REPEAT block.
+- [ ] Exit repeat: overlay and panel disappear; the next photo has no `repeat_of`.
+- [ ] Settings › Camera settings display on: the camera line shows lens/zoom, ISO/shutter, focus, WB; unticking an item removes it; while repeating a second "Ref" line shows the reference's values.
+
 ## I. Stability
 - [ ] 15 minutes of continuous camera use with the screen on: no crash, no heating warning, HUD keeps updating.
 - [ ] Background/foreground the app several times: camera re-binds, HUD resumes, GPS resumes.

@@ -60,6 +60,8 @@ class CapturePipeline(
     @Volatile var pendingTags: List<String> = emptyList()
     /** Set by the orbit guide for the next shot only: (group id, angle around the target). */
     @Volatile var pendingGroup: Pair<String, Double>? = null
+    /** Repeat Photo: the photo being repeated (set from Gallery detail, cleared on exit). Each capture made while set links to it. */
+    val repeatReference = kotlinx.coroutines.flow.MutableStateFlow<CaptureRecord?>(null)
 
     private val extrasExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
 
@@ -73,9 +75,10 @@ class CapturePipeline(
         engine.setCaptureRotation(rotationAtPress.surfaceRotation)
         val title = pendingTitle; val notes = pendingNotes; val tags = pendingTags
         val group = pendingGroup; pendingGroup = null
+        val reference = repeatReference.value
         engine.takePicture(
             onFrame = { frame ->
-                val outcome = try { process(frame, rotationAtPress, title, notes, tags, group) } catch (e: Throwable) {
+                val outcome = try { process(frame, rotationAtPress, title, notes, tags, group, reference) } catch (e: Throwable) {
                     DiagnosticLog.add("Capture pipeline crashed: ${e.javaClass.simpleName}: ${e.message}")
                     CaptureOutcome.Failed("Unexpected error after capture: ${e.message}")
                 }
@@ -89,7 +92,8 @@ class CapturePipeline(
         )
     }
 
-    private fun process(frame: CapturedFrame, rotation: ScreenRotation, title: String?, notes: String?, tags: List<String>, group: Pair<String, Double>?): CaptureOutcome {
+    private fun process(frame: CapturedFrame, rotation: ScreenRotation, title: String?, notes: String?, tags: List<String>, group: Pair<String, Double>?,
+                        reference: CaptureRecord?): CaptureOutcome {
         val cfg = settings.current
         val warnings = ArrayList<String>()
         if (storage.freeBytes() < frame.jpeg.size * 3L) return CaptureOutcome.Failed("Not enough free storage to save the photo safely")
@@ -180,6 +184,8 @@ class CapturePipeline(
             val (h, v) = com.fieldsurvey.core.ViewGeometry.fovForImage(eq, record.image.uprightWidthPx, record.image.uprightHeightPx, frame.sensorAspect)
             record = record.copy(camera = record.camera.copy(horizontalFovDeg = h, verticalFovDeg = v))
         }
+        // Repeat Photo: link to the reference and record how closely the sensors say it matched (visual alignment only)
+        if (reference != null) record = record.copy(repeat = com.fieldsurvey.core.RepeatPhoto.compare(reference, record))
 
         // ---- 9. Sidecar + publish -----------------------------------------------------------------------------------------
         try {

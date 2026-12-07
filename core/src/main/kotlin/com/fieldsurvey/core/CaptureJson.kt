@@ -83,7 +83,22 @@ object CaptureJson {
             "group" to s(r.user.group), "group_angle_deg" to d(r.user.groupAngleDeg)),
         "target_estimate" to (r.target?.let { target(it) } ?: JsonNull),
         "point_estimates" to JsonArray(r.points.map { target(it) }),
+        "repeat_of" to (r.repeat?.let { repeat(it) } ?: JsonNull),
     )
+
+    private fun repeat(x: RepeatSection) = obj("reference_capture_id" to s(x.referenceCaptureId), "reference_filename" to s(x.referenceFilename),
+        "reference_utc_iso" to s(x.referenceUtcIso), "alignment_method" to s(x.alignmentMethod),
+        "bearing_delta_deg" to d(x.bearingDeltaDeg), "bearing_reference" to s(x.bearingReference),
+        "elevation_delta_deg" to d(x.elevationDeltaDeg), "roll_delta_deg" to d(x.rollDeltaDeg),
+        "horizontal_offset_m" to d(x.horizontalOffsetM), "offset_bearing_deg" to d(x.offsetBearingDeg),
+        "offset_uncertainty_m" to d(x.offsetUncertaintyM), "equivalent_focal_delta_mm" to d(x.equivalentFocalDeltaMm))
+
+    private fun readRepeat(x: JsonObject): RepeatSection? {
+        val id = x.str("reference_capture_id") ?: return null
+        return RepeatSection(id, x.str("reference_filename") ?: "", x.str("reference_utc_iso"), x.str("alignment_method") ?: RepeatPhoto.METHOD_VISUAL,
+            x.dbl("bearing_delta_deg"), x.str("bearing_reference"), x.dbl("elevation_delta_deg"), x.dbl("roll_delta_deg"),
+            x.dbl("horizontal_offset_m"), x.dbl("offset_bearing_deg"), x.dbl("offset_uncertainty_m"), x.dbl("equivalent_focal_delta_mm"))
+    }
 
     private fun target(t: TargetEstimate) = obj("method" to s(t.method.name.lowercase()), "latitude" to d(t.latitude), "longitude" to d(t.longitude),
         "altitude_msl_m" to d(t.altitudeMslM), "slant_range_m" to d(t.slantRangeM), "horizontal_range_m" to d(t.horizontalRangeM),
@@ -151,6 +166,7 @@ object CaptureJson {
                     (u["tags"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } ?: emptyList(), u.str("voice_note_file"), u.str("group"), u.dbl("group_angle_deg")),
                 target = (j["target_estimate"] as? JsonObject)?.let { readTarget(it) },
                 points = (j["point_estimates"] as? JsonArray)?.mapNotNull { (it as? JsonObject)?.let { o -> readTarget(o) } } ?: emptyList(),
+                repeat = (j["repeat_of"] as? JsonObject)?.let { readRepeat(it) },
             )
         } catch (e: RuntimeException) {
             throw InvalidRecordException("Malformed record: ${e.message}", e)

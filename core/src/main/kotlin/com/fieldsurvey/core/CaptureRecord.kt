@@ -28,6 +28,8 @@ data class CaptureRecord(
     val target: TargetEstimate? = null,
     /** Estimated positions of points tapped on the photo (labelled); estimates, never measurements. */
     val points: List<TargetEstimate> = emptyList(),
+    /** Set when this photo was taken with Repeat Photo: which photo it repeats and how closely it matched (visual only). */
+    val repeat: RepeatSection? = null,
 ) {
     companion object { const val SCHEMA_VERSION = 1 }
 
@@ -38,6 +40,9 @@ data class CaptureRecord(
         // a target estimate was computed from the previous corrected angles; it would silently be wrong now
         target = if (offsets == calibration.offsets) target else null,
         points = if (offsets == calibration.offsets) points else emptyList(),
+        // the link stays; the angle deltas were computed from the previous corrected angles, so they are dropped like the target
+        repeat = if (offsets == calibration.offsets) repeat
+            else repeat?.copy(bearingDeltaDeg = null, bearingReference = null, elevationDeltaDeg = null, rollDeltaDeg = null),
     )
 
     fun withUser(user: UserSection) = copy(user = user)

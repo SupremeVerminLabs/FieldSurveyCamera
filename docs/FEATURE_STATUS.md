@@ -4,7 +4,7 @@ Verification levels (strongest evidence listed last in each row; nothing is clai
 
 | Code | Meaning |
 |---|---|
-| **U** | Covered by `:core` JUnit tests (226 tests, synthetic vectors). Run by CI on every push. |
+| **U** | Covered by `:core` JUnit tests (core suite, synthetic vectors). Run by CI on every push. |
 | **C** | Compiled and packaged by CI (`:app:assembleRelease`). Says nothing about runtime behaviour. |
 | **E** | Covered by an instrumented test on a **generic API 34 x86_64 emulator** in CI (19 tests, incl. 3 screenshot runs). Real Android framework code, but not the S22+, not Android 16, no real camera/GPS/sensors. |
 | **D** | Verified on the physical S22+ (see `DEVICE_CHECKLIST.md`). **Nothing is at this level yet.** |
@@ -74,4 +74,6 @@ Later commits: check the newest run, not this line.
 | Coordinate formats: DDM, MGRS/USNG, Maidenhead (plus decimal, DMS, UTM) | implemented | U | No State Plane / datum pack. |
 | Night mode (red HUD, red-tinted preview, dim screen) | implemented | C | Tint relies on TextureView preview blending (checklist M). |
 | Video mode (FHD) + 10 Hz measurement track CSV | implemented | C | No overlay burned into video. |
+| Repeat Photo: ghost reference over the live preview (angle-matched to the preview crop, upright, one opacity control), saved lens + zoom restored, reference-centre pin, live Δbearing/Δelevation/Δroll/GPS offset, `repeat_of` link in the sidecar | implemented | U, C | Overlay scale, delta maths, link round-trip unit tested. Device alignment untested (checklist O). Visual alignment only. |
+| Camera settings display (Settings › HUD): one line of lens/zoom, exposure, focus, WB; the reference's values too while repeating | implemented | U, C | |
 | PC analysis script (Claude API) + AI result import/annotation panel | implemented | script dry-run tested; app C | API call not exercised here (no key); API usage not checked against live docs this session. |

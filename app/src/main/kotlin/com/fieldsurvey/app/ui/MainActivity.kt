@@ -119,7 +119,8 @@ private fun AppRoot(c: AppContainer, surfaceRotation: () -> Int, start: Screen) 
                 requestPermissions = { permissions.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) },
                 onGallery = { screen = Screen.GALLERY }, onSettings = { screen = Screen.SETTINGS }, onMarkers = { screen = Screen.MARKERS },
             )
-            Screen.GALLERY -> GalleryScreen(c, onBack = { screen = Screen.CAMERA })
+            Screen.GALLERY -> GalleryScreen(c, onBack = { screen = Screen.CAMERA },
+                onRepeat = { ref -> c.pipeline.repeatReference.value = ref; screen = Screen.CAMERA })
             Screen.SETTINGS -> SettingsScreen(c, onBack = { screen = Screen.CAMERA })
             Screen.MARKERS -> MarkersScreen(c, onBack = { screen = Screen.CAMERA })
         }

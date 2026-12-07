@@ -94,3 +94,13 @@ date/time stamps are the **fix** time, so its age is visible from EXIF alone. Re
 `method` (ground_plane / known_elevation / terrain / triangulation), `latitude`, `longitude`, `altitude_msl_m`, `slant_range_m`,
 `horizontal_range_m`, `uncertainty_m` (rough 1-sigma horizontal radius), `note` (inputs used), `computed_utc_iso`, `status` = "estimated".
 It is removed automatically when the photo's calibration offsets change, because it was derived from the old corrected angles.
+
+`repeat_of` (or `null`): set on photos taken with **Repeat Photo** (Gallery detail › Repeat this photo). Links to the photo that was
+repeated and records how closely the phone's own sensors say it matched at the moment of capture. **Visual alignment only**: the
+overlay is matched by eye, the angle deltas come from the orientation sensor and the offset from two consumer GPS fixes; it is not a
+surveyed station check. Keys: `reference_capture_id`, `reference_filename`, `reference_utc_iso`, `alignment_method` (`visual`),
+`bearing_delta_deg` (this photo minus the reference, −180…180, clockwise positive), `bearing_reference` (`true` when both photos had
+a true bearing, else `magnetic`), `elevation_delta_deg`, `roll_delta_deg`, `horizontal_offset_m` and `offset_bearing_deg` (GPS, from
+the reference position to this one), `offset_uncertainty_m` (√(a²+b²) of the two fixes' accuracies), `equivalent_focal_delta_mm`.
+Any value that was unavailable is `null`. When this photo's calibration offsets change, the link stays but the three angle deltas
+are set to `null` (they were computed from the old corrected angles).
