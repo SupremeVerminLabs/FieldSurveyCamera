@@ -3,8 +3,6 @@ package com.fieldsurvey.app
 import android.Manifest
 import android.app.Application
 import android.content.Intent
-import androidx.compose.ui.test.assertDoesNotExist
-import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasScrollAction
