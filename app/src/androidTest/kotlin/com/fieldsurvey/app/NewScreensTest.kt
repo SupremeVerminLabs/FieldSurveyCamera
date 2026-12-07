@@ -11,6 +11,8 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -47,13 +49,25 @@ class NewScreensTest {
         return ActivityScenario.launch(Intent(ctx, MainActivity::class.java).apply { if (screen != null) putExtra("screen", screen) })
     }
 
+    /** Runs [body] on a freshly launched screen; on failure the error carries the semantics tree (ASCII only) so a CI log is enough to diagnose. */
+    private fun runOn(screen: String?, body: () -> Unit) {
+        launch(screen).use {
+            try { body() } catch (e: Throwable) {
+                val tree = runCatching { compose.onRoot().printToString(6) }.getOrDefault("(no tree)")
+                    .replace(Regex("[^\\x20-\\x7E\\n]"), "?").take(3500)
+                throw AssertionError("${e.javaClass.simpleName}: ${(e.message ?: "").take(400)}\nSEMANTICS TREE:\n$tree", e)
+            }
+        }
+    }
+
     private fun waitForText(text: String) = compose.waitUntil(20_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
 
     @Test fun testModeCountsAndPersistsVerdicts() {
-        launch("TEST").use {
+        runOn("TEST") {
             waitForText("Hardware test")
             val n = TestPlan.steps.size
-            compose.onNodeWithTag("test_progress").assertTextContains("0 of $n done")
+            compose.onNodeWithTag("test_progress").assertTextContains("of $n done")
+            assertEquals(0, container.fieldTests.session().done())
             compose.onNodeWithTag("verdict_bearing_portrait_pass").performClick()
             compose.onNodeWithTag("verdict_bearing_landscape_fail").performClick()
             compose.onNodeWithTag("test_progress").assertTextContains("2 of $n done · 1 pass · 1 fail")
@@ -67,9 +81,10 @@ class NewScreensTest {
     }
 
     @Test fun testModeStartOverClearsAnswersAfterConfirmation() {
-        launch("TEST").use {
+        runOn("TEST") {
             waitForText("Hardware test")
-            compose.onNodeWithTag("verdict_level_skip").performScrollTo().performClick()
+            compose.onNode(hasScrollAction()).performScrollToNode(hasTestTag("verdict_level_skip"))
+            compose.onNodeWithTag("verdict_level_skip").performClick()
             assertEquals(TestVerdict.SKIP, container.fieldTests.session().verdict("level"))
             compose.onNode(hasScrollAction()).performScrollToNode(hasTestTag("test_reset"))
             compose.onNodeWithTag("test_reset").performClick()
@@ -81,7 +96,7 @@ class NewScreensTest {
     }
 
     @Test fun settingsSectionsCollapseAndOpenAndLeadToTestMode() {
-        launch("SETTINGS").use {
+        runOn("SETTINGS") {
             waitForText("Capture")
             compose.onNodeWithText("Resolution per lens", substring = true).assertExists()                    // Capture starts open
             compose.onNodeWithText("Calibration offsets for NEW captures (degrees)").assertDoesNotExist()      // Calibration starts closed
@@ -96,7 +111,7 @@ class NewScreensTest {
     }
 
     @Test fun cameraMoreMenuHidesAndShowsTheSecondaryChips() {
-        launch(null).use {
+        runOn(null) {
             waitForText("More")
             compose.onNodeWithText("PRO").assertExists()
             compose.onNodeWithText("Orbit").assertDoesNotExist()
@@ -110,7 +125,7 @@ class NewScreensTest {
 
     /** Field report: the PRO panel's Close was scrolled out of view, so it could only be shut by tapping PRO again. */
     @Test fun proPanelCanBeClosedFromItsOwnFirstChip() {
-        launch(null).use {
+        runOn(null) {
             waitForText("PRO")
             compose.onAllNodesWithText("PRO").onFirst().performClick()
             waitForText("✕ Close")
