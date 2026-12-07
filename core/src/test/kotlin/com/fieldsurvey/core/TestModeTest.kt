@@ -53,7 +53,7 @@ Capture timing: SENSOR (x)
 Saved b; timing: press->frame 90 ms, metadata wait 2 ms, save 70 ms, camera result matched"""
 
     @Test fun reportExtractsTimingLinesAndSections() {
-        assertEquals(2, TestReport.timingLines(diag).size)
+        assertEquals(3, TestReport.timingLines(diag).size)            // both 'Saved …; timing:' lines and the 'Capture timing:' line
         assertTrue(TestReport.timingLines(diag).all { it.contains("timing:") })
         assertEquals("Bound: true  id=0\nCamera 2 (BACK) physical=[]", TestReport.section(diag, "Camera"))
         assertEquals("", TestReport.section(diag, "Nope"))
@@ -148,5 +148,34 @@ evt,5"""
         assertTrue(ok(LandmarkCalibration.propose(List(6) { 10.0 }, 13.0, 100.0, 20.0)).warnings.any { it.contains("Position error") })
         val unknown = ok(LandmarkCalibration.propose(List(6) { 10.0 }, 11.0, 1000.0, null))
         assertNull(unknown.uncertaintyDeg); assertTrue(unknown.warnings.any { it.contains("accuracy unknown") })
+    }
+}
+
+class PhotoPinTest {
+    @Test fun pinsThePhotosOwnPositionWithTitleAndAccuracy() {
+        val r = TestRecords.make(title = "Adit portal")
+        val p = PhotoPin.from(r)!!
+        assertEquals("Spot: Adit portal", p.name); assertEquals(38.9, p.latitude, 0.0); assertEquals(-120.8, p.longitude, 0.0)
+        assertEquals(r.location.altitudeMslM, p.altitudeMslM); assertEquals("photo:" + r.captureId, p.source)
+        assertTrue(p.note.contains(r.originalFilename)); assertTrue(p.note.contains("GPS ±6 m")); assertTrue(!p.note.contains("last-known"))
+    }
+
+    @Test fun fallsBackToFilenameWhenThereIsNoTitle() {
+        val r = TestRecords.make(title = null)
+        assertEquals("Spot: ${r.originalFilename}", PhotoPin.from(r)!!.name)
+        assertEquals("Spot: ${r.originalFilename}", PhotoPin.from(TestRecords.make(title = "  "))!!.name)
+    }
+
+    @Test fun noPositionMeansNoPinAndStaleIsLabelled() {
+        assertNull(PhotoPin.from(TestRecords.make(location = null)))
+        val stale = TestRecords.make().let { it.copy(location = it.location.copy(isLastKnown = true, status = "last_known")) }
+        assertTrue(PhotoPin.from(stale)!!.note.contains("last-known"))
+        val bad = TestRecords.make().let { it.copy(location = it.location.copy(latitude = 123.0)) }
+        assertNull(PhotoPin.from(bad))
+    }
+
+    @Test fun sourceIsStablePerCaptureAndDiffersBetweenCaptures() {
+        val a = TestRecords.make(captureId = "a"); val b = TestRecords.make(captureId = "b")
+        assertEquals(PhotoPin.sourceFor(a), PhotoPin.from(a)!!.source); assertTrue(PhotoPin.sourceFor(a) != PhotoPin.sourceFor(b))
     }
 }

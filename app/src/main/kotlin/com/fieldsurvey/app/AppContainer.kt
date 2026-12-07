@@ -21,6 +21,11 @@ class AppContainer(app: Application) {
     val orientation = OrientationSensor(app)
     val location = LocationSource(app)
     val engine = CameraEngine(app)
+    val recorder = com.fieldsurvey.app.sensors.SensorRecorder(app).also { r ->
+        orientation.tap = { r.onOrientation(it) }
+        location.tap = { r.onLocation(it) }
+    }
+    val fieldTests = com.fieldsurvey.app.data.FieldTestStore(app)
     val archive = ArchiveMirror(app)
     val appLabel = "${BuildConfig.APP_NAME} ${BuildConfig.VERSION_NAME}"
     val overlays = OverlayService(storage, appLabel)

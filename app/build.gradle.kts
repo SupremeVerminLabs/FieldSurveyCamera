@@ -110,6 +110,7 @@ dependencies {
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.rules)
     androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.compose.ui.test.junit4)
 }
 
 // Copies the built APK to dist/ with a versioned name, e.g. FieldSurveyCamera-v0.1.0-1-release.apk

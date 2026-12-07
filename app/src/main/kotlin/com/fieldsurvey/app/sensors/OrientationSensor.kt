@@ -27,6 +27,8 @@ class OrientationSensor(context: Context) : SensorEventListener {
     @Volatile private var eventCount = 0L
     @Volatile private var firstEventNs = 0L
     @Volatile private var lastEventNs = 0L
+    /** Optional tap for the field-test sensor recorder; null when not recording. */
+    @Volatile var tap: ((OrientationSample) -> Unit)? = null
 
     val isAvailable: Boolean get() = sensor != null
     val sensorName: String? get() = sensor?.name
@@ -53,6 +55,7 @@ class OrientationSensor(context: Context) : SensorEventListener {
         val q = Quaternion.fromRotationVector(v[0], v[1], v[2], if (v.size > 3) v[3] else null)
         val s = OrientationSample(event.timestamp, q, event.accuracy)
         synchronized(history) { history.add(s) }
+        tap?.invoke(s)
         if (eventCount == 0L) firstEventNs = event.timestamp
         lastEventNs = event.timestamp
         eventCount++

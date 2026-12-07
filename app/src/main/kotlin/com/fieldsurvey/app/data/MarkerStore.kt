@@ -5,6 +5,7 @@ import android.net.Uri
 import com.fieldsurvey.core.KmlPins
 import com.fieldsurvey.core.Marker
 import com.fieldsurvey.core.MarkerJson
+import com.fieldsurvey.core.PhotoPinSpec
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.io.File
@@ -33,6 +34,14 @@ class MarkerStore(private val context: Context) {
     fun add(name: String, lat: Double, lon: Double, altMsl: Double?, note: String?, source: String): Marker {
         val m = Marker(UUID.randomUUID().toString(), name, lat, lon, altMsl, note, source)
         save(_markers.value + m); return m
+    }
+
+    /** Result of pinning a photo's spot: the marker, and whether it already existed (one marker per photo, never duplicated). */
+    data class Pinned(val marker: Marker, val alreadyExisted: Boolean)
+
+    fun pinPhotoSpot(spec: PhotoPinSpec): Pinned {
+        _markers.value.firstOrNull { it.source == spec.source }?.let { return Pinned(it, true) }
+        return Pinned(add(spec.name, spec.latitude, spec.longitude, spec.altitudeMslM, spec.note, spec.source), false)
     }
 
     fun remove(id: String) { save(_markers.value.filterNot { it.id == id }); if (_active.value == id) _active.value = null }
