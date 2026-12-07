@@ -260,23 +260,35 @@ private fun Num(label: String, value: String, modifier: Modifier, onChange: (Str
 
 /** Optional AI annotation imported from the PC script. Shown as an annotation only; locating an object uses the measured geometry. */
 @Composable
-fun AiPanel(c: AppContainer, record: CaptureRecord, onLocate: (ImagePoint) -> Unit) {
-    val ai = remember(record.captureId) { c.ai.load(c.repository.baseOf(record)) } ?: return
+fun AiPanel(c: AppContainer, record: CaptureRecord, onLocate: (ImagePoint, String) -> Unit) {
+    val base = c.repository.baseOf(record)
+    val ai by androidx.compose.runtime.produceState<com.fieldsurvey.core.AiResult?>(null, base) { value = withContext(Dispatchers.IO) { c.ai.load(base) } }
+    val res = ai ?: return
     val scope = rememberCoroutineScope()
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("AI analysis (annotation, not a measurement)", style = MaterialTheme.typography.titleSmall)
-        ai.description?.let { Text(it, fontSize = 13.sp) }
-        ai.voiceTranscript?.let { Text("Voice note: “$it”", fontSize = 12.sp) }
-        if (ai.tags.isNotEmpty()) Row {
-            Text("Tags: " + ai.tags.joinToString(", "), fontSize = 12.sp, modifier = Modifier.weight(1f))
-            TextButton({ scope.launch { val cur = c.repository.find(record.captureId) ?: record; c.repository.save(cur.copy(user = cur.user.copy(tags = (cur.user.tags + ai.tags).distinct()))) } }) { Text("Add to photo") }
-        }
-        ai.objects.forEach { o ->
-            Row {
-                Text("${o.label}" + (o.confidence?.let { " (${Math.round(it * 100)}%)" } ?: ""), fontSize = 12.sp, modifier = Modifier.weight(1f).padding(top = 12.dp))
-                TextButton({ onLocate(ImagePoint(o.u, o.v)) }) { Text("Locate") }
+    androidx.compose.material3.Surface(tonalElevation = 3.dp, shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("AI · annotation, not a measurement", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.tertiary)
+            res.description?.let { Text(it, fontSize = 13.sp) }
+            res.notes?.let { Text("Model notes: $it", fontSize = 12.sp, color = MaterialTheme.colorScheme.tertiary) }
+            res.voiceTranscript?.let { Text("Voice note (transcribed): “$it”", fontSize = 12.sp) }
+            if (res.tags.isNotEmpty()) {
+                Text("Suggested tags (tap to add one to the photo):", fontSize = 12.sp)
+                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                    res.tags.forEach { t ->
+                        val has = t in record.user.tags
+                        TextButton(enabled = !has, onClick = {
+                            scope.launch { val cur = c.repository.find(record.captureId) ?: record; c.repository.save(cur.copy(user = cur.user.copy(tags = (cur.user.tags + t).distinct()))) }
+                        }) { Text(if (has) "✓ $t" else "+ $t", fontSize = 13.sp) }
+                    }
+                }
             }
+            res.objects.forEach { o ->
+                Row {
+                    Text(o.label + (o.confidence?.let { " (${Math.round(it * 100)}%)" } ?: ""), fontSize = 12.sp, modifier = Modifier.weight(1f).padding(top = 12.dp))
+                    TextButton({ onLocate(ImagePoint(o.u, o.v), o.label) }) { Text("Locate") }
+                }
+            }
+            Text("Model ${res.model ?: "?"}, ${res.createdUtc ?: ""}", fontSize = 10.sp)
         }
-        Text("Model ${ai.model ?: "?"}, ${ai.createdUtc ?: ""}", fontSize = 10.sp)
     }
 }

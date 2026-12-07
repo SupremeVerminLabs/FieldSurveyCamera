@@ -53,6 +53,17 @@ class CaptureStorage(context: Context) {
         Files.move(part.toPath(), sidecar(base).toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
     }
 
+    fun aiResult(base: String): File = file("${base}_AI.json")
+
+    /** AI annotation next to a photo: same fsync + atomic-rename pattern as the sidecar. Returns true if it replaced one. */
+    fun writeAiAtomic(base: String, json: String): Boolean {
+        val target = aiResult(base); val replaced = target.exists()
+        val part = file("${base}_AI.json.part")
+        FileOutputStream(part).use { it.write(json.toByteArray(Charsets.UTF_8)); it.fd.sync() }
+        Files.move(part.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        return replaced
+    }
+
     /** Final step of a new capture: sidecar first to `.part`, then both renames. */
     fun finalizeCapture(base: String, json: String) {
         val part = jsonPart(base)
@@ -75,7 +86,7 @@ class CaptureStorage(context: Context) {
 
     fun deleteCapture(base: String) {
         val n = CaptureNaming.files(base)
-        listOf(n.original, n.overlay, n.sidecar, n.original + ".part", n.sidecar + ".part", n.overlay + ".part", voiceName(base), voiceName(base) + ".part", "${base}_AI.json").forEach { file(it).delete() }
+        listOf(n.original, n.overlay, n.sidecar, n.original + ".part", n.sidecar + ".part", n.overlay + ".part", voiceName(base), voiceName(base) + ".part", "${base}_AI.json", "${base}_AI.json.part").forEach { file(it).delete() }
     }
 
     fun freeBytes(): Long = dir.usableSpace

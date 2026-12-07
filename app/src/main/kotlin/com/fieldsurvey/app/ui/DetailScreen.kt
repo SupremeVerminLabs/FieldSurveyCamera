@@ -72,6 +72,7 @@ fun DetailScreen(c: AppContainer, record: CaptureRecord, onBack: () -> Unit) {
     var confirmDelete by remember { mutableStateOf(false) }
     var overlayVersion by remember { mutableStateOf(0) }
     var measureMode by remember { mutableStateOf(MeasureMode.OFF) }
+    val detailScroll = rememberScrollState()
     var taps by remember(record.captureId) { mutableStateOf(listOf<ImagePoint>()) }
     var pendingMic by remember { mutableStateOf<(() -> Unit)?>(null) }
     val micLauncher = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok ->
@@ -93,7 +94,7 @@ fun DetailScreen(c: AppContainer, record: CaptureRecord, onBack: () -> Unit) {
     }
 
     Surface {
-        Column(Modifier.safeDrawingPadding().padding(8.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.safeDrawingPadding().padding(8.dp).verticalScroll(detailScroll), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onBack) { Text("Back") }
                 TextButton({ confirmDelete = true }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
@@ -125,7 +126,11 @@ fun DetailScreen(c: AppContainer, record: CaptureRecord, onBack: () -> Unit) {
             status?.let { Text(it, color = MaterialTheme.colorScheme.secondary, fontSize = 12.sp) }
 
             MeasurePanel(c, record, measureMode, { measureMode = it }, taps, onClear = { taps = emptyList() })
-            AiPanel(c, record) { p -> measureMode = MeasureMode.POINT; taps = listOf(p) }
+            AiPanel(c, record) { p, label ->
+                measureMode = MeasureMode.POINT; taps = listOf(p)
+                status = "Located \"$label\" on the photo: see the cross and the bearing under it"
+                scope.launch { detailScroll.animateScrollTo(0) }
+            }
             TagsAndVoice(c, record, requestMic)
             ViewDiagram(record)
             Text(RecordText.describe(record), fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 14.sp)
@@ -158,12 +163,12 @@ fun DetailScreen(c: AppContainer, record: CaptureRecord, onBack: () -> Unit) {
                     val h = calH.toDoubleOrNull(); val e = calE.toDoubleOrNull(); val r = calR.toDoubleOrNull()
                     if (h == null || e == null || r == null) { status = "Offsets must be numbers"; return@Button }
                     scope.launch {
-                        runCatching { c.repository.save(record.recalibrated(CalibrationOffsets(h, e, r))) }
+                        runCatching { c.repository.save((c.repository.find(record.captureId) ?: record).recalibrated(CalibrationOffsets(h, e, r))) }
                             .onSuccess { status = "Recalibrated (raw values unchanged)" }.onFailure { status = "Save failed: ${it.message}" }
                     }
                 }) { Text("Apply offsets") }
                 TextButton({
-                    scope.launch { runCatching { c.repository.save(record.recalibrated(record.calibration.offsetsAtCapture)) }.onSuccess { status = "Reverted to capture-time offsets" } }
+                    scope.launch { val cur = c.repository.find(record.captureId) ?: record; runCatching { c.repository.save(cur.recalibrated(cur.calibration.offsetsAtCapture)) }.onSuccess { status = "Reverted to capture-time offsets" } }
                 }) { Text("Revert to capture-time") }
             }
 
@@ -187,7 +192,7 @@ fun DetailScreen(c: AppContainer, record: CaptureRecord, onBack: () -> Unit) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("Delete this capture?") },
-            text = { Text("Removes the photo, record and overlay copy from this app's storage. Archive copies are not touched.") },
+            text = { Text("Removes the photo, its record, HUD copy, voice note and AI result from this app's storage. Archive copies and exports are not touched.") },
             confirmButton = { TextButton({ confirmDelete = false; scope.launch { c.repository.delete(listOf(record)); onBack() } }) { Text("Delete") } },
             dismissButton = { TextButton({ confirmDelete = false }) { Text("Cancel") } },
         )

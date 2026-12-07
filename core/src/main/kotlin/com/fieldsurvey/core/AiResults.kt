@@ -16,23 +16,41 @@ data class AiObject(val label: String, val u: Double, val v: Double, val confide
 data class AiResult(
     val captureId: String, val model: String?, val createdUtc: String?,
     val description: String?, val tags: List<String>, val objects: List<AiObject>, val voiceTranscript: String?,
+    /** The model's own cautions (things it was unsure about). */
+    val notes: String? = null,
 )
 
 object AiResults {
     const val SCHEMA = "fieldsurvey-ai/1"
+    const val MAX_DESCRIPTION = 2000
+    const val MAX_LABEL = 80
+    const val MAX_TRANSCRIPT = 10_000
+    const val MAX_NOTES = 2000
+    const val MAX_OBJECTS = 50
+    const val MAX_TAGS = 16
+    const val MAX_TAG = 32
+
+    /** Tag text safe for the record: trimmed, lowercase, no control characters or ';' (the CSV tag separator), <= 32 chars. */
+    fun sanitizeTag(t: String): String? =
+        t.filter { !it.isISOControl() && it != ';' }.trim().lowercase().replace(Regex("\\s+"), " ").take(MAX_TAG).trim().ifEmpty { null }
+
+    private fun clip(s: String?, max: Int) = s?.filter { !it.isISOControl() || it == '\n' }?.trim()?.take(max)?.ifEmpty { null }
 
     fun parse(text: String): AiResult? {
         val o = try { Json.parseToJsonElement(text) as? JsonObject } catch (e: Exception) { null } ?: return null
-        fun s(k: String, src: JsonObject = o) = (src[k] as? JsonPrimitive)?.contentOrNull
+        fun s(k: String, src: JsonObject = o) = (src[k] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+        fun num(k: String, src: JsonObject) = (src[k] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()
         if (s("schema") != SCHEMA) return null
-        val id = s("capture_id") ?: return null
-        val objs = (o["objects"] as? JsonArray)?.mapNotNull { e ->
+        val id = s("capture_id")?.takeIf { it.length <= 100 } ?: return null
+        val objs = (o["objects"] as? JsonArray)?.asSequence()?.mapNotNull { e ->
             val x = e as? JsonObject ?: return@mapNotNull null
-            val u = s("u", x)?.toDoubleOrNull() ?: return@mapNotNull null; val v = s("v", x)?.toDoubleOrNull() ?: return@mapNotNull null
+            val u = num("u", x) ?: return@mapNotNull null; val v = num("v", x) ?: return@mapNotNull null
             if (u !in -1.0..1.0 || v !in -1.0..1.0) return@mapNotNull null
-            AiObject(s("label", x) ?: "object", u, v, s("confidence", x)?.toDoubleOrNull())
-        } ?: emptyList()
-        val tags = (o["tags"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } ?: emptyList()
-        return AiResult(id, s("model"), s("created_utc"), s("description"), tags, objs, s("voice_transcript"))
+            AiObject(clip(s("label", x), MAX_LABEL) ?: "object", u, v, num("confidence", x)?.takeIf { it in 0.0..1.0 })
+        }?.take(MAX_OBJECTS)?.toList() ?: emptyList()
+        val tags = (o["tags"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.contentOrNull?.let(::sanitizeTag) }
+            ?.distinct()?.take(MAX_TAGS) ?: emptyList()
+        return AiResult(id, clip(s("model"), 100), clip(s("created_utc"), 40), clip(s("description"), MAX_DESCRIPTION), tags, objs,
+            clip(s("voice_transcript"), MAX_TRANSCRIPT), clip(s("notes"), MAX_NOTES))
     }
 }

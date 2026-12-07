@@ -8,6 +8,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -67,12 +70,15 @@ fun GalleryScreen(c: AppContainer, onBack: () -> Unit) {
     var selected by remember { mutableStateOf(setOf<String>()) }
     var detailId by remember { mutableStateOf<String?>(null) }
     var showVideos by remember { mutableStateOf(false) }
+    var overflow by remember { mutableStateOf(false) }
     var aiStatus by remember { mutableStateOf<String?>(null) }
     val aiScope = androidx.compose.runtime.rememberCoroutineScope()
     val aiImporter = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()) { uris: List<android.net.Uri> ->
         if (uris.isNotEmpty()) aiScope.launch {
-            val (n, bad) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { c.ai.import(uris) }
-            aiStatus = "Imported $n AI result(s)" + if (bad.isNotEmpty()) ". Skipped: " + bad.take(3).joinToString("; ") else ""
+            aiStatus = "Importing…"
+            val rep = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { c.ai.import(uris) }
+            aiStatus = "AI results: ${rep.imported} imported" + (if (rep.replaced > 0) ", ${rep.replaced} replaced an earlier result" else "") +
+                (if (rep.skipped.isNotEmpty()) ", ${rep.skipped.size} skipped: " + rep.skipped.take(3).joinToString("; ") + (if (rep.skipped.size > 3) " (+${rep.skipped.size - 3} more)" else "") else "")
         }
     }
     if (showVideos) VideosDialog(c) { showVideos = false }
@@ -96,8 +102,13 @@ fun GalleryScreen(c: AppContainer, onBack: () -> Unit) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = if (selected.isEmpty()) onBack else ({ selected = emptySet() })) { Text(if (selected.isEmpty()) "‹ Camera" else "Clear (${selected.size})") }
                 Text("Gallery", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).padding(start = 4.dp))
-                TextButton({ showVideos = true }) { Text("Videos") }
-                TextButton({ aiImporter.launch(arrayOf("*/*")) }) { Text("Import AI") }
+                Box {
+                    TextButton({ overflow = true }, modifier = Modifier.semantics { contentDescription = "More actions" }) { Text("⋮") }
+                    DropdownMenu(overflow, { overflow = false }) {
+                        DropdownMenuItem(text = { Text("Videos") }, onClick = { overflow = false; showVideos = true })
+                        DropdownMenuItem(text = { Text("Import AI results…") }, onClick = { overflow = false; aiImporter.launch(arrayOf("application/zip", "application/json", "application/octet-stream", "*/*")) })
+                    }
+                }
                 Box {
                     TextButton({ sortMenu = true }) { Text(sort.label) }
                     DropdownMenu(sortMenu, { sortMenu = false }) {
@@ -106,7 +117,7 @@ fun GalleryScreen(c: AppContainer, onBack: () -> Unit) {
                 }
             }
             OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("Search text, tag:shaft, dir:NE, date") }, modifier = Modifier.fillMaxWidth())
-            aiStatus?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary) }
+            aiStatus?.let { Text("$it  ✕", fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.clickable { aiStatus = null }) }
             if (projects.isNotEmpty()) {
                 Box {
                     TextButton({ projectMenu = true }) { Text("Project: ${project ?: "All"}") }
@@ -167,7 +178,7 @@ fun GalleryScreen(c: AppContainer, onBack: () -> Unit) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("Delete ${chosen.size} capture(s)?") },
-            text = { Text("Original photo, record and overlay copy are removed from this app's storage. Archive copies are not touched. This cannot be undone.") },
+            text = { Text("Photos, records, HUD copies, voice notes and AI results are removed from this app's storage. Archive copies and exports are not touched. This cannot be undone.") },
             confirmButton = { TextButton({ confirmDelete = false; scope.launch { c.repository.delete(chosen); selected = emptySet() } }) { Text("Delete") } },
             dismissButton = { TextButton({ confirmDelete = false }) { Text("Cancel") } },
         )
@@ -197,6 +208,7 @@ private fun Thumb(c: AppContainer, r: CaptureRecord) {
 private fun VideosDialog(c: com.fieldsurvey.app.AppContainer, onClose: () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var files by remember { mutableStateOf(c.video.list()) }
+    var confirmDelete by remember { mutableStateOf<String?>(null) }
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onClose,
         title = { Text("Videos (${files.size})") },
@@ -216,7 +228,10 @@ private fun VideosDialog(c: com.fieldsurvey.app.AppContainer, onClose: () -> Uni
                             }
                             ctx.startActivity(android.content.Intent.createChooser(i, "Share video"))
                         }) { Text("Share") }
-                        TextButton({ f.delete(); track.delete(); files = c.video.list() }) { Text("Delete") }
+                        if (confirmDelete == f.name) {
+                            TextButton({ f.delete(); track.delete(); files = c.video.list(); confirmDelete = null }) { Text("Confirm delete", color = MaterialTheme.colorScheme.error) }
+                            TextButton({ confirmDelete = null }) { Text("Keep") }
+                        } else TextButton({ confirmDelete = f.name }) { Text("Delete") }
                     }
                 }
             }

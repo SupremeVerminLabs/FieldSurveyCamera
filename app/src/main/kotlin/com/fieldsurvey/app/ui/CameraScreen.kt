@@ -85,6 +85,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import com.fieldsurvey.core.Geo
 import com.fieldsurvey.core.distanceBearing
 import kotlin.math.ln
@@ -583,7 +589,9 @@ private fun QuickToggles(
 @Composable
 private fun ShutterButton(enabled: Boolean, busy: Boolean, video: Boolean, recording: Boolean, onClick: () -> Unit) {
     val fill = when { !enabled -> Color(0xFF8A8A8A); video -> Color(0xFFE53935); else -> Color.White }
-    Box(Modifier.size(78.dp).border(4.dp, Color.White, CircleShape).padding(if (recording) 20.dp else 7.dp).clip(if (recording) RoundedCornerShape(6.dp) else CircleShape)
+    val desc = when { video && recording -> "Stop recording"; video -> "Start video"; else -> "Take photo" }
+    Box(Modifier.semantics { role = Role.Button; contentDescription = desc; if (busy) stateDescription = "Saving"; if (!enabled) disabled() }
+        .size(78.dp).border(4.dp, Color.White, CircleShape).padding(if (recording) 20.dp else 7.dp).clip(if (recording) RoundedCornerShape(6.dp) else CircleShape)
         .background(fill).clickable(enabled = enabled, onClick = onClick), contentAlignment = Alignment.Center) {
         if (busy) Text("…", color = Color.Black, fontSize = 22.sp)
     }
@@ -591,7 +599,7 @@ private fun ShutterButton(enabled: Boolean, busy: Boolean, video: Boolean, recor
 
 @Composable
 private fun GalleryButton(thumb: Bitmap?, onClick: () -> Unit) {
-    Box(Modifier.size(54.dp).clip(RoundedCornerShape(10.dp)).border(2.dp, Color.White, RoundedCornerShape(10.dp)).background(HudColors.Panel).clickable(onClick = onClick),
+    Box(Modifier.semantics { role = Role.Button; contentDescription = "Open gallery" }.size(54.dp).clip(RoundedCornerShape(10.dp)).border(2.dp, Color.White, RoundedCornerShape(10.dp)).background(HudColors.Panel).clickable(onClick = onClick),
         contentAlignment = Alignment.Center) {
         if (thumb != null) Image(thumb.asImageBitmap(), "Gallery", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else GalleryIcon(Color.White)
@@ -599,8 +607,8 @@ private fun GalleryButton(thumb: Bitmap?, onClick: () -> Unit) {
 }
 
 @Composable
-private fun RoundIconButton(onClick: () -> Unit, content: @Composable () -> Unit) {
-    Box(Modifier.size(54.dp).clip(CircleShape).background(HudColors.Panel).clickable(onClick = onClick), contentAlignment = Alignment.Center) { content() }
+private fun RoundIconButton(onClick: () -> Unit, label: String = "Settings", content: @Composable () -> Unit) {
+    Box(Modifier.semantics { role = Role.Button; contentDescription = label }.size(54.dp).clip(CircleShape).background(HudColors.Panel).clickable(onClick = onClick), contentAlignment = Alignment.Center) { content() }
 }
 
 // ---- pro panel ---------------------------------------------------------------------------------------------------------

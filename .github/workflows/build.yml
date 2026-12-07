@@ -58,6 +58,11 @@ jobs:
           "$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs "$APK" | grep -E "SHA-256|Verified" || true
 
       # Rolling "latest" release: the app's "Check for update" downloads version.json + the APK from here.
+      - name: PC script tests (stub client, offline)
+        run: |
+          pip install --quiet pillow
+          python -m unittest discover -s tools -p "test_*.py" -v
+
       - name: Publish rolling 'latest' release
         if: github.ref == 'refs/heads/main'
         env:
