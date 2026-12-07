@@ -66,17 +66,17 @@ class NewScreensTest {
         runOn("TEST") {
             waitForText("Hardware test")
             val n = TestPlan.steps.size
-            compose.onNodeWithTag("test_progress").assertTextContains("of $n done")
+            compose.onNodeWithTag("test_progress").assertTextContains("of $n done", substring = true)
             assertEquals(0, container.fieldTests.session().done())
             compose.onNodeWithTag("verdict_bearing_portrait_pass").performClick()
             compose.onNodeWithTag("verdict_bearing_landscape_fail").performClick()
-            compose.onNodeWithTag("test_progress").assertTextContains("2 of $n done · 1 pass · 1 fail")
+            compose.onNodeWithTag("test_progress").assertTextContains("2 of $n done · 1 pass · 1 fail", substring = true)
             assertEquals(TestVerdict.PASS, container.fieldTests.session().verdict("bearing_portrait"))
             assertEquals(TestVerdict.FAIL, container.fieldTests.session().verdict("bearing_landscape"))
             // tapping the selected verdict again takes it back to not-done
             compose.onNodeWithTag("verdict_bearing_portrait_pass").performClick()
             assertEquals(TestVerdict.PENDING, container.fieldTests.session().verdict("bearing_portrait"))
-            compose.onNodeWithTag("test_progress").assertTextContains("1 of $n done")
+            compose.onNodeWithTag("test_progress").assertTextContains("1 of $n done", substring = true)
         }
     }
 
@@ -118,7 +118,7 @@ class NewScreensTest {
             compose.onNodeWithText("More").performClick()
             compose.onNodeWithText("Orbit").assertExists()
             compose.onNodeWithText("Grid").assertExists()
-            compose.onNodeWithText("Test").performClick()
+            compose.onNodeWithText("Test").performScrollTo().performClick()   // the chip row scrolls on a narrow screen
             waitForText("Hardware test")
         }
     }
