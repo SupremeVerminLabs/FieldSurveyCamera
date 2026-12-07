@@ -46,6 +46,11 @@ object RecordText {
             appendLine("IMAGE     ${i.widthPx}×${i.heightPx} stored, EXIF orientation ${i.exifOrientation}, ${i.uprightWidthPx}×${i.uprightHeightPx} upright, ${i.sizeBytes?.let { "${it / 1024} KiB" } ?: Units.NONE}, resolution mode ${i.requestedResolution ?: Units.NONE}")
             if (r.user.tags.isNotEmpty() || r.user.voiceNoteFile != null) appendLine("FIELD     tags ${r.user.tags.joinToString(", ").ifEmpty { Units.NONE }}   voice ${r.user.voiceNoteFile ?: Units.NONE}")
             if (r.camera.horizontalFovDeg != null) appendLine("VIEW      field of view ${d(r.camera.horizontalFovDeg, "%.1f")}° × ${d(r.camera.verticalFovDeg, "%.1f")}° (upright width × height)")
+            r.repeat?.let { x ->
+                appendLine("REPEAT    of ${x.referenceFilename} (id ${x.referenceCaptureId}), ${x.alignmentMethod} alignment only")
+                appendLine("  at capture Δbearing ${d(x.bearingDeltaDeg, "%+.2f")}° (${x.bearingReference ?: Units.NONE})  Δelev ${d(x.elevationDeltaDeg, "%+.2f")}°  Δroll ${d(x.rollDeltaDeg, "%+.2f")}°")
+                appendLine("  GPS offset ${d(x.horizontalOffsetM, "%.1f")} m toward ${d(x.offsetBearingDeg, "%.0f")}° (±${d(x.offsetUncertaintyM, "%.1f")} m)   Δfocal ${d(x.equivalentFocalDeltaMm, "%+.1f")} mm equiv")
+            }
             r.target?.let { t ->
                 appendLine("TARGET    ESTIMATED (${t.method.name.lowercase().replace('_', ' ')}), not measured")
                 appendLine("  lat/lon   ${d(t.latitude, "%.6f")}, ${d(t.longitude, "%.6f")}   ±${d(t.uncertaintyM, "%.0f")} m   range ${d(t.horizontalRangeM, "%.0f")} m   alt ${d(t.altitudeMslM, "%.0f")} m MSL")

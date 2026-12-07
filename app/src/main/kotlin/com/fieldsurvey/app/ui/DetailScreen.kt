@@ -53,7 +53,7 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 
 @Composable
-fun DetailScreen(c: AppContainer, record: CaptureRecord, onBack: () -> Unit) {
+fun DetailScreen(c: AppContainer, record: CaptureRecord, onBack: () -> Unit, onRepeat: (CaptureRecord) -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val settings by c.settings.state.collectAsStateWithLifecycle()
@@ -98,6 +98,10 @@ fun DetailScreen(c: AppContainer, record: CaptureRecord, onBack: () -> Unit) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onBack) { Text("Back") }
                 TextButton({ confirmDelete = true }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                Button({ onRepeat(c.repository.find(record.captureId) ?: record) }) { Text("Repeat this photo") }
+            }
+            record.repeat?.let { r ->
+                Text("Repeat of ${r.referenceFilename} (${r.alignmentMethod} alignment)", fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
             }
             preview?.let { bmp ->
                 MeasurablePhoto(bmp, record, measureMode, taps) { p -> taps = if (measureMode == MeasureMode.SIZE) (taps + p).takeLast(2) else listOf(p) }

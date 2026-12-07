@@ -8,14 +8,15 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+  pull_request:          # tests + APK for review; never publishes (the publish step is main-only)
 
 jobs:
   build:
     runs-on: ubuntu-latest
     # one publication at a time; a newer queued run replaces an older pending one (never cancels a running one)
     concurrency:
-      group: publish-latest
-      cancel-in-progress: false
+      group: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.ref) || 'publish-latest' }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     permissions:
       contents: write        # to publish the rolling "latest" release used by the in-app updater
     timeout-minutes: 40

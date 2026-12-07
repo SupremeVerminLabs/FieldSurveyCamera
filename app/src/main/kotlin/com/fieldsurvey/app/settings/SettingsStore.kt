@@ -3,6 +3,7 @@ package com.fieldsurvey.app.settings
 import android.content.Context
 import android.content.SharedPreferences
 import com.fieldsurvey.core.CalibrationOffsets
+import com.fieldsurvey.core.CameraDisplayItem
 import com.fieldsurvey.core.CoordMode
 import com.fieldsurvey.core.GradeMode
 import com.fieldsurvey.core.InvalidRecordException
@@ -58,6 +59,9 @@ data class AppSettings(
     val arMarkers: Boolean = true,
     /** Red low-brightness display for night use. */
     val nightMode: Boolean = false,
+    /** Show the live camera settings as one line on the camera screen (and the reference's in Repeat Photo). */
+    val cameraSettingsDisplay: Boolean = false,
+    val cameraDisplayItems: Set<CameraDisplayItem> = CameraDisplayItem.values().toSet(),
     val quickTags: List<String> = listOf("portal", "shaft", "adit", "tailings", "structure", "equipment", "trail", "check later"),
 ) {
     val allOverlays: List<OverlayConfig> get() = OverlayPresets.ALL + customOverlays
@@ -125,6 +129,8 @@ class SettingsStore(context: Context) {
             cameraHeightM = prefs.getFloat("camera_height_m", d.cameraHeightM.toFloat()).toDouble(),
             arMarkers = prefs.getBoolean("ar_markers", d.arMarkers),
             nightMode = prefs.getBoolean("night_mode", d.nightMode),
+            cameraSettingsDisplay = prefs.getBoolean("camera_settings_display", d.cameraSettingsDisplay),
+            cameraDisplayItems = prefs.getString("camera_display_items", null)?.let { CameraDisplayItem.parse(it) } ?: d.cameraDisplayItems,
             quickTags = prefs.getString("quick_tags", null)?.split('|')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: d.quickTags,
             knownTargetElevationM = if (prefs.contains("known_target_elev_m")) prefs.getFloat("known_target_elev_m", 0f).toDouble() else null,
         )
@@ -149,6 +155,7 @@ class SettingsStore(context: Context) {
             putBoolean("target_estimation", s.targetEstimation).putBoolean("live_target", s.liveTargetEstimate)
             putString("quick_tags", s.quickTags.joinToString("|"))
             putBoolean("ar_markers", s.arMarkers).putBoolean("night_mode", s.nightMode)
+            putBoolean("camera_settings_display", s.cameraSettingsDisplay).putString("camera_display_items", CameraDisplayItem.encode(s.cameraDisplayItems))
             putString("target_method", s.targetMethod.name).putFloat("camera_height_m", s.cameraHeightM.toFloat())
             if (s.knownTargetElevationM != null) putFloat("known_target_elev_m", s.knownTargetElevationM.toFloat()) else remove("known_target_elev_m")
         }.apply()

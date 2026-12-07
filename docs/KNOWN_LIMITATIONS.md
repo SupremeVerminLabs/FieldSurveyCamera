@@ -55,3 +55,15 @@ Written from the actual state of the code and evidence, not from intent.
 * Video: FHD only, no overlay burned in; the track CSV is sampled at 10 Hz from the same sensors as photos.
 * Night mode tint needs the TextureView preview (now always used); if the preview is not tinted on a device, the HUD is still red.
 * AI analysis is an annotation. The model's object positions are approximate; coordinates come only from the app's geometry and are estimates.
+
+## Repeat Photo (first version)
+
+- **Visual alignment only.** The overlay is matched by eye; the angle deltas are the phone's orientation sensor (a few degrees of
+  compass error, ~0.1–0.5° tilt) and the position offset is consumer GPS (metres). Good enough to recover framing and direction; not a
+  survey of where the lens was. Records say `alignment_method: "visual"`.
+- The overlay's scale comes from the recorded field of view of the reference and the camera's reported focal data now; if a lens
+  reports its focal length or sensor size inaccurately, distant edges can drift apart towards the frame edges (checklist O).
+- Lens restore: with automatic lens handover the saved zoom alone picks the lens; with a lens locked, the reference's camera is locked
+  instead. A reference zoom outside the current camera's range is clamped and the message says so.
+- Not yet: the image **skyline** overlay, a DEM-predicted skyline, an offline map, and the millimetre-level **survey-station mode**
+  (keyed mount or surveyed control points, AprilTag + PnP pose, lens calibration). Plan and licensing notes: `docs/REPEAT_PHOTO_PLAN.md`.

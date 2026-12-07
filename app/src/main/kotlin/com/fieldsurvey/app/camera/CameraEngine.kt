@@ -466,6 +466,21 @@ class CameraEngine(private val context: Context) {
     }
     val lockedLensId: String? get() = manualLensId
 
+    /** 35 mm-equivalent focal length of the main lens at 1× (the reference for effective zoom), once the cameras are known. */
+    val mainEquivalentFocalMm: Double? get() = mainLens?.spec?.equivalentFocalMm
+
+    /**
+     * Repeat Photo: brings back a saved view. If a lens is locked and [cameraId] is another known camera, that camera is locked
+     * instead (so the saved lens is used); with automatic handover the zoom alone picks the lens. Returns the zoom now in
+     * force, or null when the camera is not bound or a video is recording.
+     */
+    fun restoreView(cameraId: String?, zoom: Double): Double? {
+        if (camera == null || recording != null) return null
+        if (manualLensId != null && cameraId != null && cameraId != manualLensId && _lenses.value.any { it.id == cameraId }) lockLens(cameraId)
+        setZoom(zoom)
+        return _state.value.zoom
+    }
+
     fun applyConfig(config: BindConfig) {
         if (recording != null) return
         val needsRebind = config.jpegQuality != jpegQuality || config.fastShutter != fastShutter || config.resolutionByLens != resolutionByLens
