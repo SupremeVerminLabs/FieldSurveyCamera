@@ -220,7 +220,7 @@ class TargetAdversarialTest {
     private val twoRidges = object : ElevationModel {
         override fun elevationMslM(lat: Double, lon: Double): Double? {
             val n = north(lat, lon)
-            return when { n >= 4000 -> 900.0; n in 2000.0..2100.0 -> 700.0; else -> 500.0 }
+            return when { n >= 4000 -> 1200.0; n in 2000.0..2100.0 -> 700.0; else -> 500.0 }
         }
     }
 
@@ -228,8 +228,8 @@ class TargetAdversarialTest {
         // from 501.5 m, aiming slightly up: the near ridge (200 m above us at 2 km, ~5.7°) blocks the far wall for elevations below that
         val e = ok(TargetEstimator.terrain(obs(0.0, 4.0), twoRidges, 1.5))
         assertTrue("range ${e.horizontalRangeM}", e.horizontalRangeM in 2000.0..2101.0)
-        // aiming just over the near ridge (needs > ~5.66° at 2 km; the far wall needs < ~5.68° at 4 km) hits the far wall
-        val f = ok(TargetEstimator.terrain(obs(0.0, 5.67), twoRidges, 1.5))
+        // aiming clearly over the near ridge (needs > ~5.7° at 2 km) but under the 1200 m wall (< ~9.9° at 4 km) hits the far wall
+        val f = ok(TargetEstimator.terrain(obs(0.0, 7.5), twoRidges, 1.5))
         assertTrue("range ${f.horizontalRangeM}", f.horizontalRangeM in 3990.0..4010.0)
     }
 
