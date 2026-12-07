@@ -74,6 +74,20 @@ Use a sighting you trust: a surveyed target, or a compass/map bearing to a dista
 ## L. Updates (after the repo is public and the signing key is set)
 - [ ] Settings › Updates › Check for update finds the newest build; Download & install hands over to Android's installer; photos survive the update.
 
+## M. Pass 3 features
+- [ ] Tags chip: pick tags, take 2 photos, both carry the tags; gallery search `tag:<name>` finds them.
+- [ ] Voice chip after a photo: record 5 s, stop; detail screen plays it; ZIP export contains `_VOICE.m4a`.
+- [ ] Detail › view diagram matches the scene (bearing, FOV, elevation). Measure › Point on a known landmark: bearing within the compass error.
+- [ ] Measure › Size: tap both ends of an object of known size at a paced distance; compare.
+- [ ] Export KMZ, open in Google Earth (desktop): photo appears in 3D at the right place and angle; check whether a rolled photo is rotated the right way.
+- [ ] Orbit › 3 angles around a small object: three auto-shots at about −30°, 0, +30°, same group id in the records.
+- [ ] Pins: import a Google My Maps KML/KMZ; pins appear in the camera view at the right bearing and on the tape; Guide shows distance/turn.
+- [ ] Nav calculator between two markers vs a map measurement.
+- [ ] Coordinates setting: DDM, MGRS, Maidenhead show on the HUD.
+- [ ] Night chip: preview and HUD turn red and the screen dims.
+- [ ] Video chip: record 20 s while panning; video + `_TRACK.csv` in Gallery › Videos; share both.
+- [ ] PC: `python tools/analyze_export.py export.zip -o out/` then Gallery › Import AI with `out/ai_results.zip`; detail shows the AI panel; Locate an object.
+
 ## I. Stability
 - [ ] 15 minutes of continuous camera use with the screen on: no crash, no heating warning, HUD keeps updating.
 - [ ] Background/foreground the app several times: camera re-binds, HUD resumes, GPS resumes.

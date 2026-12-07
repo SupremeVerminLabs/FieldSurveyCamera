@@ -4,7 +4,7 @@ Verification levels (strongest evidence listed last in each row; nothing is clai
 
 | Code | Meaning |
 |---|---|
-| **U** | Covered by `:core` JUnit tests (196 tests, synthetic vectors). Run by CI on every push. |
+| **U** | Covered by `:core` JUnit tests (226 tests, synthetic vectors). Run by CI on every push. |
 | **C** | Compiled and packaged by CI (`:app:assembleRelease`). Says nothing about runtime behaviour. |
 | **E** | Covered by an instrumented test on a **generic API 34 x86_64 emulator** in CI (19 tests, incl. 3 screenshot runs). Real Android framework code, but not the S22+, not Android 16, no real camera/GPS/sensors. |
 | **D** | Verified on the physical S22+ (see `DEVICE_CHECKLIST.md`). **Nothing is at this level yet.** |
@@ -61,3 +61,17 @@ Later commits: check the newest run, not this line.
 | Terrain tile import (.hgt or .zip) | implemented | U (reader), C (import) | |
 | Target estimate in CSV / KML / GeoJSON (labelled ESTIMATED) | implemented | U | |
 | In-app "Check for update" (rolling GitHub release) | implemented | C | Release publishing verified in CI. Needs a public repo and a stable signing key to actually update (see BUILDING). |
+| Quick field tags (sticky chips) + tag search (`tag:`) | implemented | U, C | |
+| Voice notes (`<base>_VOICE.m4a`, attached to last photo or from the detail screen) | implemented | C | Transcription only in the PC script (optional Whisper). |
+| Field of view stored per photo; 2D view diagram (top + side) | implemented | U, C | FOV from equivalent focal length (pinhole model). |
+| View cone + estimated-point placemarks in KML; KMZ with Google Earth PhotoOverlays | implemented | U, C | PhotoOverlay roll sign unverified in Google Earth (checklist M). |
+| Tap-to-measure (point → bearing/elevation → estimate → saved labelled point) | implemented | U, C | |
+| Stadiametric size ↔ distance (two taps) | implemented | U, C | Assumes the object faces the camera. |
+| Guided orbit / 3-angle capture with auto-shoot when steady; group id + angle in records | implemented | U, C | Bearing-to-target tracking; device behaviour untested. |
+| Markers: add here, import KML/KMZ (Google My Maps), export, list with distance/bearing/elevation | implemented | U, C | |
+| AR pins in the preview + marker ticks on the compass tape; guide-to-marker HUD line | implemented | U, C | Projection unit tested (inverse of pixel direction). |
+| Nav calculator (Vincenty distance/bearing, back bearing, height/slope, projected point) | implemented | U, C | |
+| Coordinate formats: DDM, MGRS/USNG, Maidenhead (plus decimal, DMS, UTM) | implemented | U | No State Plane / datum pack. |
+| Night mode (red HUD, red-tinted preview, dim screen) | implemented | C | Tint relies on TextureView preview blending (checklist M). |
+| Video mode (FHD) + 10 Hz measurement track CSV | implemented | C | No overlay burned into video. |
+| PC analysis script (Claude API) + AI result import/annotation panel | implemented | script dry-run tested; app C | API call not exercised here (no key); API usage not checked against live docs this session. |

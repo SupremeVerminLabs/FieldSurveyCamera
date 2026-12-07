@@ -45,3 +45,13 @@ Written from the actual state of the code and evidence, not from intent.
 * No Windows tool, no cloud, no map view.
 * "Check for update" is the only network use. It needs the repository to be public and every build signed with the same key.
 * Compose, lifecycle and activity libraries are pinned to older versions because the newer ones require AGP 9.1+ / compileSdk 37.
+
+## Added in pass 3
+* Tapped points, footprints and view cones use a pinhole model from the equivalent focal length; edge accuracy depends on the phone's
+  distortion correction and the reported focal length. Photos from builds before this pass have no FOV and cannot be tap-measured.
+* Google Earth PhotoOverlay: heading/tilt follow KML conventions; the roll sign has not been confirmed in Google Earth.
+* AR pins without a stored height are drawn on the horizon line ("no height"); position accuracy is limited by GPS and compass.
+* Orbit capture follows the bearing to the target, not your position; keep the target centred. Auto-shots need the phone steady (<0.6°).
+* Video: FHD only, no overlay burned in; the track CSV is sampled at 10 Hz from the same sensors as photos.
+* Night mode tint needs the TextureView preview (now always used); if the preview is not tinted on a device, the HUD is still red.
+* AI analysis is an annotation. The model's object positions are approximate; coordinates come only from the app's geometry and are estimates.
