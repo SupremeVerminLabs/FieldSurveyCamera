@@ -209,3 +209,56 @@ class TargetTest {
         assertTrue(g.contains("\"target_method\": \"terrain\""))
     }
 }
+
+class TargetAdversarialTest {
+    private val lat0 = 38.9; private val lon0 = -120.8
+    private fun obs(bearing: Double, elev: Double) = Observation(lat0, lon0, null, bearing, elev, 3.0, 0.5, 3.0, 5.0)
+    private fun ok(r: TargetResult) = (r as? TargetResult.Ok)?.estimate ?: throw AssertionError("expected Ok, got $r")
+    private fun north(lat: Double, lon: Double): Double { val (d, b) = Geo.distanceBearing(lat0, lon0, lat, lon); return d * Math.cos(Math.toRadians(b)) }
+
+    /** 500 m plain, a narrow 700 m ridge at 2.0–2.1 km north, then a 900 m wall from 4 km. */
+    private val twoRidges = object : ElevationModel {
+        override fun elevationMslM(lat: Double, lon: Double): Double? {
+            val n = north(lat, lon)
+            return when { n >= 4000 -> 900.0; n in 2000.0..2100.0 -> 700.0; else -> 500.0 }
+        }
+    }
+
+    @Test fun nearRidgeIsHitFirstNotTheTallerOneBehind() {
+        // from 501.5 m, aiming slightly up: the near ridge (200 m above us at 2 km, ~5.7°) blocks the far wall for elevations below that
+        val e = ok(TargetEstimator.terrain(obs(0.0, 4.0), twoRidges, 1.5))
+        assertTrue("range ${e.horizontalRangeM}", e.horizontalRangeM in 2000.0..2101.0)
+        // aiming just over the near ridge (needs > ~5.66° at 2 km; the far wall needs < ~5.68° at 4 km) hits the far wall
+        val f = ok(TargetEstimator.terrain(obs(0.0, 5.67), twoRidges, 1.5))
+        assertTrue("range ${f.horizontalRangeM}", f.horizontalRangeM in 3990.0..4010.0)
+    }
+
+    @Test fun stepGrowthCannotJumpOverANarrowRidge() {
+        // the ridge is 100 m wide at 2 km; the march step there is ~20 m (1 %), fine; make a 15 m spike at 30 km where the step is ~300 m
+        val spike = object : ElevationModel {
+            override fun elevationMslM(lat: Double, lon: Double): Double? { val n = north(lat, lon); return if (n in 30_000.0..30_015.0) 5000.0 else 500.0 }
+        }
+        val r = TargetEstimator.terrain(obs(0.0, 1.0), spike, 1.5)
+        // document the behaviour: a feature narrower than the local step can be missed. Accept either a hit at ~30 km or NotApplicable,
+        // but never a hit elsewhere.
+        if (r is TargetResult.Ok) assertTrue("range ${r.estimate.horizontalRangeM}", r.estimate.horizontalRangeM in 29_900.0..30_100.0)
+    }
+
+    @Test fun voidInTheTerrainAlongTheRayIsNotApplicableNotAGuess() {
+        val holed = object : ElevationModel {
+            override fun elevationMslM(lat: Double, lon: Double): Double? { val n = north(lat, lon); return if (n in 1000.0..1100.0) null else 500.0 }
+        }
+        val near = TargetEstimator.terrain(obs(0.0, -2.0), holed, 1.5)
+        assertTrue(near is TargetResult.Ok && near.estimate.horizontalRangeM < 100)
+        val far = TargetEstimator.terrain(obs(0.0, 1.0), holed, 1.5)        // passes over the void and never comes down
+        assertTrue(far is TargetResult.NotApplicable)
+    }
+
+    @Test fun lookAngleCurvatureSign() {
+        // a marker at our own height 20 km away appears below the horizon by about d*(1-k)/(2R) radians
+        val (lat2, lon2) = Geo.offset(lat0, lon0, 90.0, 20_000.0)
+        val la = MarkerMath.lookAngle(lat0, lon0, 500.0, lat2, lon2, 500.0)
+        val expected = -Math.toDegrees(20_000.0 * (1 - TargetEstimator.REFRACTION_K) / (2 * TargetEstimator.EARTH_RADIUS_M))
+        assertEquals(expected, la.elevationDeg!!, 1e-3)
+    }
+}

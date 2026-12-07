@@ -189,3 +189,19 @@ class ScreenMappingTest {
         assertEquals(66.0 to 50.0, ScreenMapping.screenFov(66.0, 50.0, landscapeScreen = true))
     }
 }
+
+class OrbitDirectionTest {
+    @Test fun walkingLeftAroundTheTargetIncreasesTheBearingToIt() {
+        // target 20 m north of the start; photographer steps 5 m to their LEFT (west) while keeping the target centred
+        val (tLat, tLon) = Geo.offset(38.9, -120.8, 0.0, 20.0)
+        val (pLat, pLon) = Geo.offset(38.9, -120.8, 270.0, 5.0)
+        val before = Geo.distanceBearing(38.9, -120.8, tLat, tLon).second
+        val after = Geo.distanceBearing(pLat, pLon, tLat, tLon).second
+        var d = after - before; if (d > 180) d -= 360; if (d < -180) d += 360
+        assertTrue("bearing change $d should be positive", d > 0)
+        // so the guide's rule "next stop > current angle => walk LEFT" is the right instruction
+        val t = OrbitTracker(OrbitPlan.orbit(90.0, 30.0), lockedBearingDeg = before)
+        t.update(after); t.captured()                          // stop 0 taken at the start, direction now +
+        assertTrue(t.nextStop()!! > t.angleDeg)
+    }
+}

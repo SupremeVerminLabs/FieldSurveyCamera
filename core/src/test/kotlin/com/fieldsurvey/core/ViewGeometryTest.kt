@@ -152,4 +152,14 @@ class ViewGeometryTest {
         assertFalse(plain.contains("<PhotoOverlay>"))
         assertNotNull(Regex("View cones").find(plain))
     }
+
+    @Test fun photoOverlayRollSignFollowsKml() {
+        // KML: a positive <roll> rolls the camera to the LEFT (counter-clockwise view). Our rollDeg is positive when the camera
+        // was rolled CLOCKWISE for the photographer, so the exported value must be the negative of ours.
+        val r = withFov(TestRecords.make(heading = 0.0, elev = 0.0, roll = 12.0))
+        val kml = KmlExport.build(listOf(r), KmlOptions(photoHref = { "f" }))
+        val roll = Regex("<roll>([-0-9.]+)</roll>").find(kml)!!.groupValues[1].toDouble()
+        assertEquals(-r.orientation.rollCorrectedDeg!!, roll, 1e-6)
+        assertTrue(kml.contains("<tilt>90"))               // level camera: tilt 90 = horizon
+    }
 }
