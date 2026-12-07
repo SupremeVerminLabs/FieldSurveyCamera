@@ -41,6 +41,9 @@ data class CaptureRecord(
     )
 
     fun withUser(user: UserSection) = copy(user = user)
+
+    /** Edits only the text fields; tags, voice note and orbit group are kept. */
+    fun withText(title: String?, notes: String?, project: String?) = copy(user = user.copy(title = title, notes = notes, project = project))
 }
 
 data class AppInfo(val name: String, val version: String, val build: Int)

@@ -250,8 +250,9 @@ private fun SettingsTab(c: AppContainer) {
                 scope.launch {
                     val problem = withContext(Dispatchers.IO) {
                         try {
-                            val apk = c.updater.download { p -> updateMsg = "Downloading ${(p * 100).toInt()}%" }
-                            c.updater.verify(apk) ?: run { c.updater.install(apk); null }
+                            val info = available!!
+                            val apk = c.updater.download(info) { p -> updateMsg = "Downloading ${(p * 100).toInt()}%" }
+                            c.updater.verify(apk, info.versionCode) ?: run { c.updater.install(apk); null }
                         } catch (e: Exception) { "Update failed: ${e.message}" }
                     }
                     updateMsg = problem ?: "Handing over to Android's installer…"

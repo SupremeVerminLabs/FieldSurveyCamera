@@ -72,7 +72,7 @@ class NavFeaturesTest {
               -120.8123,38.9012,0
             </coordinates></Point></Placemark>
           <Placemark><name>Trail</name><LineString><coordinates>-120.8,38.9 -120.81,38.91</coordinates></LineString></Placemark>
-          <Placemark><name>Spring &amp; trough</name><Point><coordinates>-120.79,38.89,512.5</coordinates></Point></Placemark>
+          <Placemark><name>Spring &amp; trough</name><Point><altitudeMode>absolute</altitudeMode><coordinates>-120.79,38.89,512.5</coordinates></Point></Placemark>
         </Folder></Document></kml>"""
 
     @Test fun kmlPinsImportPointsOnly() {

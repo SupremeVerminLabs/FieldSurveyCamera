@@ -97,8 +97,14 @@ object KmlPins {
         val c = tag(point, "coordinates")?.trim()?.split(Regex("\\s+"))?.firstOrNull()?.split(',') ?: return@mapNotNull null
         val lon = c.getOrNull(0)?.toDoubleOrNull() ?: return@mapNotNull null
         val lat = c.getOrNull(1)?.toDoubleOrNull() ?: return@mapNotNull null
-        val alt = c.getOrNull(2)?.toDoubleOrNull()?.takeIf { it != 0.0 }
-        KmlPin(text(tag(body, "name")) ?: "Pin", lat, lon, alt, text(tag(body, "description")))
+        val raw = c.getOrNull(2)?.toDoubleOrNull()
+        // KML default is clampToGround (value ignored). Only "absolute" is a height above sea level; relative heights need the
+        // ground elevation, which is unknown here, so they are kept as a note rather than mislabelled as MSL.
+        val mode = (tag(point, "altitudeMode") ?: tag(point, "gx:altitudeMode") ?: tag(body, "altitudeMode") ?: "clampToGround").trim()
+        val alt = if (mode.equals("absolute", true)) raw else null
+        val relNote = if (raw != null && raw != 0.0 && mode.startsWith("relativeTo", true)) "height ${raw} m $mode (not used as altitude)" else null
+        val desc = text(tag(body, "description"))
+        KmlPin(text(tag(body, "name")) ?: "Pin", lat, lon, alt, listOfNotNull(desc, relNote).joinToString("\n").ifEmpty { null })
     }.toList()
 }
 
@@ -122,7 +128,9 @@ object MarkerJson {
         for (m in ms) {
             append("<Placemark><name>${esc(m.name)}</name>")
             m.note?.let { append("<description>${esc(it)}</description>") }
-            append("<Point><coordinates>${m.longitude},${m.latitude}${m.altitudeMslM?.let { ",$it" } ?: ""}</coordinates></Point></Placemark>\n")
+            append("<Point>")
+            if (m.altitudeMslM != null) append("<altitudeMode>absolute</altitudeMode>")
+            append("<coordinates>${m.longitude},${m.latitude}${m.altitudeMslM?.let { ",$it" } ?: ""}</coordinates></Point></Placemark>\n")
         }
         append("</Document></kml>\n")
     }

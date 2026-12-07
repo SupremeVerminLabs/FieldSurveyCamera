@@ -84,12 +84,23 @@ def main():
     ap.add_argument("--no-voice", action="store_true", help="skip voice transcription")
     a = ap.parse_args()
 
-    work = a.source
-    if zipfile.is_zipfile(a.source):
-        work = tempfile.mkdtemp(prefix="fsc_")
-        with zipfile.ZipFile(a.source) as z: z.extractall(work)
     os.makedirs(a.out, exist_ok=True)
+    if zipfile.is_zipfile(a.source):
+        # Extract only what is needed into a temporary folder that is always deleted afterwards (it holds photos,
+        # GPS records and voice notes, so no copy may be left behind - also on errors and dry runs).
+        with tempfile.TemporaryDirectory(prefix="fsc_") as work:
+            wanted = re.compile(r"^\d{8}_\d{6}(?:_\d{2,})?(?:\.json|\.jpg|_VOICE\.m4a)$")
+            with zipfile.ZipFile(a.source) as z:
+                for info in z.infolist():
+                    name = os.path.basename(info.filename)
+                    if info.is_dir() or not wanted.match(name): continue
+                    with z.open(info) as src, open(os.path.join(work, name), "wb") as dst: dst.write(src.read())
+            run(a, work)
+    else:
+        run(a, a.source)
 
+
+def run(a, work):
     client = None
     if not a.dry_run:
         try:

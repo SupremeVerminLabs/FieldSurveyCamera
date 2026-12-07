@@ -140,7 +140,8 @@ fun DetailScreen(c: AppContainer, record: CaptureRecord, onBack: () -> Unit) {
             OutlinedTextField(notes, { notes = it }, label = { Text("Notes") }, modifier = Modifier.fillMaxWidth())
             Button({
                 scope.launch {
-                    val updated = record.withUser(UserSection(title.takeIf { it.isNotBlank() }, notes.takeIf { it.isNotBlank() }, project.takeIf { it.isNotBlank() }))
+                    val cur = c.repository.find(record.captureId) ?: record
+                    val updated = cur.withText(title.takeIf { it.isNotBlank() }, notes.takeIf { it.isNotBlank() }, project.takeIf { it.isNotBlank() })
                     runCatching { c.repository.save(updated) }.onSuccess { status = "Saved" }.onFailure { status = "Save failed: ${it.message}" }
                 }
             }) { Text("Save text fields") }

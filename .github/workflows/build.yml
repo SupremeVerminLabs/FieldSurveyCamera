@@ -12,6 +12,10 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # one publication at a time; a newer queued run replaces an older pending one (never cancels a running one)
+    concurrency:
+      group: publish-latest
+      cancel-in-progress: false
     permissions:
       contents: write        # to publish the rolling "latest" release used by the in-app updater
     timeout-minutes: 40
@@ -60,15 +64,25 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           HAVE_KEY: ${{ secrets.FSC_KEYSTORE_B64 != '' }}
         run: |
+          set -euo pipefail
+          CODE=$((GITHUB_RUN_NUMBER + 1))
           APK=$(ls dist/*-release.apk | head -1)
-          cp "$APK" dist/FieldSurveyCamera-latest.apk
           SIGNING=$([ "$HAVE_KEY" = "true" ] && echo release || echo debug)
-          printf '{"versionCode": %d, "versionName": "0.2.%d", "commit": "%s", "signing": "%s"}\n' \
-            $((GITHUB_RUN_NUMBER + 1)) "$GITHUB_RUN_NUMBER" "$GITHUB_SHA" "$SIGNING" > dist/version.json
-          cat dist/version.json
           gh release view latest >/dev/null 2>&1 || gh release create latest --prerelease --target "$GITHUB_SHA" --title "Latest build" --notes "Rolling build from main"
-          gh release upload latest dist/FieldSurveyCamera-latest.apk dist/version.json --clobber
-          gh release edit latest --notes "Rolling build of $GITHUB_SHA (build $((GITHUB_RUN_NUMBER + 1)), $SIGNING-signed). Install via the app's Settings › Updates or download the APK below."
+          # Reject stale publications: an older run that finishes late must not replace a newer build.
+          CURRENT=$(gh release download latest -p version.json -O - 2>/dev/null | python3 -c "import json,sys; print(json.load(sys.stdin).get('versionCode',0))" 2>/dev/null || echo 0)
+          if [ "$CURRENT" -ge "$CODE" ]; then echo "Release already has build $CURRENT >= $CODE; not publishing"; exit 0; fi
+          # 1) versioned APK (immutable name), 2) convenience alias, 3) manifest LAST so it never points at a missing file.
+          VAPK="FieldSurveyCamera-build-$CODE.apk"
+          cp "$APK" "dist/$VAPK"; cp "$APK" dist/FieldSurveyCamera-latest.apk
+          gh release upload latest "dist/$VAPK" --clobber
+          gh release upload latest dist/FieldSurveyCamera-latest.apk --clobber
+          printf '{"versionCode": %d, "versionName": "0.2.%d", "commit": "%s", "signing": "%s", "apk": "%s"}\n' \
+            "$CODE" "$GITHUB_RUN_NUMBER" "$GITHUB_SHA" "$SIGNING" "$VAPK" > dist/version.json
+          gh release upload latest dist/version.json --clobber
+          gh release edit latest --notes "Rolling build of $GITHUB_SHA (build $CODE, $SIGNING-signed). Install via the app's Settings › Updates or download the APK below."
+          # keep the three newest versioned APKs
+          gh release view latest --json assets --jq '.assets[].name' | grep -E '^FieldSurveyCamera-build-[0-9]+\.apk$' | sort -t- -k3 -n | head -n -3 | while read -r old; do gh release delete-asset latest "$old" -y; done || true
 
       - uses: actions/upload-artifact@v4
         with:

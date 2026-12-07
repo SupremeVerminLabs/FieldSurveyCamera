@@ -217,12 +217,12 @@ fun CameraScreen(
             if (ob != null && oe != null) { recentPose.addLast(ob to oe); while (recentPose.size > 5) recentPose.removeFirst() }
             val tr = orbit
             if (tr != null && ob != null && !busy && countdown == 0) {
+                // the tracker advances only when the photo is actually SAVED (see shootNow); a failed shot is retried at the same stop
                 if (tr.ready(ob) && com.fieldsurvey.core.Steady.isSteady(recentPose.toList())) {
                     c.pipeline.pendingGroup = orbitGroup!! to (tr.nextStop() ?: 0.0)
-                    tr.captured(); orbitTick++
                     shootNowRef[0]?.invoke()
-                    if (tr.done) { message = "Orbit complete: ${tr.capturedCount} photos in group ${orbitGroup!!.take(8)}"; orbit = null }
-                } else orbitTick++
+                }
+                orbitTick++
             }
             delay(100)
         }
@@ -255,7 +255,14 @@ fun CameraScreen(
             onDone = { outcome ->
                 main.post {
                     busy = false
-                    if (outcome is CaptureOutcome.Saved) lastSaved = outcome.record
+                    if (outcome is CaptureOutcome.Saved) {
+                        lastSaved = outcome.record
+                        val tr = orbit
+                        if (tr != null && outcome.record.user.group != null && outcome.record.user.group == orbitGroup) {
+                            tr.captured(); orbitTick++
+                            if (tr.done) { orbit = null; main.postDelayed({ message = "Orbit complete: ${tr.capturedCount} photos in group ${outcome.record.user.group!!.take(8)}" }, 50) }
+                        }
+                    }
                     message = when (outcome) {
                         is CaptureOutcome.Saved -> "Saved ${outcome.record.originalFilename}" +
                             (if (outcome.warnings.isNotEmpty()) "\n⚠ " + outcome.warnings.joinToString("\n⚠ ") else "")
@@ -421,9 +428,12 @@ fun CameraScreen(
             QuickToggles(vertical, settings, torch, c.engine.hasFlash, frozenLines != null, proOpen,
                 tagsActive = pendingTags.isNotEmpty() || tagsOpen, voiceActive = voice.recordingFor != null,
                 onTags = { tagsOpen = !tagsOpen }, onVoice = { toggleVoice() },
-                orbitActive = orbit != null || orbitMenu, onOrbit = { if (orbit != null) { message = "Orbit stopped after ${orbit!!.capturedCount} photos"; orbit = null } else orbitMenu = !orbitMenu },
+                orbitActive = orbit != null || orbitMenu, onOrbit = { if (videoMode) message = "Orbit needs photo mode: switch Video off" else if (orbit != null) { message = "Orbit stopped after ${orbit!!.capturedCount} photos"; orbit = null; c.pipeline.pendingGroup = null } else orbitMenu = !orbitMenu },
                 onPins = onMarkers, onNight = { c.settings.update { s -> s.copy(nightMode = !s.nightMode) } },
-                videoMode = videoMode, onVideo = { if (!recordingVideo) { videoMode = !videoMode; c.engine.setVideoMode(videoMode) } },
+                videoMode = videoMode, onVideo = {
+                    if (orbit != null) message = "Stop the orbit first"
+                    else if (!recordingVideo) { videoMode = !videoMode; c.engine.setVideoMode(videoMode) }
+                },
                 onFlash = { c.settings.update { s -> s.copy(flash = FlashSetting.values()[(s.flash.ordinal + 1) % FlashSetting.values().size]) } },
                 onTimer = { c.settings.update { s -> s.copy(timerSeconds = when (s.timerSeconds) { 0 -> 3; 3 -> 10; else -> 0 }) } },
                 onGrid = { c.settings.update { s -> s.copy(showGrid = !s.showGrid) } },

@@ -294,6 +294,7 @@ class CameraEngine(private val context: Context) {
     }
 
     private fun bindCurrent(onError: (String) -> Unit = {}) {
+        if (recording != null) { DiagnosticLog.add("Rebind skipped: a video is recording"); return }
         val lens = when (modeNow()) {
             ZoomMode.MANUAL_LENS -> _lenses.value.firstOrNull { it.id == manualLensId } ?: mainLens
             ZoomMode.SWITCHED -> currentLens ?: mainLens
@@ -428,6 +429,13 @@ class CameraEngine(private val context: Context) {
                 cam.cameraControl.setZoomRatio(d.toFloat()); pendingDigital = d; _state.value = st.copy(zoom = base * d)
             }
             ZoomMode.SWITCHED -> {
+                if (recording != null) {
+                    // a lens switch would unbind the video: stay on this lens, digital zoom within its own range
+                    val base = effectiveZoom(lens, 1.0)
+                    val d = (z / base).coerceIn(lens.spec.minZoomRatio.coerceAtLeast(1.0), lens.spec.maxZoomRatio.coerceAtLeast(1.0))
+                    cam.cameraControl.setZoomRatio(d.toFloat()); pendingDigital = d; _state.value = st.copy(zoom = base * d)
+                    return
+                }
                 val t = planner!!.plan(z, lens.spec)
                 pendingDigital = t.digitalRatio
                 if (t.lens.cameraId != lens.id) {
@@ -447,6 +455,7 @@ class CameraEngine(private val context: Context) {
 
     /** null = automatic lens handover; an id = use only that camera (manual lens choice). */
     fun lockLens(id: String?) {
+        if (recording != null) return
         manualLensId = id
         pendingDigital = 1.0
         currentLens = null
@@ -456,6 +465,7 @@ class CameraEngine(private val context: Context) {
     val lockedLensId: String? get() = manualLensId
 
     fun applyConfig(config: BindConfig) {
+        if (recording != null) return
         val needsRebind = config.jpegQuality != jpegQuality || config.fastShutter != fastShutter || config.resolutionByLens != resolutionByLens
         jpegQuality = config.jpegQuality; fastShutter = config.fastShutter; resolutionByLens = config.resolutionByLens
         if (config.flashMode != flashMode) { flashMode = config.flashMode; imageCapture?.flashMode = flashMode }
@@ -471,13 +481,20 @@ class CameraEngine(private val context: Context) {
 
     /** Starts recording to [file]; [onDone] gets null on success or an error message. */
     @SuppressLint("MissingPermission")
+    /** Media time of the recording: recorded duration at the last recorder event and when that event arrived (elapsedRealtimeNanos). */
+    @Volatile var videoClock: Pair<Long, Long>? = null; private set
+
     fun startVideo(file: java.io.File, withAudio: Boolean, onDone: (String?) -> Unit): String? {
         val vc = videoCapture ?: return "Video mode is not active"
         if (recording != null) return "Already recording"
         return try {
             var pending = vc.output.prepareRecording(context, androidx.camera.video.FileOutputOptions.Builder(file).build())
             if (withAudio) pending = pending.withAudioEnabled()
+            videoClock = null
             recording = pending.start(mainExecutor) { e ->
+                if (e is androidx.camera.video.VideoRecordEvent.Start || e is androidx.camera.video.VideoRecordEvent.Status) {
+                    videoClock = e.recordingStats.recordedDurationNanos to SystemClock.elapsedRealtimeNanos()
+                }
                 if (e is androidx.camera.video.VideoRecordEvent.Finalize) {
                     recording = null
                     onDone(if (e.hasError() && e.error != androidx.camera.video.VideoRecordEvent.Finalize.ERROR_NONE) "Video error ${e.error}: ${e.cause?.message ?: ""}" else null)

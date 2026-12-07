@@ -22,7 +22,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 
-data class UpdateInfo(val versionCode: Int, val versionName: String, val commit: String?, val signing: String?)
+data class UpdateInfo(val versionCode: Int, val versionName: String, val commit: String?, val signing: String?, val apk: String? = null)
 
 sealed interface UpdateCheck {
     data class Available(val info: UpdateInfo) : UpdateCheck
@@ -61,16 +61,18 @@ class Updater(private val context: Context) {
             val j = Json.parseToJsonElement(c.inputStream.bufferedReader().use { it.readText() }) as JsonObject
             val info = UpdateInfo(
                 j["versionCode"]?.jsonPrimitive?.intOrNull ?: 0, j["versionName"]?.jsonPrimitive?.contentOrNull ?: "?",
-                j["commit"]?.jsonPrimitive?.contentOrNull, j["signing"]?.jsonPrimitive?.contentOrNull)
+                j["commit"]?.jsonPrimitive?.contentOrNull, j["signing"]?.jsonPrimitive?.contentOrNull, j["apk"]?.jsonPrimitive?.contentOrNull)
             if (info.versionCode > BuildConfig.VERSION_CODE) UpdateCheck.Available(info) else UpdateCheck.UpToDate(info)
         }
     } catch (e: Exception) { UpdateCheck.Failed("Could not check: ${e.javaClass.simpleName}: ${e.message}") }
 
     /** Downloads the APK; returns the file or throws with a readable message. */
-    fun download(onProgress: (Float) -> Unit): File {
+    fun download(info: UpdateInfo, onProgress: (Float) -> Unit): File {
         val dir = File(context.cacheDir, "update").apply { deleteRecursively(); mkdirs() }
         val out = File(dir, "update.apk")
-        val c = open("$base/FieldSurveyCamera-latest.apk")
+        // the versioned file named by the manifest, so the APK always matches the version that was checked
+        val name = info.apk?.takeIf { Regex("""^[A-Za-z0-9._-]+\.apk$""").matches(it) } ?: "FieldSurveyCamera-latest.apk"
+        val c = open("$base/$name")
         if (c.responseCode != 200) throw java.io.IOException("Download failed: HTTP ${c.responseCode}")
         val total = c.contentLengthLong
         c.inputStream.use { input -> out.outputStream().use { o ->
@@ -84,7 +86,7 @@ class Updater(private val context: Context) {
         info?.signingInfo?.apkContentsSigners?.map { MessageDigest.getInstance("SHA-256").digest(it.toByteArray()).joinToString("") { b -> "%02x".format(b) } }?.toSet() ?: emptySet()
 
     /** null if the APK can be installed over this app, else the reason it cannot. */
-    fun verify(apk: File): String? {
+    fun verify(apk: File, expectedCode: Int? = null): String? {
         val pm = context.packageManager
         val archive = pm.getPackageArchiveInfo(apk.path, PackageManager.GET_SIGNING_CERTIFICATES) ?: return "Downloaded file is not a valid APK"
         if (archive.packageName != context.packageName) return "APK is for ${archive.packageName}, not ${context.packageName}"
@@ -93,6 +95,7 @@ class Updater(private val context: Context) {
             "This happens until the release key is set up in GitHub (see docs/BUILDING.md); one uninstall + install is then needed " +
             "(export or archive your photos first: uninstalling deletes app-private photos)."
         if (archive.longVersionCode <= installed.longVersionCode) return "The download is not newer than the installed version"
+        if (expectedCode != null && archive.longVersionCode != expectedCode.toLong()) return "Downloaded build ${archive.longVersionCode} does not match the announced build $expectedCode; try again"
         return null
     }
 
