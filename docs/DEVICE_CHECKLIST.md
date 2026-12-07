@@ -88,6 +88,12 @@ Use a sighting you trust: a surveyed target, or a compass/map bearing to a dista
 - [ ] Video chip: record 20 s while panning; video + `_TRACK.csv` in Gallery › Videos; share both.
 - [ ] PC: `python tools/analyze_export.py export.zip -o out/` then Gallery › Import AI with `out/ai_results.zip`; detail shows the AI panel; Locate an object.
 
+## N. Fable pass checks
+- [ ] With the horizon visible, the drawn horizon line sits on the real horizon across the full width in portrait and landscape (not only at the centre).
+- [ ] A marker of known position (e.g. a summit with its height) appears as an AR pin exactly on the feature, at both 1× and 3× zoom.
+- [ ] Take a 16:9 photo and a 4:3 photo of the same scene: the recorded horizontal field of view should be equal, vertical smaller for 16:9.
+- [ ] Google Earth: a photo taken with the phone deliberately rolled ~15° clockwise shows rolled the same way in the KMZ overlay.
+
 ## I. Stability
 - [ ] 15 minutes of continuous camera use with the screen on: no crash, no heating warning, HUD keeps updating.
 - [ ] Background/foreground the app several times: camera re-binds, HUD resumes, GPS resumes.

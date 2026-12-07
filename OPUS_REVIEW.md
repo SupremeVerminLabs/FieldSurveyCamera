@@ -128,3 +128,18 @@ Done (evidence: CI run 47768656491, 196 core tests, 19 emulator tests, screensho
 
 Open (device needed): which zoom mode the S22+ exposes; manual-control behaviour; 50 MP availability; real shutter timings (Diagnostics log
 "timing:" lines); target estimate accuracy in the field; updater end-to-end (needs public repo + signing secrets).
+
+---
+
+# Fable pass (measurement-geometry verification), commits 5fc797a..0bcb75a
+
+| Task | Result |
+|---|---|
+| F1 pixel-ray oracle | **Confirmed correct.** An independent oracle (device-frame ray rotated by the raw matrix, no angle decomposition) matches `CameraPose` + `ViewGeometry.direction` to 1e-6° for arbitrary yaw/pitch/spin, all four capture rotations, rolled and pitched. Roll sign matches its documented meaning. `PixelRayOracleTest` (6 tests). |
+| F2 field of view | **Bug fixed.** `fovForImage` spread the sensor-diagonal equivalent focal length over the image diagonal, giving 16:9 crops a wider horizontal field than the full frame. Now crop-aware (sensor aspect passed from the engine); HUD FOV uses the chosen size's crop. Photos taken before this fix at 16:9 have slightly wrong FOV in their records (4:3 photos were right). |
+| F3 on-screen geometry | **Bug fixed.** Horizon/ladder/rings used a linear pixels-per-degree approximation while AR pins used the exact projection, so they disagreed by several degrees at the edges of a wide view. All preview graphics now share `ScreenMapping`/`ViewGeometry.project` with the displayed frame's FOV (portrait swaps axes). Device check: horizon line should sit on the real horizon across the whole width. |
+| F4 KML PhotoOverlay | **Confirmed correct.** KML's positive roll rolls the camera to the left (Google's camera guide); ours is positive clockwise, so the exported `-roll` is right. Tilt = 90 + elevation and signed half-angle ViewVolume match the KML reference. Test added. |
+| F5 target estimation | **Confirmed correct**, with documented limit: a near ridge is hit before a taller one behind, voids give NotApplicable rather than a guess, curvature sign in look angles verified. The ray march's 1 % step can miss a feature narrower than the step at long range (e.g. 15 m spike at 30 km); acceptable for SRTM (30 m posting) but noted. |
+| F6 orbit / video timing | **Confirmed correct.** Walking LEFT around a centred target increases the bearing to it, so the guide's instruction is right (test added). Video `video_time_s` uses the recorder's recorded-duration events extrapolated by wall-clock; error is bounded by the event interval (CameraX Status events are ~1 s) plus clock drift, so expect ≤ ~0.1 s typical, worse if events stall. Not device-verified. |
+
+No 3-strike failures. Evidence: `tools/core-test.sh` 245 tests OK; CI run for 0bcb75a (see newest run).
