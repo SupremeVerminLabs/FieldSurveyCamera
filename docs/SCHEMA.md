@@ -102,5 +102,5 @@ surveyed station check. Keys: `reference_capture_id`, `reference_filename`, `ref
 `bearing_delta_deg` (this photo minus the reference, −180…180, clockwise positive), `bearing_reference` (`true` when both photos had
 a true bearing, else `magnetic`), `elevation_delta_deg`, `roll_delta_deg`, `horizontal_offset_m` and `offset_bearing_deg` (GPS, from
 the reference position to this one), `offset_uncertainty_m` (√(a²+b²) of the two fixes' accuracies), `equivalent_focal_delta_mm`.
-Any value that was unavailable is `null`. When this photo's calibration offsets change, the link stays but the three angle deltas
+Any value that was unavailable is `null`; the three GPS offset values are also `null` when either photo's fix was last-known (stale). When this photo's calibration offsets change, the link stays but the three angle deltas
 are set to `null` (they were computed from the old corrected angles).

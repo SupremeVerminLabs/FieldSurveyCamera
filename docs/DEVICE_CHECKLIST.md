@@ -111,7 +111,7 @@ Easiest way to run this whole checklist: Settings › Guided hardware test (or c
 - [ ] Report ZIP saves/shares and opens on a PC: test_report.txt/.json, diagnostics.txt, camera_section.txt, timing_lines.txt (+ sensor_log.csv if recording was on).
 - [ ] Camera: More shows Orbit, Pins, Night, Flash, Torch, Timer, Grid, Freeze, Note, Test; More lights up when e.g. Grid is on.
 - [ ] PRO panel: ✕ Close is the first chip and closes it; tapping the lens label at the top toggles it.
-- [ ] Calibrate: import a pin for a landmark ≥ 50 m away, Guide, centre it, More › Calibrate. The dialog shows compass vs expected bearing and the uncertainty; Apply makes the HUD bearing at that landmark match.
+- [ ] Calibrate: import a pin for a landmark ≥ 50 m away, Guide, put the crosshair on the REAL landmark (not its pin), More › Calibrate. The dialog shows compass vs expected bearing and the uncertainty; Apply makes the HUD bearing at that landmark match.
 - [ ] Calibrate refuses politely with no GPS fix, a marker closer than 50 m, or the camera pointed near-vertical.
 - [ ] Gallery › a photo › Pin this spot creates "Spot: …"; pressing it again says it already exists; the marker guide walks back to it.
 - [ ] Repeat Photo › Guide to spot creates/uses that marker and starts guiding.
