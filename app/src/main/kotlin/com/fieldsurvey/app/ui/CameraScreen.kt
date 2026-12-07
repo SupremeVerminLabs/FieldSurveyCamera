@@ -150,6 +150,8 @@ fun CameraScreen(
     var orbitGroup by remember { mutableStateOf<String?>(null) }
     var orbitTick by remember { mutableIntStateOf(0) }
     val recentPose = remember { ArrayDeque<Pair<Double, Double>>() }
+    var videoMode by remember { mutableStateOf(c.engine.videoMode) }
+    var recordingVideo by remember { mutableStateOf(c.engine.isRecording) }
     val voice by c.voice.state.collectAsStateWithLifecycle()
     val micPermission = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) lastSaved?.let { r -> c.voice.start(r)?.let { message = "⚠ $it" } } else message = "Microphone permission is needed for voice notes"
@@ -181,7 +183,7 @@ fun CameraScreen(
         if (cameraGranted) {
             c.engine.start(owner, previewView, surfaceRotation(), c.rotationProvider().surfaceRotation, bindConfig(c.settings.current)) { message = "Camera: $it" }
         }
-        onDispose { c.engine.unbind(); torch = false }
+        onDispose { if (c.engine.isRecording) c.video.stop(); c.engine.unbind(); torch = false }
     }
     LaunchedEffect(settings.jpegQuality, settings.fastShutter, settings.resolutionByLens, settings.flash) { c.engine.applyConfig(bindConfig(settings)) }
     LaunchedEffect(st.bound) { if (st.bound) evIndex = c.engine.exposureIndex() }
@@ -266,6 +268,13 @@ fun CameraScreen(
     }
     shootNowRef[0] = { shootNow() }
     fun shutter() {
+        if (videoMode) {
+            if (recordingVideo) { c.video.stop(); return }
+            val audio = androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            val err = c.video.start(scope, audio) { msg -> main.post { recordingVideo = false; message = msg } }
+            if (err != null) message = "⚠ $err" else { recordingVideo = true; if (!audio) message = "Recording without sound (allow the microphone via a voice note to add sound)" }
+            return
+        }
         if (busy || countdown > 0 || !st.bound) return
         val t = settings.timerSeconds
         if (t <= 0) { shootNow(); return }
@@ -366,6 +375,10 @@ fun CameraScreen(
                 st.error?.let { Banner("Camera: $it", HudColors.Warn) }
                 if (title.isNotBlank()) Banner("Title: $title", HudColors.Text)
                 if (pendingTags.isNotEmpty()) Banner("Tags: " + pendingTags.joinToString(", "), HudColors.Text)
+                if (recordingVideo) {
+                    val s = (android.os.SystemClock.elapsedRealtime() - c.video.startedElapsedMs) / 1000
+                    Banner("● REC ${s / 60}:${"%02d".format(s % 60)}  video + measurement track", HudColors.Warn)
+                }
                 voice.recordingFor?.let { b ->
                     val s = (android.os.SystemClock.elapsedRealtime() - voice.startedElapsedMs) / 1000
                     Banner("● Recording voice note for $b  ${s / 60}:${"%02d".format(s % 60)}  (tap Voice to stop)", HudColors.Warn)
@@ -410,6 +423,7 @@ fun CameraScreen(
                 onTags = { tagsOpen = !tagsOpen }, onVoice = { toggleVoice() },
                 orbitActive = orbit != null || orbitMenu, onOrbit = { if (orbit != null) { message = "Orbit stopped after ${orbit!!.capturedCount} photos"; orbit = null } else orbitMenu = !orbitMenu },
                 onPins = onMarkers, onNight = { c.settings.update { s -> s.copy(nightMode = !s.nightMode) } },
+                videoMode = videoMode, onVideo = { if (!recordingVideo) { videoMode = !videoMode; c.engine.setVideoMode(videoMode) } },
                 onFlash = { c.settings.update { s -> s.copy(flash = FlashSetting.values()[(s.flash.ordinal + 1) % FlashSetting.values().size]) } },
                 onTimer = { c.settings.update { s -> s.copy(timerSeconds = when (s.timerSeconds) { 0 -> 3; 3 -> 10; else -> 0 }) } },
                 onGrid = { c.settings.update { s -> s.copy(showGrid = !s.showGrid) } },
@@ -419,7 +433,7 @@ fun CameraScreen(
                 onNote = { showNote = true },
             )
         }
-        val shutterButton: @Composable () -> Unit = { ShutterButton(enabled = st.bound && !busy && countdown == 0, busy = busy, onClick = { shutter() }) }
+        val shutterButton: @Composable () -> Unit = { ShutterButton(enabled = st.bound && !busy && countdown == 0, busy = busy, video = videoMode, recording = recordingVideo, onClick = { shutter() }) }
         val galleryButton: @Composable () -> Unit = { GalleryButton(thumb, onGallery) }
         val settingsButton: @Composable () -> Unit = { RoundIconButton(onSettings) { GearIcon(Color.White) } }
 
@@ -534,12 +548,14 @@ private fun QuickToggles(
     vertical: Boolean, s: AppSettings, torch: Boolean, hasFlash: Boolean, frozen: Boolean, proOpen: Boolean,
     tagsActive: Boolean, voiceActive: Boolean, onTags: () -> Unit, onVoice: () -> Unit,
     orbitActive: Boolean, onOrbit: () -> Unit, onPins: () -> Unit, onNight: () -> Unit,
+    videoMode: Boolean, onVideo: () -> Unit,
     onFlash: () -> Unit, onTimer: () -> Unit, onGrid: () -> Unit, onTorch: () -> Unit, onFreeze: () -> Unit, onPro: () -> Unit, onNote: () -> Unit,
 ) {
     val items: @Composable () -> Unit = {
         Chip("Tags", active = tagsActive, onClick = onTags)
         Chip(if (voiceActive) "■ Stop" else "Voice", active = voiceActive, warn = voiceActive, onClick = onVoice)
         Chip("PRO", active = proOpen, onClick = onPro)
+        Chip("Video", active = videoMode, onClick = onVideo)
         Chip("Orbit", active = orbitActive, onClick = onOrbit)
         Chip("Pins", onClick = onPins)
         Chip("Night", active = s.nightMode, onClick = onNight)
@@ -555,9 +571,10 @@ private fun QuickToggles(
 }
 
 @Composable
-private fun ShutterButton(enabled: Boolean, busy: Boolean, onClick: () -> Unit) {
-    Box(Modifier.size(78.dp).border(4.dp, Color.White, CircleShape).padding(7.dp).clip(CircleShape)
-        .background(if (!enabled) Color(0xFF8A8A8A) else Color.White).clickable(enabled = enabled, onClick = onClick), contentAlignment = Alignment.Center) {
+private fun ShutterButton(enabled: Boolean, busy: Boolean, video: Boolean, recording: Boolean, onClick: () -> Unit) {
+    val fill = when { !enabled -> Color(0xFF8A8A8A); video -> Color(0xFFE53935); else -> Color.White }
+    Box(Modifier.size(78.dp).border(4.dp, Color.White, CircleShape).padding(if (recording) 20.dp else 7.dp).clip(if (recording) RoundedCornerShape(6.dp) else CircleShape)
+        .background(fill).clickable(enabled = enabled, onClick = onClick), contentAlignment = Alignment.Center) {
         if (busy) Text("…", color = Color.Black, fontSize = 22.sp)
     }
 }

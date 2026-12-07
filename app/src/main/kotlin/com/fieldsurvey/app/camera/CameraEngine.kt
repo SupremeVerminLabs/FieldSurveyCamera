@@ -139,6 +139,10 @@ class CameraEngine(private val context: Context) {
     private var provider: ProcessCameraProvider? = null
     private var camera: Camera? = null
     private var imageCapture: ImageCapture? = null
+    private var videoCapture: androidx.camera.video.VideoCapture<androidx.camera.video.Recorder>? = null
+    private var recording: androidx.camera.video.Recording? = null
+    /** Video mode binds Preview + VideoCapture instead of ImageCapture. */
+    var videoMode: Boolean = false; private set
     private var preview: Preview? = null
     private var previewView: PreviewView? = null
     private var owner: LifecycleOwner? = null
@@ -338,8 +342,19 @@ class CameraEngine(private val context: Context) {
             prev.setSurfaceProvider(view.surfaceProvider)
 
             p.unbindAll()
-            val cam = p.bindToLifecycle(o, lens.info.cameraSelector, prev, capture)
-            camera = cam; imageCapture = capture; preview = prev; currentLens = lens
+            val cam = if (videoMode) {
+                val recorder = androidx.camera.video.Recorder.Builder()
+                    .setQualitySelector(androidx.camera.video.QualitySelector.from(androidx.camera.video.Quality.FHD,
+                        androidx.camera.video.FallbackStrategy.lowerQualityOrHigherThan(androidx.camera.video.Quality.SD)))
+                    .build()
+                val vc = androidx.camera.video.VideoCapture.Builder(recorder).setTargetRotation(captureRotation).build()
+                videoCapture = vc; imageCapture = null
+                p.bindToLifecycle(o, lens.info.cameraSelector, prev, vc)
+            } else {
+                videoCapture = null
+                p.bindToLifecycle(o, lens.info.cameraSelector, prev, capture).also { imageCapture = capture }
+            }
+            camera = cam; preview = prev; currentLens = lens
             cameraId = lens.id
             sensorOrientationDeg = lens.sensorOrientation
             timestampSourceRealtime = lens.timestampSource == CameraMetadata.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME
@@ -448,7 +463,31 @@ class CameraEngine(private val context: Context) {
     }
 
     fun setPreviewRotation(surfaceRotation: Int) { previewRotation = surfaceRotation; preview?.targetRotation = surfaceRotation }
-    fun setCaptureRotation(surfaceRotation: Int) { captureRotation = surfaceRotation; imageCapture?.targetRotation = surfaceRotation }
+    fun setCaptureRotation(surfaceRotation: Int) { captureRotation = surfaceRotation; imageCapture?.targetRotation = surfaceRotation; videoCapture?.targetRotation = surfaceRotation }
+
+    fun setVideoMode(on: Boolean) { if (on == videoMode || recording != null) return; videoMode = on; if (camera != null) bindCurrent() }
+
+    val isRecording: Boolean get() = recording != null
+
+    /** Starts recording to [file]; [onDone] gets null on success or an error message. */
+    @SuppressLint("MissingPermission")
+    fun startVideo(file: java.io.File, withAudio: Boolean, onDone: (String?) -> Unit): String? {
+        val vc = videoCapture ?: return "Video mode is not active"
+        if (recording != null) return "Already recording"
+        return try {
+            var pending = vc.output.prepareRecording(context, androidx.camera.video.FileOutputOptions.Builder(file).build())
+            if (withAudio) pending = pending.withAudioEnabled()
+            recording = pending.start(mainExecutor) { e ->
+                if (e is androidx.camera.video.VideoRecordEvent.Finalize) {
+                    recording = null
+                    onDone(if (e.hasError() && e.error != androidx.camera.video.VideoRecordEvent.Finalize.ERROR_NONE) "Video error ${e.error}: ${e.cause?.message ?: ""}" else null)
+                }
+            }
+            null
+        } catch (e: Exception) { recording = null; "Could not start video: ${e.message}" }
+    }
+
+    fun stopVideo() { recording?.stop() }
 
     // ---- controls -------------------------------------------------------------------------------------------------
     fun setTorch(on: Boolean) { camera?.cameraControl?.enableTorch(on) }
@@ -533,7 +572,7 @@ class CameraEngine(private val context: Context) {
      */
     @SuppressLint("UnsafeOptInUsageError")
     fun takePicture(onFrame: (CapturedFrame) -> Unit, onFailure: (String) -> Unit) {
-        val capture = imageCapture ?: return onFailure("Camera is not ready")
+        val capture = imageCapture ?: return onFailure(if (videoMode) "Switch off video mode to take photos" else "Camera is not ready")
         val pressNs = SystemClock.elapsedRealtimeNanos()
         val pressWallMs = System.currentTimeMillis()
         val zoomAtPress = camera?.cameraInfo?.zoomState?.value?.zoomRatio?.toDouble()

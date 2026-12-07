@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -65,6 +66,8 @@ fun GalleryScreen(c: AppContainer, onBack: () -> Unit) {
     var project by remember { mutableStateOf<String?>(null) }       // null = all projects
     var selected by remember { mutableStateOf(setOf<String>()) }
     var detailId by remember { mutableStateOf<String?>(null) }
+    var showVideos by remember { mutableStateOf(false) }
+    if (showVideos) VideosDialog(c) { showVideos = false }
     var sortMenu by remember { mutableStateOf(false) }
     var projectMenu by remember { mutableStateOf(false) }
     var exportMenu by remember { mutableStateOf(false) }
@@ -85,6 +88,7 @@ fun GalleryScreen(c: AppContainer, onBack: () -> Unit) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = if (selected.isEmpty()) onBack else ({ selected = emptySet() })) { Text(if (selected.isEmpty()) "‹ Camera" else "Clear (${selected.size})") }
                 Text("Gallery", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).padding(start = 4.dp))
+                TextButton({ showVideos = true }) { Text("Videos") }
                 Box {
                     TextButton({ sortMenu = true }) { Text(sort.label) }
                     DropdownMenu(sortMenu, { sortMenu = false }) {
@@ -175,4 +179,38 @@ private fun Thumb(c: AppContainer, r: CaptureRecord) {
     val b = bmp
     if (b != null) Image(b.asImageBitmap(), contentDescription = r.originalFilename, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().aspectRatio(1f))
     else Box(Modifier.fillMaxWidth().aspectRatio(1f).background(Color(0xFF303030)), contentAlignment = Alignment.Center) { Text(if (c.storage.original(c.repository.baseOf(r)).exists()) "…" else "missing", fontSize = 11.sp) }
+}
+
+
+/** Videos recorded in video mode, each with its measurement track CSV. */
+@Composable
+private fun VideosDialog(c: com.fieldsurvey.app.AppContainer, onClose: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var files by remember { mutableStateOf(c.video.list()) }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Videos (${files.size})") },
+        text = {
+            androidx.compose.foundation.layout.Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                if (files.isEmpty()) Text("No videos yet. Use the Video chip on the camera screen.")
+                files.forEach { f ->
+                    val track = java.io.File(f.parentFile, f.nameWithoutExtension + "_TRACK.csv")
+                    Text("${f.name}  ${f.length() / 1_000_000} MB" + if (track.exists()) " + track" else "", fontSize = 13.sp)
+                    Row {
+                        TextButton({
+                            val auth = ctx.packageName + ".fileprovider"
+                            val uris = ArrayList(listOf(f, track).filter { it.exists() }.map { androidx.core.content.FileProvider.getUriForFile(ctx, auth, it) })
+                            val i = android.content.Intent(android.content.Intent.ACTION_SEND_MULTIPLE).apply {
+                                type = "*/*"; putParcelableArrayListExtra(android.content.Intent.EXTRA_STREAM, uris)
+                                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            ctx.startActivity(android.content.Intent.createChooser(i, "Share video"))
+                        }) { Text("Share") }
+                        TextButton({ f.delete(); track.delete(); files = c.video.list() }) { Text("Delete") }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClose) { Text("Close") } },
+    )
 }
