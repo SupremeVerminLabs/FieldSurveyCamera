@@ -152,3 +152,40 @@ class NavFeaturesTest {
         assertTrue(Steady.isSteady(listOf(359.9 to 0.0, 0.1 to 0.0, 359.8 to 0.1, 0.2 to 0.0))) // across north
     }
 }
+
+class ScreenMappingTest {
+    @Test fun horizonPointsComeFromTheExactProjection() {
+        // level camera, no roll: the horizon is the row v = 0 everywhere
+        val h = ScreenMapping.horizon(0.0, 0.0, 66.0, 50.0)
+        assertTrue(h.all { kotlin.math.abs(it.second) < 1e-9 })
+        // camera pitched up 10°: the horizon is BELOW the centre (negative v) and curved only through the exact projection
+        val hp = ScreenMapping.horizon(10.0, 0.0, 66.0, 50.0)
+        assertTrue(hp.all { it.second < 0 })
+        val centre = hp.minByOrNull { kotlin.math.abs(it.first) }!!
+        assertEquals(-kotlin.math.tan(Math.toRadians(10.0)) / kotlin.math.tan(Math.toRadians(25.0)), centre.second, 1e-9)
+        // the point directly ahead on the horizon agrees with ViewGeometry.project
+        val p = ViewGeometry.project(0.0, 10.0, 0.0, 66.0, 50.0, 0.0, 0.0)!!
+        assertEquals(p.second, centre.second, 1e-9)
+    }
+
+    @Test fun rolledCameraTiltsTheHorizonTheOtherWay() {
+        // camera rolled +20° (clockwise for the photographer, right edge dips): the horizon rises to the right on screen
+        val h = ScreenMapping.horizon(0.0, 20.0, 66.0, 50.0)
+        val left = h.first { it.first < -0.5 }; val right = h.first { it.first > 0.5 }
+        assertTrue("left v=${left.second} right v=${right.second}", right.second > left.second)
+    }
+
+    @Test fun pitchLadderMarksSitWhereAPinAtThatElevationWould() {
+        for (deg in listOf(-10.0, 5.0, 15.0)) {
+            val mark = ScreenMapping.pitchMark(bearing = 100.0, elevation = 3.0, roll = -7.0, hFov = 66.0, vFov = 50.0, markElevation = deg)!!
+            val pin = ViewGeometry.project(100.0, 3.0, -7.0, 66.0, 50.0, 100.0, deg)!!
+            assertEquals(pin.first, mark.first, 1e-9); assertEquals(pin.second, mark.second, 1e-9)
+        }
+    }
+
+    @Test fun screenAxesFollowTheDisplayedImage() {
+        // the camera frame is drawn upright on screen; portrait screen => the sensor's long side is vertical
+        assertEquals(50.0 to 66.0, ScreenMapping.screenFov(longFov = 66.0, shortFov = 50.0, landscapeScreen = false))
+        assertEquals(66.0 to 50.0, ScreenMapping.screenFov(66.0, 50.0, landscapeScreen = true))
+    }
+}

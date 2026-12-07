@@ -15,12 +15,12 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.fieldsurvey.app.settings.ReticleStyle
 import com.fieldsurvey.core.Angles
+import com.fieldsurvey.core.ScreenMapping
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.floor
@@ -129,7 +129,8 @@ fun bearingReadout(bearing: Double?, suffix: String): String =
 @Composable
 fun PreviewGraphics(
     imageAspect: Float,
-    longFovDeg: Double?,
+    /** Field of view of the frame as displayed: (horizontal, vertical) on screen. */
+    screenFov: Pair<Double, Double>?,
     elevation: Double?, roll: Double?,
     showGrid: Boolean, showHorizon: Boolean, reticle: ReticleStyle,
     focusPoint: Offset?, focusLocked: Boolean,
@@ -138,7 +139,8 @@ fun PreviewGraphics(
     Canvas(Modifier.fillMaxSize()) {
         val r = contentRect(size.width, size.height, imageAspect)
         val cx = r.center.x; val cy = r.center.y
-        val pxPerDeg = longFovDeg?.let { (max(r.width, r.height) / it).toFloat() }
+        val hF = screenFov?.first; val vF = screenFov?.second
+        fun px(uv: Pair<Double, Double>) = Offset(cx + (uv.first * r.width / 2).toFloat(), cy - (uv.second * r.height / 2).toFloat())
 
         if (showGrid) {
             val g = Color(0x66FFFFFF)
@@ -149,30 +151,33 @@ fun PreviewGraphics(
             }
         }
 
-        if (showHorizon && elevation != null && roll != null && pxPerDeg != null) {
-            translate(cx, cy) {
-                rotate(-roll.toFloat(), pivot = Offset.Zero) {
-                    val y0 = (elevation * pxPerDeg).toFloat()        // camera up => horizon moves down the screen
-                    val half = max(size.width, size.height)
-                    val level = abs(roll) < 0.5 && abs(elevation) < 0.5
-                    val hc = if (level) HudColors.Good else HudColors.Horizon
-                    drawLine(hc, Offset(-half, y0), Offset(-r.width * 0.08f, y0), 2.5f)
-                    drawLine(hc, Offset(r.width * 0.08f, y0), Offset(half, y0), 2.5f)
-                    // pitch ladder every 5° (short ticks), labelled every 10°, only near the centre to keep the view clear
-                    val labelPx = min(r.width, r.height) * 0.032f
-                    var a = -20
-                    while (a <= 20) {
-                        if (a != 0) {
-                            val y = y0 - a * pxPerDeg
-                            if (abs(y) < r.height * 0.42f) {
-                                val len = if (a % 10 == 0) r.width * 0.06f else r.width * 0.03f
-                                drawLine(hc.copy(alpha = 0.6f), Offset(-len, y), Offset(len, y), 1.5f)
-                                if (a % 10 == 0) text(String.format(Locale.ROOT, "%+d", a), len + labelPx * 0.4f, y + labelPx * 0.35f, labelPx, hc.copy(alpha = 0.85f), center = false)
-                            }
+        if (showHorizon && elevation != null && roll != null && hF != null && vF != null) {
+            val level = abs(roll) < 0.5 && abs(elevation) < 0.5
+            val hc = if (level) HudColors.Good else HudColors.Horizon
+            // true horizon from the exact projection (same maths as the AR pins), drawn as a polyline with a gap at the centre
+            val pts = ScreenMapping.horizon(elevation, roll, hF, vF).map { px(it) }
+            val gap = r.width * 0.08f
+            for (k in 0 until pts.size - 1) {
+                val a = pts[k]; val b = pts[k + 1]
+                if (abs(a.x - cx) < gap && abs(b.x - cx) < gap) continue
+                drawLine(hc, a, b, 2.5f)
+            }
+            // pitch ladder every 5° (short ticks), labelled every 10°: each mark where a pin at that elevation would be
+            val labelPx = min(r.width, r.height) * 0.032f
+            var a = -20
+            while (a <= 20) {
+                if (a != 0) {
+                    val m = ScreenMapping.pitchMark(0.0, elevation, roll, hF, vF, a.toDouble())
+                    if (m != null && abs(m.second) < 0.84) {
+                        val o = px(m)
+                        val len = if (a % 10 == 0) r.width * 0.06f else r.width * 0.03f
+                        rotate(-roll.toFloat(), pivot = o) {
+                            drawLine(hc.copy(alpha = 0.6f), Offset(o.x - len, o.y), Offset(o.x + len, o.y), 1.5f)
+                            if (a % 10 == 0) text(String.format(Locale.ROOT, "%+d", a), o.x + len + labelPx * 0.4f, o.y + labelPx * 0.35f, labelPx, hc.copy(alpha = 0.85f), center = false)
                         }
-                        a += 5
                     }
                 }
+                a += 5
             }
         }
 
@@ -196,9 +201,10 @@ fun PreviewGraphics(
             ReticleStyle.RINGS -> {
                 drawLine(rc, Offset(cx - 14f, cy), Offset(cx + 14f, cy), 2f)
                 drawLine(rc, Offset(cx, cy - 14f), Offset(cx, cy + 14f), 2f)
-                if (pxPerDeg != null) {
+                if (vF != null) {
                     for (deg in listOf(1, 2, 5, 10)) {
-                        val rad = deg * pxPerDeg
+                        // exact pinhole radius: tan(θ) / tan(vFov/2) of the half-height
+                        val rad = (kotlin.math.tan(Math.toRadians(deg.toDouble())) / kotlin.math.tan(Math.toRadians(vF / 2)) * r.height / 2).toFloat()
                         if (rad > 12f && rad < min(r.width, r.height) / 2f) {
                             drawCircle(rc.copy(alpha = 0.75f), rad, Offset(cx, cy), style = Stroke(1.5f))
                             text("${deg}°", cx + rad * 0.72f + 4f, cy - rad * 0.72f - 4f, 22f, rc, center = false)

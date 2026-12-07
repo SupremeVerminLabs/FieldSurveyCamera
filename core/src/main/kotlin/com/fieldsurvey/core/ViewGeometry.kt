@@ -123,3 +123,29 @@ object Stadia {
     }
 }
 
+
+/**
+ * Maps world directions onto the live preview, using the same exact projection as pixels and AR pins so that the horizon,
+ * the pitch ladder and the pins always agree. Coordinates: u right, v up, -1..1 = the edges of the displayed camera frame.
+ */
+object ScreenMapping {
+    /** (horizontal, vertical) field of view of the frame as DISPLAYED (the frame is drawn upright, so portrait swaps them). */
+    fun screenFov(longFov: Double, shortFov: Double, landscapeScreen: Boolean): Pair<Double, Double> =
+        if (landscapeScreen) longFov to shortFov else shortFov to longFov
+
+    /** Points along the true horizon across the view (bearing relative; u from -1.2 to 1.2), exact projection. */
+    fun horizon(elevation: Double, roll: Double, hFov: Double, vFov: Double, steps: Int = 24): List<Pair<Double, Double>> {
+        val out = ArrayList<Pair<Double, Double>>()
+        // sample horizon directions across a generous azimuth span around the camera's own bearing (bearing 0 here: relative)
+        val span = hFov * 1.3
+        for (i in 0..steps) {
+            val az = -span / 2 + span * i / steps
+            ViewGeometry.project(0.0, elevation, roll, hFov, vFov, az, 0.0)?.let { out += it }
+        }
+        return out
+    }
+
+    /** Screen position of a pitch-ladder mark [markElevation] straight ahead (same azimuth as the camera), or null if behind. */
+    fun pitchMark(bearing: Double, elevation: Double, roll: Double, hFov: Double, vFov: Double, markElevation: Double): Pair<Double, Double>? =
+        ViewGeometry.project(bearing, elevation, roll, hFov, vFov, bearing, markElevation)
+}

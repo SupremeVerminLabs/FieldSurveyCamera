@@ -202,11 +202,13 @@ fun CameraScreen(
             // AR pins + guidance (markers are in TRUE bearings)
             val here = currentPoint(c)
             val sNow = c.settings.current
+            // Everything drawn over the preview uses the pose of the DISPLAYED frame (display rotation): the preview is drawn
+            // upright for the display, so its axes match the display pose, whatever rotation the capture will use.
             val tb = display.trueBearing; val el = display.elevation; val rl = display.roll; val fv = c.engine.fieldOfView()
             val land = ctx.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
             pins = if (here == null || tb == null || el == null || rl == null || fv == null || !sNow.arMarkers) emptyList() else c.markers.markers.value.mapNotNull { m ->
                 val la = com.fieldsurvey.core.MarkerMath.lookAngle(here.lat, here.lon, here.altMsl, m.latitude, m.longitude, m.altitudeMslM)
-                val (hF, vF) = if (land) fv.first to fv.second else fv.second to fv.first
+                val (hF, vF) = com.fieldsurvey.core.ScreenMapping.screenFov(fv.first, fv.second, land)
                 com.fieldsurvey.core.ViewGeometry.project(tb, el, rl, hF, vF, la.bearingDeg, la.elevationDeg ?: 0.0)?.let { (u, v) ->
                     ArPin("${m.name} ${distLabel(la.distanceM)}", u, v, la.elevationDeg == null, m.id == c.markers.active.value)
                 }
@@ -351,7 +353,7 @@ fun CameraScreen(
             )
             freeze?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
             PreviewGraphics(
-                imageAspect = imageAspect, longFovDeg = fov?.first,
+                imageAspect = imageAspect, screenFov = fov?.let { com.fieldsurvey.core.ScreenMapping.screenFov(it.first, it.second, landscape) },
                 elevation = display.elevation, roll = display.roll,
                 showGrid = settings.showGrid, showHorizon = settings.showHorizon, reticle = settings.reticle,
                 focusPoint = focusPoint, focusLocked = st.focusLocked,
