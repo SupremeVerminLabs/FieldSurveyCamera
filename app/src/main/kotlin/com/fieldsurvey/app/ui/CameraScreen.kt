@@ -435,7 +435,7 @@ fun CameraScreen(
                 }
                 Row(Modifier.fillMaxWidth().padding(6.dp), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.SpaceBetween) {
                     if (hudLines.isNotEmpty()) HudTextPanel(hudLines, Modifier.weight(1f, fill = false).widthIn(max = 420.dp)) else Spacer(Modifier.width(1.dp))
-                    StatusChips(st, pro, settings, onLens = { proOpen = true })
+                    StatusChips(st, pro, settings, onLens = { proOpen = !proOpen })
                 }
             }
         }
@@ -757,9 +757,9 @@ private fun ProPanel(
     val last = c.engine.lastResult
     Column(Modifier.fillMaxWidth().padding(8.dp).background(HudColors.PanelStrong, RoundedCornerShape(10.dp)).padding(8.dp)) {
         Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+            Chip("✕ Close", onClick = onClose)   // first, so it is never scrolled out of sight
             ProTab.values().forEach { t -> Chip(t.label, active = tab == t) { tab = t } }
             Chip("Reset all") { c.engine.setPro(ProSettings()) }
-            Chip("Close", onClick = onClose)
         }
         val manualOk = lens?.manualSensor == true
         when (tab) {

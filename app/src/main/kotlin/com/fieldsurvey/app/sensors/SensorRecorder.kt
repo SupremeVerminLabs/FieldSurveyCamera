@@ -80,7 +80,7 @@ class SensorRecorder(context: Context) {
         }
     }
 
-    private fun File.appendingWriter(): BufferedWriter = java.io.FileOutputStream(this, true).bufferedWriter(Charsets.UTF_8, 16 * 1024)
+    private fun File.appendingWriter(): BufferedWriter = BufferedWriter(java.io.OutputStreamWriter(java.io.FileOutputStream(this, true), Charsets.UTF_8), 16 * 1024)
 
     companion object {
         const val MAX_BYTES = 20L * 1024 * 1024

@@ -11,6 +11,7 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -106,6 +107,17 @@ class NewScreensTest {
             compose.onNodeWithText("Grid").assertExists()
             compose.onNodeWithText("Test").performClick()
             waitForText("Hardware test")
+        }
+    }
+
+    /** Field report: the PRO panel's Close was scrolled out of view, so it could only be shut by tapping PRO again. */
+    @Test fun proPanelCanBeClosedFromItsOwnFirstChip() {
+        launch(null).use {
+            waitForText("PRO")
+            compose.onAllNodesWithText("PRO").onFirst().performClick()
+            waitForText("✕ Close")
+            compose.onNodeWithText("✕ Close").performClick()
+            compose.onNodeWithText("✕ Close").assertDoesNotExist()
         }
     }
 

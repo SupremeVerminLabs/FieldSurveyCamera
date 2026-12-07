@@ -35,7 +35,8 @@ suspend fun sampleLandmark(c: AppContainer, rotation: ScreenRotation): Calibrate
     repeat(15) {
         c.orientation.latest()?.let { s ->
             val pose = CameraPose.compute(s.quaternion.normalized().toRotationMatrix(), rotation)
-            if (pose.bearingStatus == BearingStatus.MEASURED) samples += Angles.normalize360(pose.bearingDeg + decl)
+            val b = pose.bearingDeg
+            if (pose.bearingStatus == BearingStatus.MEASURED && b != null) samples += Angles.normalize360(b + decl)
         }
         delay(100)
     }
