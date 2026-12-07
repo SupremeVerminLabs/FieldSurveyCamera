@@ -49,6 +49,10 @@ class SensorRecorder(context: Context) {
         _recording.value = false
     }
 
+    /** Writes buffered lines to disk without stopping, so an export includes everything recorded so far. */
+    @Synchronized
+    fun flush() { runCatching { writer?.flush() } }
+
     @Synchronized
     fun clear() { stop(); file.delete(); bytes = 0L }
 

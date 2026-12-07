@@ -74,7 +74,7 @@ object TestReportBundle {
             add("camera_section.txt", TestReport.section(diag, "Camera").toByteArray())
             add("timing_lines.txt", TestReport.timingLines(diag).joinToString("\n").toByteArray())
             if (includeSensorLog) {
-                c.recorder.stop()   // flush so the file on disk is complete
+                c.recorder.flush()   // the file on disk is complete; recording carries on
                 c.recorder.logFile?.let { f ->
                     zip.putNextEntry(ZipEntry("sensor_log.csv")); f.inputStream().use { it.copyTo(zip) }; zip.closeEntry()
                 }
@@ -93,6 +93,7 @@ fun TestModeScreen(c: AppContainer, onBack: () -> Unit) {
     var includeLog by remember { mutableStateOf(true) }
     var confirmReset by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    var logTick by remember { mutableStateOf(0) }   // bumps after deleting the log so its size line re-reads the file
     fun toast(m: String) = Toast.makeText(ctx, m, Toast.LENGTH_LONG).show()
 
     fun save(o: StepOutcome) {
@@ -160,6 +161,9 @@ fun TestModeScreen(c: AppContainer, onBack: () -> Unit) {
                             }, enabled = !busy, modifier = Modifier.testTag("test_share")) { Text("Share") }
                         }
                         TextButton({ confirmReset = true }, modifier = Modifier.testTag("test_reset")) { Text("Start over (clear all answers)") }
+                        if (logTick >= 0 && (c.recorder.sizeBytes > 0 || recording)) TextButton({ c.recorder.clear(); logTick++; toast("Sensor log deleted") }, modifier = Modifier.testTag("test_delete_log")) {
+                            Text("Delete the sensor log (${c.recorder.sizeBytes / 1024} KB, contains your GPS track)")
+                        }
                     }
                 }
             }
@@ -181,7 +185,7 @@ private fun StepCard(step: TestStep, session: TestSession, save: (StepOutcome) -
     val verdict = o?.verdict ?: TestVerdict.PENDING
     var note by remember(step.id, session.startedUtcIso) { mutableStateOf(o?.note ?: "") }
     var number by remember(step.id, session.startedUtcIso) { mutableStateOf(o?.number?.toString() ?: "") }
-    fun commit(v: TestVerdict) = save(StepOutcome(step.id, v, note.trim(), number.trim().toDoubleOrNull()?.takeIf { it.isFinite() }))
+    fun commit(v: TestVerdict) = save(StepOutcome(step.id, v, note.trim(), number.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() }))
 
     Surface(tonalElevation = 2.dp, shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth().testTag("step_${step.id}")) {
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

@@ -47,7 +47,7 @@ object TestPlan {
         s("orbit", "Field workflow", "Orbit 3-angle", "Walk around a small object with the 3-angle preset.", "Three automatic photos; a failed shot is retried."),
         s("video", "Field workflow", "Video", "Record 20 s while panning and pinch-zooming; check Gallery > ⋮ > Videos.", "Recording does not stop when zooming; video and track file are listed."),
         s("night", "Field workflow", "Night mode", "Turn on night mode.", "Display red and dim."),
-        s("calibrate", "Field workflow", "Calibrate on a landmark", "Guide to a marker you can see, centre it, tap Calibrate, apply the offset.", "Bearing at that marker now matches; the proposal showed its uncertainty."),
+        s("calibrate", "Field workflow", "Calibrate on a landmark", "Import a pin for a landmark you can see at least 50 m away, tap Guide, put the crosshair on the REAL landmark (not its pin), More > Calibrate, apply.", "The pin now sits on the real landmark; the proposal showed its uncertainty."),
         s("repeat_overlay", "Repeat Photo", "Ghost overlay and zoom restore", "Gallery > a photo (taken at 3x if possible) > Repeat this photo.", "Overlay is upright and translucent; lens and zoom come back."),
         s("repeat_align", "Repeat Photo", "Overlay lines up across the frame", "Stand where the reference was taken and frame it.", "Distant edges in the overlay sit on the live ones across the whole frame (also at 16:9 vs 4:3 and in landscape)."),
         s("repeat_link", "Repeat Photo", "Repeat is linked", "Take the repeat; open its detail.", "Detail shows 'Repeat of ...' and the REPEAT block."),

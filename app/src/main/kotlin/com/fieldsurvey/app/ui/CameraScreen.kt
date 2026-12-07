@@ -307,6 +307,7 @@ fun CameraScreen(
         busy = true; shutterFlash = true
         main.postDelayed({ shutterFlash = false }, 120)
         c.pipeline.pendingTitle = title.ifBlank { null }; c.pipeline.pendingNotes = notes.ifBlank { null }
+        c.recorder.event("shutter")   // lines the sensor log up with photos (no-op unless recording)
         c.pipeline.capture(
             onDone = { outcome ->
                 main.post {
@@ -525,7 +526,7 @@ fun CameraScreen(
                 markerActive = activeMarker != null, calibrating = calibrating,
                 onCalibrate = {
                     if (!calibrating) scope.launch {
-                        calibrating = true; message = "Hold steady on the marker…"
+                        calibrating = true; message = "Hold the crosshair on the REAL landmark (not its pin) and keep still…"
                         val out = sampleLandmark(c, ScreenRotation.fromSurfaceRotation(surfaceRotation()))
                         calibrating = false
                         when (out) {

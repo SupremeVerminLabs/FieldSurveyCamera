@@ -134,6 +134,16 @@ evt,5"""
         near(-8.0, ok(LandmarkCalibration.propose(List(6) { 5.0 }, 357.0, 1000.0, 4.0)).headingOffsetDeg, 1e-9)
     }
 
+    @Test fun landmarkWarnsWhenTheCompassReportsLowAccuracy() {
+        assertTrue(ok(LandmarkCalibration.propose(List(6) { 10.0 }, 11.0, 1000.0, 4.0, lowSensorAccuracy = true)).warnings.any { it.contains("figure-8") })
+        assertTrue(ok(LandmarkCalibration.propose(List(6) { 10.0 }, 11.0, 1000.0, 4.0)).warnings.none { it.contains("figure-8") })
+    }
+
+    @Test fun landmarkUncertaintyIncludesTheLandmarksOwnPositionErrorWhenGiven() {
+        val p = ok(LandmarkCalibration.propose(List(6) { 10.0 }, 11.0, 1000.0, 3.0, landmarkAccuracyM = 4.0))
+        near(Math.toDegrees(Math.atan2(5.0, 1000.0)), p.uncertaintyDeg, 1e-9)
+    }
+
     @Test fun landmarkRejectsTooFewSamplesAndTooCloseLandmarks() {
         assertTrue(LandmarkCalibration.propose(listOf(10.0, 10.0), 10.0, 1000.0, 5.0) is LandmarkResult.Rejected)
         assertTrue(LandmarkCalibration.propose(List(8) { 10.0 }, 12.0, 30.0, 5.0) is LandmarkResult.Rejected)

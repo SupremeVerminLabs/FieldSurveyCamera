@@ -55,6 +55,16 @@ class RepeatPhotoTest {
         near(6.0 * kotlin.math.sqrt(2.0), s.offsetUncertaintyM, 1e-9)     // both fixes ±6 m, combined
     }
 
+    @Test fun noGpsOffsetWhenEitherFixIsLastKnown() {
+        val north = LocationFix(38.9 + 10.0 / 111_000.0, -120.8, 800.0, 6.0, 9.0, "gps", 9_000 * 1_000_000L, 1_700_000_000_000L)
+        val stale = TestRecords.make(base = "cur", location = north).let { it.copy(location = it.location.copy(isLastKnown = true, status = "last_known")) }
+        val s = RepeatPhoto.compare(TestRecords.make(base = "ref"), stale)
+        assertNull(s.horizontalOffsetM); assertNull(s.offsetBearingDeg); assertNull(s.offsetUncertaintyM)
+        assertNotNull(s.bearingDeltaDeg)                                  // the angles do not depend on the position
+        val staleRef = TestRecords.make(base = "ref").let { it.copy(location = it.location.copy(isLastKnown = true, status = "last_known")) }
+        assertNull(RepeatPhoto.compare(staleRef, TestRecords.make(base = "cur", location = north)).horizontalOffsetM)
+    }
+
     @Test fun repeatSectionSurvivesJsonRoundTripAndOlderRecordsReadAsNull() {
         val ref = TestRecords.make(base = "ref")
         val cur = TestRecords.make(base = "cur", heading = 95.0).let { it.copy(repeat = RepeatPhoto.compare(ref, it)) }

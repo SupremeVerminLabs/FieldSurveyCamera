@@ -112,7 +112,7 @@ private fun AlignmentLines(s: RepeatSection) {
         Text("GPS ${Math.round(d)} m from the reference spot" + (s.offsetUncertaintyM?.let { " (±${Math.round(it)} m)" } ?: "") +
             (if (back != null && d > (s.offsetUncertaintyM ?: 0.0)) " — walk toward ${Math.round(back)}°" else ""),
             color = Color.White, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
-    } ?: Text("GPS: reference or current position unavailable", color = HudColors.Warn, fontSize = 12.sp)
+    } ?: Text("GPS offset: no current fix for the reference or the phone (last-known positions are not compared)", color = HudColors.Warn, fontSize = 12.sp)
 }
 
 @Composable
