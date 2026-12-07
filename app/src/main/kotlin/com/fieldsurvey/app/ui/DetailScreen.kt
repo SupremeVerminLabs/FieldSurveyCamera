@@ -71,6 +71,17 @@ fun DetailScreen(c: AppContainer, record: CaptureRecord, onBack: () -> Unit) {
     var status by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     var overlayVersion by remember { mutableStateOf(0) }
+    var measureMode by remember { mutableStateOf(MeasureMode.OFF) }
+    var taps by remember(record.captureId) { mutableStateOf(listOf<ImagePoint>()) }
+    var pendingMic by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val micLauncher = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) pendingMic?.invoke() else status = "Microphone permission is needed for voice notes"
+        pendingMic = null
+    }
+    val requestMic: (() -> Unit) -> Unit = { action ->
+        if (androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) action()
+        else { pendingMic = action; micLauncher.launch(android.Manifest.permission.RECORD_AUDIO) }
+    }
 
     val config = settings.displayed(settings.overlayByName(presetName))
     val preview by produceState<android.graphics.Bitmap?>(null, record, presetName, overlayVersion) {
@@ -87,7 +98,9 @@ fun DetailScreen(c: AppContainer, record: CaptureRecord, onBack: () -> Unit) {
                 TextButton(onBack) { Text("Back") }
                 TextButton({ confirmDelete = true }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
             }
-            preview?.let { Image(it.asImageBitmap(), record.originalFilename, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp)) }
+            preview?.let { bmp ->
+                MeasurablePhoto(bmp, record, measureMode, taps) { p -> taps = if (measureMode == MeasureMode.SIZE) (taps + p).takeLast(2) else listOf(p) }
+            }
                 ?: Text(if (c.storage.original(base).exists()) "Loading image…" else "Original image file is missing", fontSize = 12.sp)
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -111,6 +124,9 @@ fun DetailScreen(c: AppContainer, record: CaptureRecord, onBack: () -> Unit) {
             Text("Preview is for viewing only. 'Save HUD copy' writes a new _HUD.jpg; the original and its record are never altered by overlays.", fontSize = 11.sp)
             status?.let { Text(it, color = MaterialTheme.colorScheme.secondary, fontSize = 12.sp) }
 
+            MeasurePanel(c, record, measureMode, { measureMode = it }, taps, onClear = { taps = emptyList() })
+            TagsAndVoice(c, record, requestMic)
+            ViewDiagram(record)
             Text(RecordText.describe(record), fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 14.sp)
             TextButton({
                 (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("capture metadata", RecordText.describe(record)))
@@ -161,6 +177,7 @@ fun DetailScreen(c: AppContainer, record: CaptureRecord, onBack: () -> Unit) {
             ExportRow("KML", ExportKind.KML, one, exports)
             ExportRow("GeoJSON", ExportKind.GEOJSON, one, exports)
             ExportRow("ZIP bundle", ExportKind.ZIP, one, exports)
+            ExportRow("Google Earth KMZ (photo in 3D)", ExportKind.KMZ, one, exports)
         }
     }
 

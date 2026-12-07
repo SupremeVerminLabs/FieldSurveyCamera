@@ -27,6 +27,7 @@ class AppContainer(app: Application) {
     val exporter = Exporter(app, storage)
     val targets = com.fieldsurvey.app.target.TargetService(app)
     val updater = com.fieldsurvey.app.update.Updater(app)
+    val voice = com.fieldsurvey.app.capture.VoiceNotes(app, storage, repository)
 
     /** Set by MainActivity: the capture rotation derived from how the phone is held (CaptureRotation), read at shutter press. */
     @Volatile var rotationProvider: () -> ScreenRotation = { ScreenRotation.ROT_0 }

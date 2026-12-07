@@ -53,6 +53,8 @@ data class AppSettings(
     val targetMethod: TargetMethod = TargetMethod.GROUND,
     val cameraHeightM: Double = 1.5,
     val knownTargetElevationM: Double? = null,
+    /** One-tap field tags offered on the camera screen. */
+    val quickTags: List<String> = listOf("portal", "shaft", "adit", "tailings", "structure", "equipment", "trail", "check later"),
 ) {
     val allOverlays: List<OverlayConfig> get() = OverlayPresets.ALL + customOverlays
     fun overlayByName(name: String): OverlayConfig = allOverlays.firstOrNull { it.name == name } ?: OverlayPresets.ORIGINAL
@@ -117,6 +119,7 @@ class SettingsStore(context: Context) {
             liveTargetEstimate = prefs.getBoolean("live_target", d.liveTargetEstimate),
             targetMethod = enumOf("target_method", d.targetMethod),
             cameraHeightM = prefs.getFloat("camera_height_m", d.cameraHeightM.toFloat()).toDouble(),
+            quickTags = prefs.getString("quick_tags", null)?.split('|')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: d.quickTags,
             knownTargetElevationM = if (prefs.contains("known_target_elev_m")) prefs.getFloat("known_target_elev_m", 0f).toDouble() else null,
         )
     }
@@ -138,6 +141,7 @@ class SettingsStore(context: Context) {
             putString("project", s.project).putString("archive_uri", s.archiveTreeUri)
             putString("custom_overlays", OverlayConfigJson.encodeList(s.customOverlays))
             putBoolean("target_estimation", s.targetEstimation).putBoolean("live_target", s.liveTargetEstimate)
+            putString("quick_tags", s.quickTags.joinToString("|"))
             putString("target_method", s.targetMethod.name).putFloat("camera_height_m", s.cameraHeightM.toFloat())
             if (s.knownTargetElevationM != null) putFloat("known_target_elev_m", s.knownTargetElevationM.toFloat()) else remove("known_target_elev_m")
         }.apply()

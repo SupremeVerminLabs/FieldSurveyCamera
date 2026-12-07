@@ -108,7 +108,7 @@ fun GalleryScreen(c: AppContainer, onBack: () -> Unit) {
                     Box {
                         TextButton({ exportMenu = true }) { Text("Export ${chosen.size}…") }
                         DropdownMenu(exportMenu, { exportMenu = false }) {
-                            listOf(ExportKind.ZIP, ExportKind.CSV, ExportKind.KML, ExportKind.GEOJSON).forEach { k ->
+                            listOf(ExportKind.ZIP, ExportKind.KMZ, ExportKind.CSV, ExportKind.KML, ExportKind.GEOJSON).forEach { k ->
                                 DropdownMenuItem(text = { Text("Save ${k.label}…") }, onClick = { exportMenu = false; exports.saveAs(k, chosen, true) })
                             }
                             DropdownMenuItem(text = { Text("Share ZIP bundle") }, onClick = { exportMenu = false; exports.share(ExportKind.ZIP, chosen, true) })

@@ -26,6 +26,8 @@ data class CaptureRecord(
     val user: UserSection,
     /** Optional crosshair target ESTIMATE, computed after capture from the measured values; never a measurement itself. */
     val target: TargetEstimate? = null,
+    /** Estimated positions of points tapped on the photo (labelled); estimates, never measurements. */
+    val points: List<TargetEstimate> = emptyList(),
 ) {
     companion object { const val SCHEMA_VERSION = 1 }
 
@@ -35,6 +37,7 @@ data class CaptureRecord(
         calibration = calibration.copy(offsets = offsets, modifiedAfterCapture = offsets != calibration.offsetsAtCapture),
         // a target estimate was computed from the previous corrected angles; it would silently be wrong now
         target = if (offsets == calibration.offsets) target else null,
+        points = if (offsets == calibration.offsets) points else emptyList(),
     )
 
     fun withUser(user: UserSection) = copy(user = user)
@@ -110,6 +113,9 @@ data class CameraSection(
     val flashMode: String? = null,
     /** CameraX capture mode used: "minimize_latency" or "maximize_quality". */
     val captureMode: String? = null,
+    /** Angle of view across the UPRIGHT image's width / height at the zoom used (from the equivalent focal length). */
+    val horizontalFovDeg: Double? = null,
+    val verticalFovDeg: Double? = null,
 )
 
 data class ImageSection(
@@ -121,7 +127,13 @@ data class ImageSection(
 
 data class ValiditySection(val location: String, val bearing: String, val elevation: String, val roll: String, val trueBearing: String)
 
-data class UserSection(val title: String?, val notes: String?, val project: String?)
+data class UserSection(
+    val title: String?, val notes: String?, val project: String?,
+    /** Quick field tags chosen while capturing. */
+    val tags: List<String> = emptyList(),
+    /** File name of a voice note recorded for this photo (stored next to it), or null. */
+    val voiceNoteFile: String? = null,
+)
 
 /** Everything needed to build a record at capture time; produced by the Android layer, assembled by pure code. */
 data class AssemblyInput(

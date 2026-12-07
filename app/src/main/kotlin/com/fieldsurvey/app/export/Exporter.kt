@@ -25,6 +25,7 @@ enum class ExportKind(val label: String, val mime: String, val extension: String
     KML("KML", "application/vnd.google-earth.kml+xml", "kml"),
     GEOJSON("GeoJSON", "application/geo+json", "geojson"),
     ZIP("ZIP bundle", "application/zip", "zip"),
+    KMZ("Google Earth KMZ (photos in 3D)", "application/vnd.google-earth.kmz", "kmz"),
 }
 
 /**
@@ -57,10 +58,28 @@ class Exporter(private val context: Context, private val storage: CaptureStorage
                 fileFor(ExportKind.ORIGINAL, r)?.let { addFile(it.name, it) }
                 fileFor(ExportKind.JSON, r)?.let { addFile(it.name, it) }
                 if (includeOverlays) fileFor(ExportKind.OVERLAY, r)?.let { addFile(it.name, it) }
+                r.user.voiceNoteFile?.let { storage.voice(baseOf(r)).takeIf { f -> f.exists() } }?.let { addFile(it.name, it) }
             }
             addBytes("captures.csv", csv(records))
             addBytes("captures.kml", kml(records))
             addBytes("captures.geojson", geojson(records))
+        }
+    }
+
+    /**
+     * Google Earth bundle: doc.kml with view cones and a PhotoOverlay per photo (seen from where it was taken), plus
+     * 2048-px copies of the photos (originals would make Google Earth slow). The originals are not modified.
+     */
+    fun writeKmz(records: List<CaptureRecord>, out: OutputStream) {
+        ZipOutputStream(out.buffered()).use { zip ->
+            val kml = KmlExport.build(records, KmlOptions(photoHref = { "files/${it.originalFilename}" })).toByteArray(Charsets.UTF_8)
+            zip.putNextEntry(ZipEntry("doc.kml")); zip.write(kml); zip.closeEntry()
+            for (r in records) {
+                val f = storage.original(baseOf(r)).takeIf { it.exists() } ?: continue
+                val bmp = com.fieldsurvey.app.ui.ImageLoading.loadUpright(f, r.image.exifOrientation, 2048) ?: continue
+                zip.putNextEntry(ZipEntry("files/${r.originalFilename}"))
+                bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, zip); zip.closeEntry(); bmp.recycle()
+            }
         }
     }
 
@@ -89,6 +108,7 @@ class Exporter(private val context: Context, private val storage: CaptureStorage
             ExportKind.KML -> listOf(cacheShare(suggestedName(kind, records)) { it.write(kml(records)) })
             ExportKind.GEOJSON -> listOf(cacheShare(suggestedName(kind, records)) { it.write(geojson(records)) })
             ExportKind.ZIP -> listOf(cacheShare(suggestedName(kind, records)) { writeZip(records, it, includeOverlays) })
+            ExportKind.KMZ -> listOf(cacheShare(suggestedName(kind, records)) { writeKmz(records, it) })
         }
         require(uris.isNotEmpty()) { "Nothing to share: the selected files do not exist" }
         val intent = if (uris.size == 1) Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0])
@@ -109,6 +129,7 @@ class Exporter(private val context: Context, private val storage: CaptureStorage
                 ExportKind.KML -> it.write(kml(records))
                 ExportKind.GEOJSON -> it.write(geojson(records))
                 ExportKind.ZIP -> writeZip(records, it, includeOverlays)
+                ExportKind.KMZ -> writeKmz(records, it)
             }
         }
     }

@@ -41,6 +41,7 @@ object CsvExport {
         "elevation_raw_deg", "elevation_corrected_deg", "roll_raw_deg", "roll_corrected_deg",
         "compass_accuracy", "sync_method", "timing_uncertainty_ms", "camera_id", "width_px", "height_px", "project", "title", "notes",
         // optional crosshair target ESTIMATE (empty when none was computed)
+        "tags", "voice_note",
         "target_method", "target_latitude", "target_longitude", "target_altitude_msl_m", "target_range_m", "target_uncertainty_m",
     )
 
@@ -60,6 +61,7 @@ object CsvExport {
                 plain(o.elevationRawDeg), plain(o.elevationCorrectedDeg), plain(o.rollRawDeg), plain(o.rollCorrectedDeg),
                 o.sensorAccuracyLabel, r.timing.syncMethod, plain(o.timingUncertaintyMs), r.camera.cameraId, r.image.widthPx.toString(), r.image.heightPx.toString(),
                 r.user.project, r.user.title, r.user.notes,
+                r.user.tags.joinToString(";").ifEmpty { null }, r.user.voiceNoteFile,
                 r.target?.method?.name?.lowercase(), plain(r.target?.latitude), plain(r.target?.longitude), plain(r.target?.altitudeMslM),
                 plain(r.target?.horizontalRangeM), plain(r.target?.uncertaintyM),
             )
@@ -70,7 +72,13 @@ object CsvExport {
     }
 }
 
-data class KmlOptions(val includeDirection: Boolean = true, val directionLengthM: Double = 50.0, val documentName: String = "Field Survey Camera")
+data class KmlOptions(
+    val includeDirection: Boolean = true, val directionLengthM: Double = 50.0, val documentName: String = "Field Survey Camera",
+    /** Length of the drawn view-cone sides. */
+    val coneLengthM: Double = 150.0,
+    /** When set (KMZ export), each photo also becomes a Google Earth PhotoOverlay viewed from where it was taken. */
+    val photoHref: ((CaptureRecord) -> String)? = null,
+)
 
 /**
  * KML places each *photographer* at the recorded location. The optional line is a visualisation of the corrected TRUE
@@ -86,7 +94,7 @@ object KmlExport {
     private fun data(name: String, v: String?) = if (v == null) "" else "<Data name=\"$name\"><value>${esc(v)}</value></Data>"
 
     fun build(records: List<CaptureRecord>, opt: KmlOptions = KmlOptions()): String {
-        val points = StringBuilder(); val lines = StringBuilder(); val targets = StringBuilder()
+        val points = StringBuilder(); val lines = StringBuilder(); val targets = StringBuilder(); val cones = StringBuilder(); val photos = StringBuilder()
         for (r in records) {
             val lat = r.location.latitude ?: continue; val lon = r.location.longitude ?: continue
             val o = r.orientation
@@ -105,6 +113,31 @@ object KmlExport {
             points.append(data("title", r.user.title)).append(data("notes", r.user.notes)).append(data("project", r.user.project))
             points.append("</ExtendedData><Point><altitudeMode>clampToGround</altitudeMode><coordinates>$coord</coordinates></Point></Placemark>\n")
 
+            ViewGeometry.coneEdges(r)?.let { (left, right) ->
+                val p1 = Geo.offset(lat, lon, left, opt.coneLengthM); val p2 = Geo.offset(lat, lon, r.orientation.trueBearingCorrectedDeg!!, opt.coneLengthM)
+                val p3 = Geo.offset(lat, lon, right, opt.coneLengthM)
+                cones.append("<Placemark><name>${esc(name)} (field of view ${plain(Math.round(r.camera.horizontalFovDeg!! * 10) / 10.0)}°)</name><styleUrl>#cone</styleUrl>")
+                cones.append("<Polygon><tessellate>1</tessellate><altitudeMode>clampToGround</altitudeMode><outerBoundaryIs><LinearRing><coordinates>")
+                cones.append(listOf(lat to lon, p1, p2, p3, lat to lon).joinToString(" ") { "${plain(it.second)},${plain(it.first)}" })
+                cones.append("</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>\n")
+            }
+            val href = opt.photoHref
+            val h = r.camera.horizontalFovDeg; val vf = r.camera.verticalFovDeg; val tb = o.trueBearingCorrectedDeg; val el = o.elevationCorrectedDeg
+            if (href != null && h != null && vf != null && tb != null && el != null) {
+                val msl = r.location.altitudeMslM
+                photos.append("<PhotoOverlay><name>${esc(name)}</name><Camera><longitude>${plain(lon)}</longitude><latitude>${plain(lat)}</latitude>")
+                photos.append(if (msl != null) "<altitude>${plain(msl)}</altitude>" else "<altitude>1.6</altitude>")
+                photos.append("<heading>${plain(tb)}</heading><tilt>${plain(90.0 + el)}</tilt><roll>${plain(-(o.rollCorrectedDeg ?: 0.0))}</roll>")
+                photos.append(if (msl != null) "<altitudeMode>absolute</altitudeMode>" else "<altitudeMode>relativeToGround</altitudeMode>")
+                photos.append("</Camera><Icon><href>${esc(href(r))}</href></Icon>")
+                photos.append("<ViewVolume><leftFov>${plain(-h / 2)}</leftFov><rightFov>${plain(h / 2)}</rightFov><bottomFov>${plain(-vf / 2)}</bottomFov><topFov>${plain(vf / 2)}</topFov><near>20</near></ViewVolume>")
+                photos.append("<Point><coordinates>${plain(lon)},${plain(lat)}</coordinates></Point><shape>rectangle</shape></PhotoOverlay>\n")
+            }
+            r.points.forEach { t ->
+                targets.append("<Placemark><name>${esc((t.label ?: "point") + " in " + name)} (ESTIMATED)</name>")
+                targets.append("<description>${esc("ESTIMATED from a point tapped on the photo (${t.method.name.lowercase().replace('_', ' ')}), ±${plain(Math.round(t.uncertaintyM).toDouble())} m. ${t.note}")}</description>")
+                targets.append("<Point><altitudeMode>clampToGround</altitudeMode><coordinates>${plain(t.longitude)},${plain(t.latitude)}</coordinates></Point></Placemark>\n")
+            }
             r.target?.let { t ->
                 targets.append("<Placemark><name>${esc(name)} (ESTIMATED target)</name>")
                 targets.append("<description>${esc("ESTIMATED position of what the crosshair pointed at (${t.method.name.lowercase().replace('_', ' ')}), ±${plain(Math.round(t.uncertaintyM).toDouble())} m, ${plain(Math.round(t.horizontalRangeM).toDouble())} m from the camera. ${t.note}")}</description>")
@@ -129,6 +162,9 @@ object KmlExport {
             append("<Folder><name>Photographer locations</name>\n").append(points).append("</Folder>\n")
             if (lines.isNotEmpty()) append("<Folder><name>View direction indicators (orientation only)</name>\n").append(lines).append("</Folder>\n")
             if (targets.isNotEmpty()) append("<Folder><name>Estimated targets (not measured)</name>\n").append(targets).append("</Folder>\n")
+            if (cones.isNotEmpty()) append("<Style id=\"cone\"><LineStyle><color>ff4fd5ff</color><width>1.5</width></LineStyle><PolyStyle><color>404fd5ff</color></PolyStyle></Style>")
+                .append("<Folder><name>View cones (horizontal field of view)</name>\n").append(cones).append("</Folder>\n")
+            if (photos.isNotEmpty()) append("<Folder><name>Photos in 3D (Google Earth photo overlays)</name>\n").append(photos).append("</Folder>\n")
             append("</Document></kml>\n")
         }
     }
@@ -236,10 +272,11 @@ object CaptureSearch {
     fun matches(r: CaptureRecord, query: String): Boolean {
         val tokens = query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
         if (tokens.isEmpty()) return true
-        val hay = listOfNotNull(r.user.title, r.user.notes, r.user.project, r.originalFilename, r.captureId, r.time.localIso, r.time.utcIso).joinToString("\n").lowercase()
+        val hay = (listOfNotNull(r.user.title, r.user.notes, r.user.project, r.originalFilename, r.captureId, r.time.localIso, r.time.utcIso) + r.user.tags).joinToString("\n").lowercase()
         val b = r.displayBearingDeg
         return tokens.all { t ->
-            if (t.startsWith("dir:")) {
+            if (t.startsWith("tag:")) r.user.tags.any { it.equals(t.removePrefix("tag:"), ignoreCase = true) }
+            else if (t.startsWith("dir:")) {
                 val want = t.removePrefix("dir:").uppercase()
                 b != null && (Angles.cardinal8(b) == want || Angles.cardinal16(b) == want)
             } else hay.contains(t)

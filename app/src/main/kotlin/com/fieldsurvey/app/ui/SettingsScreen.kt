@@ -95,6 +95,7 @@ private fun SettingsTab(c: AppContainer) {
     var camHeight by remember { mutableStateOf(String.format(Locale.ROOT, "%.2f", s.cameraHeightM)) }
     var targetElev by remember { mutableStateOf(s.knownTargetElevationM?.let { String.format(Locale.ROOT, "%.0f", it) } ?: "") }
     var tiles by remember { mutableStateOf(c.targets.tileNames()) }
+    var quickTags by remember { mutableStateOf(s.quickTags.joinToString(", ")) }
     var updateBusy by remember { mutableStateOf(false) }
     var updateMsg by remember { mutableStateOf<String?>(null) }
     var available by remember { mutableStateOf<com.fieldsurvey.app.update.UpdateInfo?>(null) }
@@ -135,6 +136,8 @@ private fun SettingsTab(c: AppContainer) {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             s.allOverlays.forEach { o -> TextButton({ c.settings.update { it.copy(hudStyle = o.name) } }) { Text(o.name, color = if (o.name == s.hudStyle) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) } }
         }
+        OutlinedTextField(quickTags, { quickTags = it; c.settings.update { st -> st.copy(quickTags = it.split(',').map { t -> t.trim() }.filter { t -> t.isNotEmpty() }) } },
+            label = { Text("Quick field tags (comma separated)") }, modifier = Modifier.fillMaxWidth())
         SwitchRow("Show HUD text on the camera screen", s.showHud) { v -> c.settings.update { it.copy(showHud = v) } }
         SwitchRow("Save a _HUD.jpg copy after each photo (background)", s.saveHudCopy) { v -> c.settings.update { it.copy(saveHudCopy = v) } }
         SwitchRow("Compass heading tape", s.showHeadingTape) { v -> c.settings.update { it.copy(showHeadingTape = v) } }

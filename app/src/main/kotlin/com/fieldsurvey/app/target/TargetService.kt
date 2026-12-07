@@ -17,9 +17,11 @@ class TargetService(private val context: Context) {
 
     fun tileNames(): List<String> = tiles.tileNames()
 
-    fun estimate(r: CaptureRecord, method: TargetMethod, cameraHeightM: Double, knownTargetElevationM: Double?): TargetResult {
-        val o = TargetEstimator.observationOf(r)
+    /** [direction] overrides the crosshair with another (true bearing, elevation), e.g. a point tapped on the photo. */
+    fun estimate(r: CaptureRecord, method: TargetMethod, cameraHeightM: Double, knownTargetElevationM: Double?, direction: Pair<Double, Double>? = null): TargetResult {
+        val o0 = TargetEstimator.observationOf(r)
             ?: return TargetResult.NotApplicable("Needs a GPS position and a measured TRUE bearing (not near-vertical) in this record")
+        val o = if (direction == null) o0 else o0.copy(bearingTrueDeg = direction.first, elevationDeg = direction.second)
         return when (method) {
             TargetMethod.GROUND -> TargetEstimator.groundPlane(o, cameraHeightM)
             TargetMethod.KNOWN_ELEVATION -> knownTargetElevationM?.let { TargetEstimator.knownElevation(o, it) }

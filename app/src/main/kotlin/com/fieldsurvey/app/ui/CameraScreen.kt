@@ -133,6 +133,21 @@ fun CameraScreen(
     var focusTick by remember { mutableIntStateOf(0) }
     var title by remember { mutableStateOf(c.pipeline.pendingTitle ?: "") }
     var notes by remember { mutableStateOf(c.pipeline.pendingNotes ?: "") }
+    var tagsOpen by remember { mutableStateOf(false) }
+    var pendingTags by remember { mutableStateOf(c.pipeline.pendingTags) }
+    var lastSaved by remember { mutableStateOf<CaptureRecord?>(null) }
+    val voice by c.voice.state.collectAsStateWithLifecycle()
+    val micPermission = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) lastSaved?.let { r -> c.voice.start(r)?.let { message = "⚠ $it" } } else message = "Microphone permission is needed for voice notes"
+    }
+    fun toggleVoice() {
+        if (voice.recordingFor != null) { scope.launch { message = withContext(Dispatchers.IO) { c.voice.stop() } }; return }
+        val r = lastSaved ?: run { message = "Take a photo first: the voice note is attached to the last photo"; return }
+        if (androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            micPermission.launch(android.Manifest.permission.RECORD_AUDIO); return
+        }
+        c.voice.start(r)?.let { message = "⚠ $it" }
+    }
 
     DisposableEffect(settings.keepScreenOn) {
         view.keepScreenOn = settings.keepScreenOn
@@ -186,6 +201,7 @@ fun CameraScreen(
             onDone = { outcome ->
                 main.post {
                     busy = false
+                    if (outcome is CaptureOutcome.Saved) lastSaved = outcome.record
                     message = when (outcome) {
                         is CaptureOutcome.Saved -> "Saved ${outcome.record.originalFilename}" +
                             (if (outcome.warnings.isNotEmpty()) "\n⚠ " + outcome.warnings.joinToString("\n⚠ ") else "")
@@ -293,13 +309,29 @@ fun CameraScreen(
             Column(Modifier.padding(horizontal = 8.dp)) {
                 st.error?.let { Banner("Camera: $it", HudColors.Warn) }
                 if (title.isNotBlank()) Banner("Title: $title", HudColors.Text)
+                if (pendingTags.isNotEmpty()) Banner("Tags: " + pendingTags.joinToString(", "), HudColors.Text)
+                voice.recordingFor?.let { b ->
+                    val s = (android.os.SystemClock.elapsedRealtime() - voice.startedElapsedMs) / 1000
+                    Banner("● Recording voice note for $b  ${s / 60}:${"%02d".format(s % 60)}  (tap Voice to stop)", HudColors.Warn)
+                }
                 message?.let { Banner(it, HudColors.Text) }
             }
         }
         val pro_: @Composable () -> Unit = { if (proOpen) ProPanel(c, c.engine.current, lenses, pro, evIndex, onEv = { evIndex = it; c.engine.setExposureIndex(it) }, onClose = { proOpen = false }) }
         val zoom: @Composable () -> Unit = { ZoomBar(st, zoomSlider, onToggleSlider = { zoomSlider = !zoomSlider }) { c.engine.setZoom(it) } }
         val toggles: @Composable (Boolean) -> Unit = { vertical ->
+            if (tagsOpen) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
+                settings.quickTags.forEach { t ->
+                    Chip(t, active = t in pendingTags) {
+                        pendingTags = if (t in pendingTags) pendingTags - t else pendingTags + t
+                        c.pipeline.pendingTags = pendingTags
+                    }
+                }
+                Chip("Clear") { pendingTags = emptyList(); c.pipeline.pendingTags = emptyList() }
+            }
             QuickToggles(vertical, settings, torch, c.engine.hasFlash, frozenLines != null, proOpen,
+                tagsActive = pendingTags.isNotEmpty() || tagsOpen, voiceActive = voice.recordingFor != null,
+                onTags = { tagsOpen = !tagsOpen }, onVoice = { toggleVoice() },
                 onFlash = { c.settings.update { s -> s.copy(flash = FlashSetting.values()[(s.flash.ordinal + 1) % FlashSetting.values().size]) } },
                 onTimer = { c.settings.update { s -> s.copy(timerSeconds = when (s.timerSeconds) { 0 -> 3; 3 -> 10; else -> 0 }) } },
                 onGrid = { c.settings.update { s -> s.copy(showGrid = !s.showGrid) } },
@@ -422,9 +454,12 @@ private fun ZoomBar(st: EngineState, sliderOpen: Boolean, onToggleSlider: () -> 
 @Composable
 private fun QuickToggles(
     vertical: Boolean, s: AppSettings, torch: Boolean, hasFlash: Boolean, frozen: Boolean, proOpen: Boolean,
+    tagsActive: Boolean, voiceActive: Boolean, onTags: () -> Unit, onVoice: () -> Unit,
     onFlash: () -> Unit, onTimer: () -> Unit, onGrid: () -> Unit, onTorch: () -> Unit, onFreeze: () -> Unit, onPro: () -> Unit, onNote: () -> Unit,
 ) {
     val items: @Composable () -> Unit = {
+        Chip("Tags", active = tagsActive, onClick = onTags)
+        Chip(if (voiceActive) "■ Stop" else "Voice", active = voiceActive, warn = voiceActive, onClick = onVoice)
         Chip("PRO", active = proOpen, onClick = onPro)
         if (hasFlash) Chip("Flash ${s.flash.label.lowercase()}", active = s.flash != FlashSetting.OFF, onClick = onFlash)
         if (hasFlash) Chip("Torch", active = torch, onClick = onTorch)

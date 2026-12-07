@@ -44,6 +44,8 @@ object RecordText {
             appendLine("CAMERA    ${c.lensLabel ?: "lens " + (c.cameraId ?: Units.NONE)} (id ${c.cameraId ?: Units.NONE}, physical ${c.physicalCameraId ?: Units.NONE})  focal ${d(c.focalLengthMm, "%.2f")} mm (${d(c.equivalentFocalMm, "%.0f")} mm equiv)  zoom ${d(c.zoomRatio)}×  f/${d(c.fNumber, "%.1f")}  ISO ${c.iso ?: Units.NONE}")
             appendLine("  exposure ${c.exposureMode ?: Units.NONE}  focus ${c.focusMode ?: Units.NONE}${c.focusDistanceDiopters?.let { " at " + (if (it <= 0.0) "infinity" else String.format(Locale.ROOT, "%.2f m", 1.0 / it)) } ?: ""}  WB ${c.whiteBalance ?: Units.NONE}  flash ${c.flashMode ?: Units.NONE}  mode ${c.captureMode ?: Units.NONE}")
             appendLine("IMAGE     ${i.widthPx}×${i.heightPx} stored, EXIF orientation ${i.exifOrientation}, ${i.uprightWidthPx}×${i.uprightHeightPx} upright, ${i.sizeBytes?.let { "${it / 1024} KiB" } ?: Units.NONE}, resolution mode ${i.requestedResolution ?: Units.NONE}")
+            if (r.user.tags.isNotEmpty() || r.user.voiceNoteFile != null) appendLine("FIELD     tags ${r.user.tags.joinToString(", ").ifEmpty { Units.NONE }}   voice ${r.user.voiceNoteFile ?: Units.NONE}")
+            if (r.camera.horizontalFovDeg != null) appendLine("VIEW      field of view ${d(r.camera.horizontalFovDeg, "%.1f")}° × ${d(r.camera.verticalFovDeg, "%.1f")}° (upright width × height)")
             r.target?.let { t ->
                 appendLine("TARGET    ESTIMATED (${t.method.name.lowercase().replace('_', ' ')}), not measured")
                 appendLine("  lat/lon   ${d(t.latitude, "%.6f")}, ${d(t.longitude, "%.6f")}   ±${d(t.uncertaintyM, "%.0f")} m   range ${d(t.horizontalRangeM, "%.0f")} m   alt ${d(t.altitudeMslM, "%.0f")} m MSL")

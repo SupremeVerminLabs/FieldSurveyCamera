@@ -30,6 +30,10 @@ data class TargetEstimate(
     val uncertaintyM: Double,
     val note: String,
     val computedUtcIso: String? = null,
+    /** For tapped points: a user label and the tapped position in the upright image (u right, v up, both -1..1). */
+    val label: String? = null,
+    val pixelU: Double? = null,
+    val pixelV: Double? = null,
 )
 
 sealed interface TargetResult {

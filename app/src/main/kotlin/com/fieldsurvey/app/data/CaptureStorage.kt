@@ -75,8 +75,12 @@ class CaptureStorage(context: Context) {
 
     fun deleteCapture(base: String) {
         val n = CaptureNaming.files(base)
-        listOf(n.original, n.overlay, n.sidecar, n.original + ".part", n.sidecar + ".part", n.overlay + ".part").forEach { file(it).delete() }
+        listOf(n.original, n.overlay, n.sidecar, n.original + ".part", n.sidecar + ".part", n.overlay + ".part", voiceName(base), voiceName(base) + ".part").forEach { file(it).delete() }
     }
 
     fun freeBytes(): Long = dir.usableSpace
+
+    fun voiceName(base: String) = "${base}_VOICE.m4a"
+    fun voice(base: String): File = file(voiceName(base))
+    fun voicePart(base: String): File = file(voiceName(base) + ".part")
 }
