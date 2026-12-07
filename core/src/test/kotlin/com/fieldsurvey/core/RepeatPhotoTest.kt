@@ -1,15 +1,15 @@
 package com.fieldsurvey.core
 
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
 import kotlin.math.abs
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 class RepeatPhotoTest {
     private fun near(expected: Double, actual: Double?, tol: Double = 1e-6) {
-        assertNotNull(actual); assertTrue(abs(expected - actual) <= tol, "expected $expected got $actual")
+        assertNotNull(actual); assertTrue("expected $expected got $actual", abs(expected - actual!!) <= tol)
     }
 
     private fun withFov(r: CaptureRecord, h: Double, v: Double, eq: Double? = 26.0) =
