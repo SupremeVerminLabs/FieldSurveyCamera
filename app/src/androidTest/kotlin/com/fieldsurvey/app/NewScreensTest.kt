@@ -60,6 +60,12 @@ class NewScreensTest {
         }
     }
 
+    /** The step list is a lazy column on a small screen: scroll the control into view before tapping it. */
+    private fun clickTag(tag: String) {
+        compose.onNode(hasScrollAction()).performScrollToNode(hasTestTag(tag))
+        compose.onNodeWithTag(tag).performClick()
+    }
+
     private fun waitForText(text: String) = compose.waitUntil(20_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
 
     @Test fun testModeCountsAndPersistsVerdicts() {
@@ -68,13 +74,13 @@ class NewScreensTest {
             val n = TestPlan.steps.size
             compose.onNodeWithTag("test_progress").assertTextContains("of $n done", substring = true)
             assertEquals(0, container.fieldTests.session().done())
-            compose.onNodeWithTag("verdict_bearing_portrait_pass").performClick()
-            compose.onNodeWithTag("verdict_bearing_landscape_fail").performClick()
+            clickTag("verdict_bearing_portrait_pass")
+            clickTag("verdict_bearing_landscape_fail")
             compose.onNodeWithTag("test_progress").assertTextContains("2 of $n done · 1 pass · 1 fail", substring = true)
             assertEquals(TestVerdict.PASS, container.fieldTests.session().verdict("bearing_portrait"))
             assertEquals(TestVerdict.FAIL, container.fieldTests.session().verdict("bearing_landscape"))
             // tapping the selected verdict again takes it back to not-done
-            compose.onNodeWithTag("verdict_bearing_portrait_pass").performClick()
+            clickTag("verdict_bearing_portrait_pass")
             assertEquals(TestVerdict.PENDING, container.fieldTests.session().verdict("bearing_portrait"))
             compose.onNodeWithTag("test_progress").assertTextContains("1 of $n done", substring = true)
         }
@@ -84,7 +90,7 @@ class NewScreensTest {
         runOn("TEST") {
             waitForText("Hardware test")
             compose.onNode(hasScrollAction()).performScrollToNode(hasTestTag("verdict_level_skip"))
-            compose.onNodeWithTag("verdict_level_skip").performClick()
+            clickTag("verdict_level_skip")
             assertEquals(TestVerdict.SKIP, container.fieldTests.session().verdict("level"))
             compose.onNode(hasScrollAction()).performScrollToNode(hasTestTag("test_reset"))
             compose.onNodeWithTag("test_reset").performClick()
