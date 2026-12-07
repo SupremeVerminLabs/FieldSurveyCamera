@@ -1,0 +1,57 @@
+# Physical validation checklist — Galaxy S22+ (Android 16)
+
+Nothing below can be verified by the automated tests. Each item says what to do, what "pass" looks like, and what to record.
+Record results in `docs/DEVICE_RESULTS.md` (create it) with date, app version, and the Diagnostics "Copy as text" output.
+
+Use *Settings › Diagnostics › Copy as text* at the start and after any failure; attach it to the result.
+
+## A. Install and first run
+- [ ] APK installs (sideload). App opens, asks for camera + precise location. Deny location once: camera still works, HUD shows "GPS: no fix", records show `location.status = none`.
+- [ ] Diagnostics: shows `TYPE_ROTATION_VECTOR available: true`, observed rate > 20 Hz, accuracy changes as you move the phone.
+
+## B. Heading of the *camera axis* (most important)
+Use a sighting you trust: a surveyed target, or a compass/map bearing to a distant landmark, ideally also a second phone running a known-good compass app held flat and pointed the same way.
+- [ ] Portrait, camera pointed at a target at known true bearing B. HUD true bearing within a few degrees of B (note actual error).
+- [ ] Rotate to landscape-left and landscape-right pointing at the **same** target. Bearing must not change by more than the noise (it must NOT jump by ±90°). Record all three values.
+- [ ] Point north through 360°/0° repeatedly: no jumps like 359°→1° displayed as a large change; saved records near north have sensible values.
+- [ ] Hold the phone near a magnet/metal desk: compass accuracy drops to Low/Unreliable and the HUD says so (warning colour + "wave in a figure-8").
+
+## C. Elevation and roll
+- [ ] Phone upright, camera level (use a spirit level or a true horizon): elevation ≈ 0° in portrait and both landscapes (record error, then use *Zero elevation* if a constant offset is present).
+- [ ] Tilt up 30° / down 30° (use a protractor or an inclinometer): elevation ≈ +30° / −30°.
+- [ ] Roll: tilt the phone clockwise (as seen from behind): roll becomes positive; the horizon in the photo is tilted accordingly.
+- [ ] Point at the sky / ground (near vertical): bearing is flagged *est.* or unavailable and roll is "—"; never a confident wrong number.
+
+## D. Time alignment (hardware-dependent)
+- [ ] Diagnostics: camera timestamp source is `REALTIME (1)`. If it is `UNKNOWN`, records must say `PRESS_TIME_FALLBACK` (check a saved record).
+- [ ] Sweep the phone steadily (about 30°/s) while pressing the shutter; compare the recorded bearing to a video/second reference at the shutter moment. Record the offset. Repeat 5 times. Expect a few degrees at most; if it is consistently biased in the sweep direction, the timing model needs Opus review.
+- [ ] Look at `timing.sync_method`, `nearest_sample_offset_ms`, `timing_uncertainty_ms` in the saved records: plausible (a few ms to ~20 ms).
+
+## E. Image integrity
+- [ ] Saved JPEG dimensions match Diagnostics' largest supported JPEG size for the chosen mode (12.5 MP default; test "Maximum resolution" on and off; record what each produces). Compare with the Samsung camera app's photo size for context.
+- [ ] Photo appears upright in the app gallery **and** in another viewer (Samsung Gallery, a PC) for portrait, landscape-left, landscape-right, and upside-down. Record any case where they disagree (EXIF orientation question for Opus).
+- [ ] Copy the JPEG to a PC: the EXIF shows GPS, date/time with offset; for a measured bearing, `GPSImgDirection` is present.
+- [ ] Original pixel data untouched by overlays: create a HUD copy, compare the original's file size/hash before and after.
+- [ ] Open the JPEG in an EXIF-agnostic tool and confirm it is not cropped relative to the on-screen preview's full frame.
+
+## F. Location
+- [ ] Outdoors with a clear sky: location becomes `current` with accuracy ≲ 10 m, true bearing and declination appear. Compare declination to NOAA's calculator for the same place/date (should be within ~0.5°).
+- [ ] Indoors / after losing fix for > 10 s: new photos say `last_known` with an age; the HUD and overlay show "LAST KNOWN (…)".
+- [ ] Airplane mode: everything still works (GPS only).
+
+## G. Persistence and recovery
+- [ ] Take 10 photos quickly (back to back). All saved, unique filenames (`_02`, `_03` suffixes within the same second), no crash.
+- [ ] Force-stop the app immediately after pressing the shutter; reopen. Diagnostics lists any partial files / images without records; no silent loss.
+- [ ] Reinstall the **same-signed** APK over the old one: photos still there. (Uninstalling removes app-private photos! Use the archive folder or export first.)
+- [ ] Fill the archive folder option (SAF), take a photo: copy appears there.
+
+## H. Exports
+- [ ] ZIP bundle opens on a PC and contains JPEGs, JSONs, `captures.csv/kml/geojson`.
+- [ ] KML opens in Google Earth: point with direction line pointing the way the camera faced.
+- [ ] CSV opens in a spreadsheet; no shifted columns with commas/newlines in notes.
+- [ ] GeoJSON loads in QGIS / geojson.io.
+- [ ] Overlay HUD JPEG: text legible, correct values, correct upright orientation in all four device rotations.
+
+## I. Stability
+- [ ] 15 minutes of continuous camera use with the screen on: no crash, no heating warning, HUD keeps updating.
+- [ ] Background/foreground the app several times: camera re-binds, HUD resumes, GPS resumes.

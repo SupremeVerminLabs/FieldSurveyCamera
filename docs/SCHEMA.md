@@ -1,0 +1,83 @@
+# Capture record schema (v1)
+
+Every photo `YYYYMMDD_HHMMSS[_NN].jpg` has a sidecar `YYYYMMDD_HHMMSS[_NN].json` in the same folder. The sidecar is the
+source of truth: it can be read with any JSON tool, without the app or a database. An optional rendered copy
+`..._HUD.jpg` may exist; it is derived and never carries information that is not in the sidecar.
+
+Rules that apply to every field:
+
+* **`null` means "not available".** Nothing is ever guessed or back-filled. Missing keys must be treated as `null`.
+* **Raw and corrected values are separate.** `*_raw_*` is what the sensors produced. `*_corrected_*` is raw plus the
+  calibration offsets in `calibration.offsets_deg`. Recalibrating later rewrites only the corrected values, `offsets_deg`
+  and `modified_after_capture`; the raw values and `offsets_at_capture_deg` never change.
+* **Readers must tolerate unknown keys and must refuse a `schema_version` newer than they know.**
+* Angles are degrees. Bearings are `[0, 360)` clockwise from north. Times are ISO-8601 with milliseconds and a UTC offset.
+
+## Top level
+
+| key | type | meaning |
+|---|---|---|
+| `schema_version` | int | `1` |
+| `capture_id` | string (UUID) | identity of the capture; filenames are only a convenience |
+| `app` | `{name, version, build}` | app that wrote the record |
+| `original_filename` | string | the `.jpg` this record describes |
+| `time` | object | `local_iso`, `utc_iso`, `timezone_id`, `utc_offset`, `epoch_ms`. Instant = shutter press (wall clock) |
+| `location` | object | see below |
+| `orientation` | object | see below |
+| `calibration` | object | `offsets_deg`, `offsets_at_capture_deg` (each `{heading, elevation, roll}`), `modified_after_capture` |
+| `timing` | object | how the orientation sample was chosen; see below |
+| `camera` | object | `camera_id`, `lens_facing`, `physical_camera_id`, `focal_length_mm`, `zoom_ratio`, `sensor_orientation_deg`, `exposure_time_s`, `iso`, `f_number` |
+| `image` | object | `width_px`, `height_px` (stored pixels), `exif_orientation` (1-8), `upright_width_px`, `upright_height_px`, `size_bytes`, `requested_resolution` (`max`/`default`), `mime` |
+| `validity` | object | per-measurement status, see below |
+| `user` | object | `title`, `notes`, `project` |
+
+## `location`
+
+`status`: `current` (fix no older than 10 s at the shutter press), `last_known` (older: still reported, labelled, with its age), `none`.
+`latitude`, `longitude` (WGS84 degrees), `altitude_m` (GPS altitude exactly as Android reports it; **not** the camera elevation angle, and
+not guaranteed to be above mean sea level), `horizontal_accuracy_m`, `vertical_accuracy_m`, `provider`, `fix_utc_iso`, `fix_age_ms`,
+`is_last_known`.
+
+## `orientation`
+
+All values describe the **camera's optical axis** (the direction the lens points), correct in portrait and both landscapes.
+
+* `magnetic_bearing_*`: bearing of the optical axis relative to magnetic north. `true_bearing_*` = magnetic + `declination_deg` (east positive);
+  `null` when there is no position to compute declination from. `declination_source` names the model.
+* `bearing_status`: `measured` (axis within 80° of the horizon), `estimated` (camera nearly vertical: bearing derived from the direction
+  of the phone's top edge, with the sign adjusted for tilt direction), `unavailable`.
+* `elevation_*_deg`: angle of the optical axis above (+) or below (−) the horizon, −90…+90.
+* `roll_*_deg`: rotation of the image about the optical axis relative to a level horizon, (−180, 180]; positive = camera rotated
+  clockwise as seen by the photographer. `null` when the camera is nearly vertical (undefined).
+* `display_rotation_deg`: screen rotation at capture (0/90/180/270).
+* `quaternion_wxyz` and `rotation_matrix_row_major` (9 values): device→world rotation at the sampled instant. World axes are
+  East, North (magnetic), Up. Device axes: x right, y toward the top edge, z out of the screen; the rear camera looks along −z.
+* `sensor_type`, `sensor_accuracy` (Android 0-3), `sensor_accuracy_label`.
+* `timing_uncertainty_ms`: conservative bound from the sensor sample spacing; **not** a claim of exact camera/sensor synchronisation.
+
+## `timing`
+
+`sync_method`: `SENSOR_TIMESTAMP_MID_EXPOSURE` (camera frame timestamp + half the exposure), `SENSOR_TIMESTAMP_EXPOSURE_START`,
+or `PRESS_TIME_FALLBACK` (camera timestamp unusable; orientation sampled at the shutter press). `sync_note` explains why.
+`press_elapsed_ns`, `camera_timestamp_ns`, `exposure_time_ns`, `target_ns` are in the `SystemClock.elapsedRealtimeNanos` timebase.
+`camera_timestamp_source` is the camera's declared timestamp source; `timestamp_compatible` says whether it was usable.
+`selection_edge` (`WITHIN` / `BEFORE_OLDEST` / `AFTER_NEWEST`), `interpolated`, `nearest_sample_offset_ms` describe the orientation sample lookup.
+
+## `validity`
+
+Strings per measurement: `MEASURED`, `ESTIMATED`, `STALE` (orientation sample further than 1 s from the capture instant, or a
+last-known location), `UNAVAILABLE`. `CORRECTED` is reserved for derived values.
+
+## CSV columns (`captures.csv`)
+
+`capture_id, photo_filename, time_local_iso, time_utc_iso, timezone, location_status, location_fix_age_ms, latitude, longitude,
+gps_altitude_m, gps_horizontal_accuracy_m, gps_vertical_accuracy_m, magnetic_bearing_raw_deg, true_bearing_raw_deg,
+magnetic_bearing_corrected_deg, true_bearing_corrected_deg, bearing_status, declination_deg, elevation_raw_deg,
+elevation_corrected_deg, roll_raw_deg, roll_corrected_deg, compass_accuracy, sync_method, timing_uncertainty_ms, camera_id,
+width_px, height_px, project, title, notes`. CRLF line endings; fields quoted per RFC 4180; empty cell = not available.
+
+## EXIF written into the JPEG (convenience only)
+
+`Orientation`, `DateTimeOriginal`/`Digitized` + offsets, `Software`, `ImageDescription` (title), GPS latitude/longitude/altitude, and
+`GPSImgDirection` (+ref `T` or `M`) **only when the bearing was `measured` and not stale**. For a last-known fix the GPS
+date/time stamps are the **fix** time, so its age is visible from EXIF alone. Recalibration does not rewrite EXIF.
