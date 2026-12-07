@@ -21,7 +21,7 @@ data class RepeatSection(
     val bearingReference: String?,
     val elevationDeltaDeg: Double?,
     val rollDeltaDeg: Double?,
-    /** GPS distance from the reference position to this one, and its direction; rough (consumer GPS). */
+    /** GPS distance from the reference position to this one, and its direction; rough (consumer GPS). Null if either fix was last-known. */
     val horizontalOffsetM: Double?,
     val offsetBearingDeg: Double?,
     /** Combined 1-sigma horizontal accuracy of the two fixes (sqrt(a² + b²)). */
@@ -44,7 +44,8 @@ object RepeatPhoto {
         val cb = if (useTrue) co.trueBearingCorrectedDeg else co.magneticBearingCorrectedDeg
         val bearing = diff(cb, rb)?.let { wrap180(it) }
         val rl = reference.location; val cl = current.location
-        val offset = if (rl.latitude != null && rl.longitude != null && cl.latitude != null && cl.longitude != null)
+        // A last-known (stale) fix may be far from where that photo was really taken: no offset rather than a confident wrong one.
+        val offset = if (!rl.isLastKnown && !cl.isLastKnown && rl.latitude != null && rl.longitude != null && cl.latitude != null && cl.longitude != null)
             Geo.distanceBearing(rl.latitude, rl.longitude, cl.latitude, cl.longitude) else null
         val acc = if (rl.horizontalAccuracyM != null && cl.horizontalAccuracyM != null) hypot(rl.horizontalAccuracyM, cl.horizontalAccuracyM) else null
         return RepeatSection(

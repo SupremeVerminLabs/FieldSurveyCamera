@@ -108,7 +108,7 @@ private fun bindConfig(s: AppSettings) = CameraEngine.BindConfig(s.jpegQuality, 
 @Composable
 fun CameraScreen(
     c: AppContainer, cameraGranted: Boolean, locationGranted: Boolean, surfaceRotation: () -> Int,
-    requestPermissions: () -> Unit, onGallery: () -> Unit, onSettings: () -> Unit, onMarkers: () -> Unit = {},
+    requestPermissions: () -> Unit, onGallery: () -> Unit, onSettings: () -> Unit, onMarkers: () -> Unit = {}, onTest: () -> Unit = {},
 ) {
     val settings by c.settings.state.collectAsStateWithLifecycle()
     val st by c.engine.state.collectAsStateWithLifecycle()
@@ -135,6 +135,9 @@ fun CameraScreen(
     var countdown by remember { mutableIntStateOf(0) }
     var shutterFlash by remember { mutableStateOf(false) }
     var showNote by remember { mutableStateOf(false) }
+    var moreOpen by remember { mutableStateOf(false) }
+    var calibrating by remember { mutableStateOf(false) }
+    var calProposal by remember { mutableStateOf<CalibrateOutcome.Proposal?>(null) }
     var proOpen by remember { mutableStateOf(false) }
     var zoomSlider by remember { mutableStateOf(false) }
     var torch by remember { mutableStateOf(false) }
@@ -304,6 +307,7 @@ fun CameraScreen(
         busy = true; shutterFlash = true
         main.postDelayed({ shutterFlash = false }, 120)
         c.pipeline.pendingTitle = title.ifBlank { null }; c.pipeline.pendingNotes = notes.ifBlank { null }
+        c.recorder.event("shutter")   // lines the sensor log up with photos (no-op unless recording)
         c.pipeline.capture(
             onDone = { outcome ->
                 main.post {
@@ -432,7 +436,7 @@ fun CameraScreen(
                 }
                 Row(Modifier.fillMaxWidth().padding(6.dp), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.SpaceBetween) {
                     if (hudLines.isNotEmpty()) HudTextPanel(hudLines, Modifier.weight(1f, fill = false).widthIn(max = 420.dp)) else Spacer(Modifier.width(1.dp))
-                    StatusChips(st, pro, settings, onLens = { proOpen = true })
+                    StatusChips(st, pro, settings, onLens = { proOpen = !proOpen })
                 }
             }
         }
@@ -458,6 +462,13 @@ fun CameraScreen(
                     RepeatPanel(rf, repeatLive, imageMissing = refMissing,
                         opacity = repeatOpacity, shown = repeatShown, onOpacity = { repeatOpacity = it }, onToggleShown = { repeatShown = !repeatShown },
                         onRestoreZoom = { restoreReferenceView(rf) },
+                        onGuideToSpot = com.fieldsurvey.core.PhotoPin.from(rf)?.let { spec ->
+                            {
+                                val r = c.markers.pinPhotoSpot(spec)
+                                c.markers.setActive(r.marker.id)
+                                message = "Guiding to where the reference was taken (${r.marker.name}): follow the HUD arrow"
+                            }
+                        },
                         onExit = { c.pipeline.repeatReference.value = null; message = "Repeat Photo off" })
                 }
                 message?.let { Banner(it, HudColors.Text) }
@@ -511,6 +522,20 @@ fun CameraScreen(
                 onFreeze = { frozenLines = if (frozenLines != null) null else hudLines.map { it.first } },
                 onPro = { proOpen = !proOpen },
                 onNote = { showNote = true },
+                moreOpen = moreOpen, onMore = { moreOpen = !moreOpen },
+                markerActive = activeMarker != null, calibrating = calibrating,
+                onCalibrate = {
+                    if (!calibrating) scope.launch {
+                        calibrating = true; message = "Hold the crosshair on the REAL landmark (not its pin) and keep still…"
+                        val out = sampleLandmark(c, ScreenRotation.fromSurfaceRotation(surfaceRotation()))
+                        calibrating = false
+                        when (out) {
+                            is CalibrateOutcome.Proposal -> { message = null; calProposal = out }
+                            is CalibrateOutcome.Failed -> message = "Calibrate: ${out.reason}"
+                        }
+                    }
+                },
+                onTest = onTest,
             )
         }
         val shutterButton: @Composable () -> Unit = { ShutterButton(enabled = st.bound && !busy && countdown == 0, busy = busy, video = videoMode, recording = recordingVideo, onClick = { shutter() }) }
@@ -549,6 +574,22 @@ fun CameraScreen(
         }
     }
 
+    calProposal?.let { cp ->
+        AlertDialog(
+            onDismissRequest = { calProposal = null },
+            title = { Text("Calibrate on ${cp.markerName}") },
+            text = { Text(describeProposal(cp.proposal), fontSize = 13.sp) },
+            confirmButton = {
+                TextButton({
+                    c.settings.update { it.copy(calibration = it.calibration.copy(headingDeg = cp.proposal.headingOffsetDeg)) }
+                    c.recorder.event("heading offset applied ${cp.proposal.headingOffsetDeg} on ${cp.markerName}")
+                    message = "Heading offset set to ${String.format(Locale.ROOT, "%+.1f", cp.proposal.headingOffsetDeg)}° for new captures"
+                    calProposal = null
+                }) { Text("Apply offset") }
+            },
+            dismissButton = { TextButton({ calProposal = null }) { Text("Cancel") } },
+        )
+    }
     if (showNote) {
         AlertDialog(
             onDismissRequest = { showNote = false },
@@ -638,12 +679,19 @@ private fun QuickToggles(
     orbitActive: Boolean, onOrbit: () -> Unit, onPins: () -> Unit, onNight: () -> Unit,
     videoMode: Boolean, onVideo: () -> Unit,
     onFlash: () -> Unit, onTimer: () -> Unit, onGrid: () -> Unit, onTorch: () -> Unit, onFreeze: () -> Unit, onPro: () -> Unit, onNote: () -> Unit,
+    moreOpen: Boolean, onMore: () -> Unit, markerActive: Boolean, calibrating: Boolean, onCalibrate: () -> Unit, onTest: () -> Unit,
 ) {
-    val items: @Composable () -> Unit = {
+    // The four chips used on nearly every shot stay on the main row; the rest sit under "More". "More" lights up when something
+    // hidden is switched on, so a hidden torch or timer is never a surprise.
+    val hiddenOn = orbitActive || s.nightMode || s.flash != FlashSetting.OFF || torch || s.timerSeconds > 0 || s.showGrid || frozen
+    val primary: @Composable () -> Unit = {
         Chip("Tags", active = tagsActive, onClick = onTags)
         Chip(if (voiceActive) "■ Stop" else "Voice", active = voiceActive, warn = voiceActive, onClick = onVoice)
         Chip("PRO", active = proOpen, onClick = onPro)
         Chip("Video", active = videoMode, onClick = onVideo)
+        Chip(if (moreOpen) "More ▴" else "More", active = hiddenOn || moreOpen, onClick = onMore)
+    }
+    val secondary: @Composable () -> Unit = {
         Chip("Orbit", active = orbitActive, onClick = onOrbit)
         Chip("Pins", onClick = onPins)
         Chip("Night", active = s.nightMode, onClick = onNight)
@@ -653,9 +701,14 @@ private fun QuickToggles(
         Chip("Grid", active = s.showGrid, onClick = onGrid)
         Chip("Freeze", active = frozen, onClick = onFreeze)
         Chip("Note", onClick = onNote)
+        if (markerActive) Chip(if (calibrating) "Calibrating…" else "Calibrate", active = calibrating, onClick = onCalibrate)
+        Chip("Test", onClick = onTest)
     }
-    if (vertical) Column(horizontalAlignment = Alignment.CenterHorizontally) { items() }
-    else Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.Center) { items() }
+    if (vertical) Column(horizontalAlignment = Alignment.CenterHorizontally) { primary(); if (moreOpen) secondary() }
+    else Column {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.Center) { primary() }
+        if (moreOpen) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.Center) { secondary() }
+    }
 }
 
 @Composable
@@ -705,9 +758,9 @@ private fun ProPanel(
     val last = c.engine.lastResult
     Column(Modifier.fillMaxWidth().padding(8.dp).background(HudColors.PanelStrong, RoundedCornerShape(10.dp)).padding(8.dp)) {
         Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+            Chip("✕ Close", onClick = onClose)   // first, so it is never scrolled out of sight
             ProTab.values().forEach { t -> Chip(t.label, active = tab == t) { tab = t } }
             Chip("Reset all") { c.engine.setPro(ProSettings()) }
-            Chip("Close", onClick = onClose)
         }
         val manualOk = lens?.manualSensor == true
         when (tab) {

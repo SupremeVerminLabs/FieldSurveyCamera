@@ -98,6 +98,14 @@ class Exporter(private val context: Context, private val storage: CaptureStorage
         return FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f)
     }
 
+    /** Share-sheet intent for one in-memory file (marker KML, test report ZIP). The copy lives in cache/share and is cleared on next launch. */
+    fun shareBytesIntent(name: String, mime: String, bytes: ByteArray, chooserTitle: String): Intent {
+        val uri = cacheShare(name) { it.write(bytes) }
+        return Intent.createChooser(
+            Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uri).setType(mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), chooserTitle,
+        )
+    }
+
     fun clearShareCache() { File(context.cacheDir, "share").deleteRecursively() }
 
     fun shareIntent(kind: ExportKind, records: List<CaptureRecord>, includeOverlays: Boolean): Intent {

@@ -67,3 +67,9 @@ Written from the actual state of the code and evidence, not from intent.
   instead. A reference zoom outside the current camera's range is clamped and the message says so.
 - Not yet: the image **skyline** overlay, a DEM-predicted skyline, an offline map, and the millimetre-level **survey-station mode**
   (keyed mount or surveyed control points, AprilTag + PnP pose, lens calibration). Plan and licensing notes: `docs/REPEAT_PHOTO_PLAN.md`.
+
+## Test mode, sensor log and landmark calibration
+- Pass/fail is what a person judged; the app measures nothing in a test step. Numbers in the report are typed by the tester.
+- The sensor log is thinned to ~25 Hz and capped at 20 MB; it replays what the app saw, not what the sensors would have done at full rate.
+- Landmark calibration corrects the heading only, from one landmark. It uses the marker's coordinates as truth (a hand-placed My Maps pin can be tens of metres off, which at 200 m is several degrees); the proposal shows the angle that GPS error alone could explain. It is not a substitute for checking against a surveyed bearing.
+- "Pin this spot" uses the camera position saved with the photo (GPS accuracy as recorded). It does not know where the subject was.

@@ -4,6 +4,7 @@ import android.net.Uri
 import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -83,6 +84,7 @@ fun MarkersScreen(c: AppContainer, onBack: () -> Unit) {
     val active by c.markers.active.collectAsStateWithLifecycle()
     val settings by c.settings.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     var tick by remember { mutableLongStateOf(0L) }
     LaunchedEffect(Unit) { while (true) { delay(1000); tick++ } }
     var status by remember { mutableStateOf<String?>(null) }
@@ -107,10 +109,18 @@ fun MarkersScreen(c: AppContainer, onBack: () -> Unit) {
                 Text("Markers", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).padding(start = 4.dp, top = 12.dp))
                 TextButton({ showCalc = !showCalc }) { Text(if (showCalc) "Hide calculator" else "Nav calculator") }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Button({ addDialog = true }, enabled = here != null) { Text("Add here") }
                 TextButton({ importer.launch(arrayOf("*/*")) }) { Text("Import KML/KMZ") }
-                TextButton({ exporter.launch("FieldSurvey_markers.kml") }, enabled = markers.isNotEmpty()) { Text("Export") }
+                TextButton({ exporter.launch("FieldSurvey_markers.kml") }, enabled = markers.isNotEmpty()) { Text("Save") }
+                TextButton({
+                    scope.launch {
+                        val r = withContext(Dispatchers.IO) {
+                            runCatching { c.exporter.shareBytesIntent("FieldSurvey_markers.kml", "application/vnd.google-earth.kml+xml", c.markers.kml().toByteArray(), "Share markers (KML)") }
+                        }
+                        r.onSuccess { ctx.startActivity(it) }.onFailure { status = "Share failed: ${it.message}" }
+                    }
+                }, enabled = markers.isNotEmpty()) { Text("Share") }
             }
             Text("Import pins from Google My Maps (⋮ › Export to KML/KMZ). Markers show in the camera view and on the compass tape; " +
                 "\"Guide\" adds a direction line to the HUD. AR pins: ${if (settings.arMarkers) "on" else "off"} (Settings).", fontSize = 11.sp)

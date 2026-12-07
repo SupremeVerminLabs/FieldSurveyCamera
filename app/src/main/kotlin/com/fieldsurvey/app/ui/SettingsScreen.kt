@@ -9,6 +9,13 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -61,7 +68,7 @@ import java.util.Locale
 private enum class Tab(val label: String) { SETTINGS("Settings"), DIAGNOSTICS("Diagnostics") }
 
 @Composable
-fun SettingsScreen(c: AppContainer, onBack: () -> Unit) {
+fun SettingsScreen(c: AppContainer, onBack: () -> Unit, onTest: () -> Unit = {}) {
     var tab by remember { mutableStateOf(Tab.SETTINGS) }
     Surface {
         Column(Modifier.safeDrawingPadding().padding(8.dp)) {
@@ -72,7 +79,7 @@ fun SettingsScreen(c: AppContainer, onBack: () -> Unit) {
                 }
             }
             when (tab) {
-                Tab.SETTINGS -> SettingsTab(c)
+                Tab.SETTINGS -> SettingsTab(c, onTest)
                 Tab.DIAGNOSTICS -> DiagnosticsTab(c)
             }
         }
@@ -80,7 +87,7 @@ fun SettingsScreen(c: AppContainer, onBack: () -> Unit) {
 }
 
 @Composable
-private fun SettingsTab(c: AppContainer) {
+private fun SettingsTab(c: AppContainer, onTest: () -> Unit) {
     val ctx = LocalContext.current
     val s by c.settings.state.collectAsStateWithLifecycle()
     var calH by remember(s.calibration) { mutableStateOf(fmt(s.calibration.headingDeg)) }
@@ -118,165 +125,176 @@ private fun SettingsTab(c: AppContainer) {
     }
 
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Header("Capture")
-        Text("Resolution per lens (native sensor modes first; 'crop' sizes cut the sensor's field of view)", fontSize = 13.sp)
-        if (lenses.isEmpty()) Text("Open the camera screen once to list the lenses.", fontSize = 12.sp)
-        lenses.forEach { l ->
-            val chosen = com.fieldsurvey.core.ResolutionCatalog.choose(l.sizes, s.resolutionByLens[l.id])
-            CycleRow("${l.label} (id ${l.id})", chosen?.label ?: "auto") { sizePicker = l }
-        }
-        SwitchRow("Fast shutter (minimise latency). Off = maximum-quality processing, slower", s.fastShutter) { v -> c.settings.update { it.copy(fastShutter = v) } }
-        Text("JPEG quality ${s.jpegQuality}", fontSize = 13.sp)
-        Slider(s.jpegQuality.toFloat(), { v -> c.settings.update { it.copy(jpegQuality = v.toInt()) } }, valueRange = 80f..100f)
-        SwitchRow("Volume keys take a photo", s.volumeKeyShutter) { v -> c.settings.update { it.copy(volumeKeyShutter = v) } }
-        SwitchRow("Keep screen on in camera", s.keepScreenOn) { v -> c.settings.update { it.copy(keepScreenOn = v) } }
-
-        Header("HUD")
-        Text("HUD style: drives the live text, the photo preview and saved HUD copies", fontSize = 13.sp)
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            s.allOverlays.forEach { o -> TextButton({ c.settings.update { it.copy(hudStyle = o.name) } }) { Text(o.name, color = if (o.name == s.hudStyle) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) } }
-        }
-        OutlinedTextField(quickTags, { quickTags = it; c.settings.update { st -> st.copy(quickTags = it.split(',').map { t -> t.trim() }.filter { t -> t.isNotEmpty() }) } },
-            label = { Text("Quick field tags (comma separated)") }, modifier = Modifier.fillMaxWidth())
-        SwitchRow("Show HUD text on the camera screen", s.showHud) { v -> c.settings.update { it.copy(showHud = v) } }
-        SwitchRow("Save a _HUD.jpg copy after each photo (background)", s.saveHudCopy) { v -> c.settings.update { it.copy(saveHudCopy = v) } }
-        SwitchRow("Markers in the camera view (AR pins) and on the tape", s.arMarkers) { v -> c.settings.update { it.copy(arMarkers = v) } }
-        SwitchRow("Night mode (red, dim)", s.nightMode) { v -> c.settings.update { it.copy(nightMode = v) } }
-        SwitchRow("Compass heading tape", s.showHeadingTape) { v -> c.settings.update { it.copy(showHeadingTape = v) } }
-        SwitchRow("Artificial horizon / pitch ladder", s.showHorizon) { v -> c.settings.update { it.copy(showHorizon = v) } }
-        SwitchRow("Thirds grid", s.showGrid) { v -> c.settings.update { it.copy(showGrid = v) } }
-        CheckRow("Camera settings display (one line on the camera screen)", s.cameraSettingsDisplay) { v -> c.settings.update { it.copy(cameraSettingsDisplay = v) } }
-        if (s.cameraSettingsDisplay) Column(Modifier.padding(start = 24.dp)) {
-            com.fieldsurvey.core.CameraDisplayItem.values().forEach { item ->
-                CheckRow(item.label, item in s.cameraDisplayItems) { v ->
-                    c.settings.update { it.copy(cameraDisplayItems = if (v) it.cameraDisplayItems + item else it.cameraDisplayItems - item) }
-                }
+        Button(onTest, modifier = Modifier.testTag("open_test")) { Text("Guided hardware test…") }
+        Text("Steps through the field checklist, records pass/fail, and builds one report ZIP to send back.", fontSize = 11.sp)
+        Section("Capture", defaultOpen = true) {
+            Text("Resolution per lens (native sensor modes first; 'crop' sizes cut the sensor's field of view)", fontSize = 13.sp)
+            if (lenses.isEmpty()) Text("Open the camera screen once to list the lenses.", fontSize = 12.sp)
+            lenses.forEach { l ->
+                val chosen = com.fieldsurvey.core.ResolutionCatalog.choose(l.sizes, s.resolutionByLens[l.id])
+                CycleRow("${l.label} (id ${l.id})", chosen?.label ?: "auto") { sizePicker = l }
             }
-        }
-        CycleRow("Reticle", s.reticle.label) { c.settings.update { it.copy(reticle = ReticleStyle.values()[(it.reticle.ordinal + 1) % ReticleStyle.values().size]) } }
-        OutlinedTextField(project, { project = it }, label = { Text("Project name for new captures") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        TextButton({ c.settings.update { it.copy(project = project.trim()) } }) { Text("Save project name") }
+            SwitchRow("Fast shutter (minimise latency). Off = maximum-quality processing, slower", s.fastShutter) { v -> c.settings.update { it.copy(fastShutter = v) } }
+            Text("JPEG quality ${s.jpegQuality}", fontSize = 13.sp)
+            Slider(s.jpegQuality.toFloat(), { v -> c.settings.update { it.copy(jpegQuality = v.toInt()) } }, valueRange = 80f..100f)
+            SwitchRow("Volume keys take a photo", s.volumeKeyShutter) { v -> c.settings.update { it.copy(volumeKeyShutter = v) } }
+            SwitchRow("Keep screen on in camera", s.keepScreenOn) { v -> c.settings.update { it.copy(keepScreenOn = v) } }
 
-        Header("Display")
-        CycleRow("North reference", s.northReference.name) { c.settings.update { it.copy(northReference = if (it.northReference == NorthReference.TRUE) NorthReference.MAGNETIC else NorthReference.TRUE) } }
-        CycleRow("Coordinates", s.coordinateMode.name) { c.settings.update { it.copy(coordinateMode = CoordMode.values()[(it.coordinateMode.ordinal + 1) % CoordMode.values().size]) } }
-        CycleRow("Units", s.unitSystem.name) { c.settings.update { it.copy(unitSystem = if (it.unitSystem == UnitSystem.METRIC) UnitSystem.IMPERIAL else UnitSystem.METRIC) } }
-        CycleRow("Elevation as", s.gradeMode.name) { c.settings.update { it.copy(gradeMode = if (it.gradeMode == GradeMode.DEGREES) GradeMode.PERCENT else GradeMode.DEGREES) } }
-
-        Header("Calibration offsets for NEW captures (degrees)")
-        Text("Raw sensor values are always stored too. Offsets can be revised per photo later in the gallery.", fontSize = 11.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Num("Heading", calH, Modifier.weight(1f)) { calH = it }
-            Num("Elevation", calE, Modifier.weight(1f)) { calE = it }
-            Num("Roll", calR, Modifier.weight(1f)) { calR = it }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button({
-                val h = calH.toDoubleOrNull(); val e = calE.toDoubleOrNull(); val r = calR.toDoubleOrNull()
-                if (h == null || e == null || r == null) note = "Offsets must be numbers" else { c.settings.update { it.copy(calibration = CalibrationOffsets(h, e, r)) }; note = "Offsets saved" }
-            }) { Text("Apply") }
-            TextButton({ c.settings.update { it.copy(calibration = CalibrationOffsets.NONE) } }) { Text("Reset to zero") }
-        }
-        Text("Quick calibration (uses the live sensors)", fontSize = 13.sp)
-        Text("Heading: aim the phone's camera at a target whose TRUE bearing you know, enter it, tap the button. Needs a GPS position (true north). The camera optical axis is what is measured.", fontSize = 11.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Num("Known true bearing (°)", knownBearing, Modifier.weight(1f)) { knownBearing = it }
-            Button({
-                val known = knownBearing.toDoubleOrNull()
-                val hud = HudModel.compute(c, c.rotationProvider())
-                val shown = hud.trueBearing
-                note = when {
-                    known == null -> "Enter the target's true bearing in degrees"
-                    shown == null -> "No true bearing available (needs a GPS position and a measured, non-vertical orientation)"
-                    else -> {
-                        val delta = Angles.normalize180(known - shown)
-                        c.settings.update { it.copy(calibration = it.calibration.copy(headingDeg = it.calibration.headingDeg + delta)) }
-                        "Heading offset changed by ${String.format(Locale.ROOT, "%+.2f", delta)}° (HUD showed ${String.format(Locale.ROOT, "%.1f", shown)}°)"
+        Section("HUD", defaultOpen = false) {
+            Text("HUD style: drives the live text, the photo preview and saved HUD copies", fontSize = 13.sp)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                s.allOverlays.forEach { o -> TextButton({ c.settings.update { it.copy(hudStyle = o.name) } }) { Text(o.name, color = if (o.name == s.hudStyle) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) } }
+            }
+            OutlinedTextField(quickTags, { quickTags = it; c.settings.update { st -> st.copy(quickTags = it.split(',').map { t -> t.trim() }.filter { t -> t.isNotEmpty() }) } },
+                label = { Text("Quick field tags (comma separated)") }, modifier = Modifier.fillMaxWidth())
+            SwitchRow("Show HUD text on the camera screen", s.showHud) { v -> c.settings.update { it.copy(showHud = v) } }
+            SwitchRow("Save a _HUD.jpg copy after each photo (background)", s.saveHudCopy) { v -> c.settings.update { it.copy(saveHudCopy = v) } }
+            SwitchRow("Markers in the camera view (AR pins) and on the tape", s.arMarkers) { v -> c.settings.update { it.copy(arMarkers = v) } }
+            SwitchRow("Night mode (red, dim)", s.nightMode) { v -> c.settings.update { it.copy(nightMode = v) } }
+            SwitchRow("Compass heading tape", s.showHeadingTape) { v -> c.settings.update { it.copy(showHeadingTape = v) } }
+            SwitchRow("Artificial horizon / pitch ladder", s.showHorizon) { v -> c.settings.update { it.copy(showHorizon = v) } }
+            SwitchRow("Thirds grid", s.showGrid) { v -> c.settings.update { it.copy(showGrid = v) } }
+            CheckRow("Camera settings display (one line on the camera screen)", s.cameraSettingsDisplay) { v -> c.settings.update { it.copy(cameraSettingsDisplay = v) } }
+            if (s.cameraSettingsDisplay) Column(Modifier.padding(start = 24.dp)) {
+                com.fieldsurvey.core.CameraDisplayItem.values().forEach { item ->
+                    CheckRow(item.label, item in s.cameraDisplayItems) { v ->
+                        c.settings.update { it.copy(cameraDisplayItems = if (v) it.cameraDisplayItems + item else it.cameraDisplayItems - item) }
                     }
                 }
-            }) { Text("Set heading offset") }
-        }
-        TextButton({
-            val e = HudModel.compute(c, c.rotationProvider()).elevation
-            if (e == null) note = "No orientation data" else {
-                c.settings.update { it.copy(calibration = it.calibration.copy(elevationDeg = it.calibration.elevationDeg - e)) }
-                note = "Elevation offset set so the current reading is 0°. Do this with the camera aimed at a true horizon/level target."
             }
-        }) { Text("Zero elevation at current attitude") }
+            CycleRow("Reticle", s.reticle.label) { c.settings.update { it.copy(reticle = ReticleStyle.values()[(it.reticle.ordinal + 1) % ReticleStyle.values().size]) } }
+            OutlinedTextField(project, { project = it }, label = { Text("Project name for new captures") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            TextButton({ c.settings.update { it.copy(project = project.trim()) } }) { Text("Save project name") }
 
-        Header("Custom HUD styles")
-        Text("HUD copies are always a separate _HUD.jpg; the original is never modified.", fontSize = 11.sp)
-        TextButton({ editor = OverlayPresets.SURVEY.copy(name = "My overlay") }) { Text("New custom overlay…") }
-        s.customOverlays.forEach { o ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(o.name, Modifier.weight(1f))
-                TextButton({ editor = o }) { Text("Edit") }
-                TextButton({ c.settings.update { st -> st.copy(customOverlays = st.customOverlays.filter { it.name != o.name }, hudStyle = if (st.hudStyle == o.name) "Survey" else st.hudStyle) } }) { Text("Delete") }
-            }
         }
+        Section("Display", defaultOpen = false) {
+            CycleRow("North reference", s.northReference.name) { c.settings.update { it.copy(northReference = if (it.northReference == NorthReference.TRUE) NorthReference.MAGNETIC else NorthReference.TRUE) } }
+            CycleRow("Coordinates", s.coordinateMode.name) { c.settings.update { it.copy(coordinateMode = CoordMode.values()[(it.coordinateMode.ordinal + 1) % CoordMode.values().size]) } }
+            CycleRow("Units", s.unitSystem.name) { c.settings.update { it.copy(unitSystem = if (it.unitSystem == UnitSystem.METRIC) UnitSystem.IMPERIAL else UnitSystem.METRIC) } }
+            CycleRow("Elevation as", s.gradeMode.name) { c.settings.update { it.copy(gradeMode = if (it.gradeMode == GradeMode.DEGREES) GradeMode.PERCENT else GradeMode.DEGREES) } }
 
-        Header("Crosshair coordinates (estimates)")
-        Text("Estimates the position of what the crosshair points at. Off by default; when on, it is computed per photo in the gallery " +
-            "(post-processing) unless you also switch on the live HUD estimate.", fontSize = 11.sp)
-        SwitchRow("Enable crosshair coordinates", s.targetEstimation) { v -> c.settings.update { it.copy(targetEstimation = v, liveTargetEstimate = if (!v) false else it.liveTargetEstimate) } }
-        if (s.targetEstimation) {
-            SwitchRow("Also estimate live on the camera HUD", s.liveTargetEstimate) { v -> c.settings.update { it.copy(liveTargetEstimate = v) } }
-            CycleRow("Method", s.targetMethod.label) { c.settings.update { it.copy(targetMethod = com.fieldsurvey.app.settings.TargetMethod.values()[(it.targetMethod.ordinal + 1) % com.fieldsurvey.app.settings.TargetMethod.values().size]) } }
+        }
+        Section("Calibration", defaultOpen = false) {
+            Text("Calibration offsets for NEW captures (degrees)", fontSize = 13.sp)
+            Text("Raw sensor values are always stored too. Offsets can be revised per photo later in the gallery.", fontSize = 11.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Num("Camera height (m)", camHeight, Modifier.weight(1f)) { camHeight = it; it.toDoubleOrNull()?.takeIf { h -> h > 0 }?.let { h -> c.settings.update { st -> st.copy(cameraHeightM = h) } } }
-                Num("Target elev. (m MSL)", targetElev, Modifier.weight(1f)) { targetElev = it; c.settings.update { st -> st.copy(knownTargetElevationM = it.toDoubleOrNull()) } }
+                Num("Heading", calH, Modifier.weight(1f)) { calH = it }
+                Num("Elevation", calE, Modifier.weight(1f)) { calE = it }
+                Num("Roll", calR, Modifier.weight(1f)) { calR = it }
             }
-            Text("Ground plane: close-up shots aimed down at nearby ground. Known elevation: distant feature whose height you know (topo map). " +
-                "Terrain: traces the crosshair to imported SRTM terrain. Triangulate two photos from the gallery detail screen.", fontSize = 11.sp)
-            Text("Terrain tiles: ${tiles.size} imported${if (tiles.isNotEmpty()) " (" + tiles.take(6).joinToString() + (if (tiles.size > 6) ", …" else "") + ")" else ""}", fontSize = 12.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button({ importTiles.launch(arrayOf("*/*")) }) { Text("Import .hgt / .zip") }
-                if (tiles.isNotEmpty()) TextButton({ c.targets.deleteAll(); tiles = c.targets.tileNames() }) { Text("Delete all tiles") }
+                Button({
+                    val h = calH.toDoubleOrNull(); val e = calE.toDoubleOrNull(); val r = calR.toDoubleOrNull()
+                    if (h == null || e == null || r == null) note = "Offsets must be numbers" else { c.settings.update { it.copy(calibration = CalibrationOffsets(h, e, r)) }; note = "Offsets saved" }
+                }) { Text("Apply") }
+                TextButton({ c.settings.update { it.copy(calibration = CalibrationOffsets.NONE) } }) { Text("Reset to zero") }
             }
-            Text("Get 1 arc-second SRTM / NASADEM tiles named like N38W121.hgt (zipped is fine) for your area from e.g. USGS EarthExplorer, " +
-                "OpenTopography or viewfinderpanoramas.org, copy them to the phone, then import. Heights are metres above sea level.", fontSize = 11.sp)
-        }
-
-        Header("Updates (testing)")
-        Text("Installed: ${com.fieldsurvey.app.BuildConfig.VERSION_NAME} (build ${com.fieldsurvey.app.BuildConfig.VERSION_CODE}). " +
-            "Checks the newest CI build on GitHub; uses the network only when you press the button.", fontSize = 11.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Button(enabled = !updateBusy, onClick = {
-                updateBusy = true; updateMsg = "Checking…"; available = null
-                scope.launch {
-                    when (val r = withContext(Dispatchers.IO) { c.updater.check() }) {
-                        is com.fieldsurvey.app.update.UpdateCheck.Available -> { available = r.info; updateMsg = "Build ${r.info.versionCode} (${r.info.versionName}) is available" + (if (r.info.signing == "debug") " — debug-signed" else "") }
-                        is com.fieldsurvey.app.update.UpdateCheck.UpToDate -> updateMsg = "Up to date (latest is build ${r.info.versionCode})"
-                        is com.fieldsurvey.app.update.UpdateCheck.Failed -> updateMsg = r.message
+            Text("Quick calibration (uses the live sensors)", fontSize = 13.sp)
+            Text("Heading: aim the phone's camera at a target whose TRUE bearing you know, enter it, tap the button. Needs a GPS position (true north). The camera optical axis is what is measured.", fontSize = 11.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Num("Known true bearing (°)", knownBearing, Modifier.weight(1f)) { knownBearing = it }
+                Button({
+                    val known = knownBearing.toDoubleOrNull()
+                    val hud = HudModel.compute(c, c.rotationProvider())
+                    val shown = hud.trueBearing
+                    note = when {
+                        known == null -> "Enter the target's true bearing in degrees"
+                        shown == null -> "No true bearing available (needs a GPS position and a measured, non-vertical orientation)"
+                        else -> {
+                            val delta = Angles.normalize180(known - shown)
+                            c.settings.update { it.copy(calibration = it.calibration.copy(headingDeg = it.calibration.headingDeg + delta)) }
+                            "Heading offset changed by ${String.format(Locale.ROOT, "%+.2f", delta)}° (HUD showed ${String.format(Locale.ROOT, "%.1f", shown)}°)"
+                        }
                     }
-                    updateBusy = false
+                }) { Text("Set heading offset") }
+            }
+            TextButton({
+                val e = HudModel.compute(c, c.rotationProvider()).elevation
+                if (e == null) note = "No orientation data" else {
+                    c.settings.update { it.copy(calibration = it.calibration.copy(elevationDeg = it.calibration.elevationDeg - e)) }
+                    note = "Elevation offset set so the current reading is 0°. Do this with the camera aimed at a true horizon/level target."
                 }
-            }) { Text("Check for update") }
-            if (available != null) Button(enabled = !updateBusy, onClick = {
-                if (!c.updater.canInstall()) { updateMsg = "Allow this app to install updates, then press again"; c.updater.openInstallPermissionSettings(); return@Button }
-                updateBusy = true
-                scope.launch {
-                    val problem = withContext(Dispatchers.IO) {
-                        try {
-                            val info = available!!
-                            val apk = c.updater.download(info) { p -> updateMsg = "Downloading ${(p * 100).toInt()}%" }
-                            c.updater.verify(apk, info.versionCode) ?: run { c.updater.install(apk); null }
-                        } catch (e: Exception) { "Update failed: ${e.message}" }
-                    }
-                    updateMsg = problem ?: "Handing over to Android's installer…"
-                    updateBusy = false
-                }
-            }) { Text("Download & install") }
-        }
-        updateMsg?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary) }
+            }) { Text("Zero elevation at current attitude") }
 
-        Header("Archive copy (optional)")
-        Text(if (s.archiveTreeUri.isBlank()) "Off. Photos live in the app's private storage only." else "Copying each new capture to: ${Uri.parse(s.archiveTreeUri).lastPathSegment}", fontSize = 12.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button({ pickFolder.launch(null) }) { Text("Choose folder") }
-            if (s.archiveTreeUri.isNotBlank()) TextButton({ c.settings.update { it.copy(archiveTreeUri = "") } }) { Text("Turn off") }
         }
-        Text("App-private photos are deleted if the app is uninstalled. Use an archive folder or export to keep them.", fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
+        Section("Custom HUD styles", defaultOpen = false) {
+            Text("HUD copies are always a separate _HUD.jpg; the original is never modified.", fontSize = 11.sp)
+            TextButton({ editor = OverlayPresets.SURVEY.copy(name = "My overlay") }) { Text("New custom overlay…") }
+            s.customOverlays.forEach { o ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(o.name, Modifier.weight(1f))
+                    TextButton({ editor = o }) { Text("Edit") }
+                    TextButton({ c.settings.update { st -> st.copy(customOverlays = st.customOverlays.filter { it.name != o.name }, hudStyle = if (st.hudStyle == o.name) "Survey" else st.hudStyle) } }) { Text("Delete") }
+                }
+            }
+
+        }
+        Section("Crosshair coordinates", defaultOpen = false) {
+            Text("Estimates the position of what the crosshair points at. Off by default; when on, it is computed per photo in the gallery " +
+                "(post-processing) unless you also switch on the live HUD estimate.", fontSize = 11.sp)
+            SwitchRow("Enable crosshair coordinates", s.targetEstimation) { v -> c.settings.update { it.copy(targetEstimation = v, liveTargetEstimate = if (!v) false else it.liveTargetEstimate) } }
+            if (s.targetEstimation) {
+                SwitchRow("Also estimate live on the camera HUD", s.liveTargetEstimate) { v -> c.settings.update { it.copy(liveTargetEstimate = v) } }
+                CycleRow("Method", s.targetMethod.label) { c.settings.update { it.copy(targetMethod = com.fieldsurvey.app.settings.TargetMethod.values()[(it.targetMethod.ordinal + 1) % com.fieldsurvey.app.settings.TargetMethod.values().size]) } }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Num("Camera height (m)", camHeight, Modifier.weight(1f)) { camHeight = it; it.toDoubleOrNull()?.takeIf { h -> h > 0 }?.let { h -> c.settings.update { st -> st.copy(cameraHeightM = h) } } }
+                    Num("Target elev. (m MSL)", targetElev, Modifier.weight(1f)) { targetElev = it; c.settings.update { st -> st.copy(knownTargetElevationM = it.toDoubleOrNull()) } }
+                }
+                Text("Ground plane: close-up shots aimed down at nearby ground. Known elevation: distant feature whose height you know (topo map). " +
+                    "Terrain: traces the crosshair to imported SRTM terrain. Triangulate two photos from the gallery detail screen.", fontSize = 11.sp)
+                Text("Terrain tiles: ${tiles.size} imported${if (tiles.isNotEmpty()) " (" + tiles.take(6).joinToString() + (if (tiles.size > 6) ", …" else "") + ")" else ""}", fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button({ importTiles.launch(arrayOf("*/*")) }) { Text("Import .hgt / .zip") }
+                    if (tiles.isNotEmpty()) TextButton({ c.targets.deleteAll(); tiles = c.targets.tileNames() }) { Text("Delete all tiles") }
+                }
+                Text("Get 1 arc-second SRTM / NASADEM tiles named like N38W121.hgt (zipped is fine) for your area from e.g. USGS EarthExplorer, " +
+                    "OpenTopography or viewfinderpanoramas.org, copy them to the phone, then import. Heights are metres above sea level.", fontSize = 11.sp)
+            }
+
+        }
+        Section("Updates", defaultOpen = false) {
+            Text("Installed: ${com.fieldsurvey.app.BuildConfig.VERSION_NAME} (build ${com.fieldsurvey.app.BuildConfig.VERSION_CODE}). " +
+                "Checks the newest CI build on GitHub; uses the network only when you press the button.", fontSize = 11.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(enabled = !updateBusy, onClick = {
+                    updateBusy = true; updateMsg = "Checking…"; available = null
+                    scope.launch {
+                        when (val r = withContext(Dispatchers.IO) { c.updater.check() }) {
+                            is com.fieldsurvey.app.update.UpdateCheck.Available -> { available = r.info; updateMsg = "Build ${r.info.versionCode} (${r.info.versionName}) is available" + (if (r.info.signing == "debug") " — debug-signed" else "") }
+                            is com.fieldsurvey.app.update.UpdateCheck.UpToDate -> updateMsg = "Up to date (latest is build ${r.info.versionCode})"
+                            is com.fieldsurvey.app.update.UpdateCheck.Failed -> updateMsg = r.message
+                        }
+                        updateBusy = false
+                    }
+                }) { Text("Check for update") }
+                if (available != null) Button(enabled = !updateBusy, onClick = {
+                    if (!c.updater.canInstall()) { updateMsg = "Allow this app to install updates, then press again"; c.updater.openInstallPermissionSettings(); return@Button }
+                    updateBusy = true
+                    scope.launch {
+                        val problem = withContext(Dispatchers.IO) {
+                            try {
+                                val info = available!!
+                                val apk = c.updater.download(info) { p -> updateMsg = "Downloading ${(p * 100).toInt()}%" }
+                                c.updater.verify(apk, info.versionCode) ?: run { c.updater.install(apk); null }
+                            } catch (e: Exception) { "Update failed: ${e.message}" }
+                        }
+                        updateMsg = problem ?: "Handing over to Android's installer…"
+                        updateBusy = false
+                    }
+                }) { Text("Download & install") }
+            }
+            updateMsg?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary) }
+
+        }
+        Section("Archive copy", defaultOpen = false) {
+            Text(if (s.archiveTreeUri.isBlank()) "Off. Photos live in the app's private storage only." else "Copying each new capture to: ${Uri.parse(s.archiveTreeUri).lastPathSegment}", fontSize = 12.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button({ pickFolder.launch(null) }) { Text("Choose folder") }
+                if (s.archiveTreeUri.isNotBlank()) TextButton({ c.settings.update { it.copy(archiveTreeUri = "") } }) { Text("Turn off") }
+            }
+            Text("App-private photos are deleted if the app is uninstalled. Use an archive folder or export to keep them.", fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
+        }
         note?.let { Text(it, color = MaterialTheme.colorScheme.secondary, fontSize = 12.sp) }
     }
 
@@ -369,7 +387,23 @@ private fun OverlayEditorDialog(start: OverlayConfig, onDismiss: () -> Unit, onS
 
 private fun fmt(v: Double) = String.format(Locale.ROOT, "%.2f", v)
 
-@Composable private fun Header(t: String) = Text(t, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 10.dp))
+/** A collapsible group of settings. Open/closed survives rotation; the title row is the toggle. */
+@Composable
+private fun Section(title: String, defaultOpen: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    var open by androidx.compose.runtime.saveable.rememberSaveable(title) { mutableStateOf(defaultOpen) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.fillMaxWidth().testTag("section_$title")
+                .semantics { role = Role.Button; stateDescription = if (open) "Expanded" else "Collapsed" }
+                .clickable { open = !open }.padding(top = 10.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            Text(if (open) "▾" else "▸", color = MaterialTheme.colorScheme.primary)
+        }
+        if (open) content()
+    }
+}
 
 @Composable
 private fun SwitchRow(label: String, value: Boolean, onChange: (Boolean) -> Unit) {

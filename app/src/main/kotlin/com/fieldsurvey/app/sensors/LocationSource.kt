@@ -29,6 +29,8 @@ class LocationSource(private val context: Context) : LocationListener {
     @Volatile var started: Boolean = false; private set
     /** Last reason MSL altitude could not be added (diagnostics); null when the last fix had MSL. */
     @Volatile var mslNote: String? = null; private set
+    /** Optional tap for the field-test sensor recorder; null when not recording. */
+    @Volatile var tap: ((LocationFix) -> Unit)? = null
 
     // Fixes are delivered on a worker thread because the MSL conversion may load its geoid data from disk.
     private var thread: HandlerThread? = null
@@ -95,6 +97,7 @@ class LocationSource(private val context: Context) : LocationListener {
         )
         latest = f
         _fix.value = f
+        tap?.invoke(f)
     }
 
     companion object {

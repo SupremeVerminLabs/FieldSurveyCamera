@@ -72,6 +72,7 @@ fun RepeatReferenceImage(bitmap: Bitmap, reference: CaptureRecord, imageAspect: 
 fun RepeatPanel(
     reference: CaptureRecord, live: RepeatSection?, imageMissing: Boolean,
     opacity: Float, shown: Boolean, onOpacity: (Float) -> Unit, onToggleShown: () -> Unit, onRestoreZoom: () -> Unit, onExit: () -> Unit,
+    onGuideToSpot: (() -> Unit)? = null,
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 3.dp).background(HudColors.PanelStrong, RoundedCornerShape(10.dp)).padding(8.dp)) {
         Text("REPEAT  ${reference.originalFilename}" + (reference.user.title?.let { "  “$it”" } ?: ""), color = HudColors.Accent,
@@ -86,6 +87,7 @@ fun RepeatPanel(
         Row(Modifier.horizontalScroll(rememberScrollState())) {
             SmallChip(if (shown) "Hide reference" else "Show reference", onToggleShown)
             SmallChip("Restore lens + zoom", onRestoreZoom)
+            onGuideToSpot?.let { SmallChip("Guide to spot", it) }
             SmallChip("Exit repeat", onExit)
         }
         Text("Visual alignment only: sensor and GPS differences, not a surveyed station.", color = Color.LightGray, fontSize = 10.sp)
@@ -110,7 +112,7 @@ private fun AlignmentLines(s: RepeatSection) {
         Text("GPS ${Math.round(d)} m from the reference spot" + (s.offsetUncertaintyM?.let { " (±${Math.round(it)} m)" } ?: "") +
             (if (back != null && d > (s.offsetUncertaintyM ?: 0.0)) " — walk toward ${Math.round(back)}°" else ""),
             color = Color.White, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
-    } ?: Text("GPS: reference or current position unavailable", color = HudColors.Warn, fontSize = 12.sp)
+    } ?: Text("GPS offset: no current fix for the reference or the phone (last-known positions are not compared)", color = HudColors.Warn, fontSize = 12.sp)
 }
 
 @Composable

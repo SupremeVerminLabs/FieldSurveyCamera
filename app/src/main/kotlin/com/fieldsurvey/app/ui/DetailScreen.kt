@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -103,6 +104,14 @@ fun DetailScreen(c: AppContainer, record: CaptureRecord, onBack: () -> Unit, onR
             record.repeat?.let { r ->
                 Text("Repeat of ${r.referenceFilename} (${r.alignmentMethod} alignment)", fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
             }
+            val spot = remember(record.captureId) { com.fieldsurvey.core.PhotoPin.from(record) }
+            TextButton({
+                spot?.let { sp ->
+                    val r = c.markers.pinPhotoSpot(sp)
+                    val msg = if (r.alreadyExisted) "This spot is already a marker (\"${r.marker.name}\"). Open Pins to guide to it" else "Pinned \"${r.marker.name}\". Open Pins and tap Guide to walk back to it"
+                    status = msg; Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
+                }
+            }, enabled = spot != null, modifier = Modifier.testTag("pin_spot")) { Text(if (spot != null) "Pin this spot (camera position)" else "No camera position saved: cannot pin") }
             preview?.let { bmp ->
                 MeasurablePhoto(bmp, record, measureMode, taps) { p -> taps = if (measureMode == MeasureMode.SIZE) (taps + p).takeLast(2) else listOf(p) }
             }
