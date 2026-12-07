@@ -44,12 +44,15 @@ data class LocationSection(
     /** "current" | "last_known" | "none" */
     val status: String,
     val latitude: Double?, val longitude: Double?,
-    /** GPS altitude as reported by Android (datum depends on API level / provider; see docs). NOT the camera elevation angle. */
+    /** GPS altitude as reported by Android getAltitude(): height above the WGS84 ellipsoid. NOT the camera elevation angle. */
     val altitudeM: Double?,
     val horizontalAccuracyM: Double?, val verticalAccuracyM: Double?,
     val provider: String?,
     val fixUtcIso: String?, val fixAgeMs: Long?,
     val isLastKnown: Boolean,
+    /** Height above mean sea level (geoid), when Android provided or converted it; null otherwise. */
+    val altitudeMslM: Double? = null,
+    val altitudeMslAccuracyM: Double? = null,
 )
 
 data class OrientationSection(
@@ -150,6 +153,7 @@ object CaptureRecordFactory {
             fixUtcIso = fix?.let { iso(Instant.ofEpochMilli(it.fixUtcMs), java.time.ZoneOffset.UTC) },
             fixAgeMs = i.location.ageMs,
             isLastKnown = i.location.isLastKnown,
+            altitudeMslM = fix?.altitudeMslM, altitudeMslAccuracyM = fix?.altitudeMslAccuracyM,
         )
 
         val sel = i.selection

@@ -11,6 +11,9 @@ data class LocationFix(
     val fixElapsedRealtimeNs: Long,
     /** Location.getTime(): UTC epoch milliseconds of the fix. */
     val fixUtcMs: Long,
+    /** Height above mean sea level (Android getMslAltitudeMeters / AltitudeConverter). Null when not provided: never copied from [altitudeM]. */
+    val altitudeMslM: Double? = null,
+    val altitudeMslAccuracyM: Double? = null,
 )
 
 enum class LocationStatus { CURRENT, LAST_KNOWN, NONE }

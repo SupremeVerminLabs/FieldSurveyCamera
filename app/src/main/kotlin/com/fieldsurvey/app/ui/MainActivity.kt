@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.hardware.display.DisplayManager
 import android.os.Bundle
+import android.view.OrientationEventListener
 import android.view.Surface
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -22,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import com.fieldsurvey.app.AppContainer
 import com.fieldsurvey.app.FieldSurveyApp
+import com.fieldsurvey.core.CaptureRotation
 import com.fieldsurvey.core.ScreenRotation
 
 private enum class Screen { CAMERA, GALLERY, SETTINGS }
@@ -31,14 +33,25 @@ class MainActivity : ComponentActivity() {
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) {}
         override fun onDisplayRemoved(displayId: Int) {}
-        override fun onDisplayChanged(displayId: Int) { container.engine.setTargetRotation(surfaceRotation()) }
+        override fun onDisplayChanged(displayId: Int) { container.engine.setPreviewRotation(surfaceRotation()) }
+    }
+
+    // Capture rotation follows the physical orientation even when auto-rotate is off (CameraX-recommended pattern).
+    @Volatile private var captureRotation: ScreenRotation = ScreenRotation.ROT_0
+    private val orientationListener by lazy {
+        object : OrientationEventListener(this) {
+            override fun onOrientationChanged(orientation: Int) {
+                captureRotation = CaptureRotation.fromDeviceAngle(orientation, captureRotation)
+            }
+        }
     }
 
     private fun surfaceRotation(): Int = display?.rotation ?: Surface.ROTATION_0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        container.rotationProvider = { ScreenRotation.fromSurfaceRotation(surfaceRotation()) }
+        captureRotation = ScreenRotation.fromSurfaceRotation(surfaceRotation())
+        container.rotationProvider = { captureRotation }
         setContent {
             FieldSurveyTheme { AppRoot(container, surfaceRotation = { surfaceRotation() }) }
         }
@@ -49,12 +62,14 @@ class MainActivity : ComponentActivity() {
         container.orientation.start()
         if (hasPermission(Manifest.permission.ACCESS_FINE_LOCATION)) container.location.start()
         (getSystemService(DISPLAY_SERVICE) as DisplayManager).registerDisplayListener(displayListener, null)
+        if (orientationListener.canDetectOrientation()) orientationListener.enable()
     }
 
     override fun onStop() {
         container.orientation.stop()
         container.location.stop()
         (getSystemService(DISPLAY_SERVICE) as DisplayManager).unregisterDisplayListener(displayListener)
+        orientationListener.disable()
         super.onStop()
     }
 

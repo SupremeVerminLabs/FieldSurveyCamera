@@ -58,7 +58,9 @@ class CapturePipeline(
     @Volatile var pendingNotes: String? = null
 
     fun capture(onDone: (CaptureOutcome) -> Unit) {
+        // One rotation value is used for BOTH the image orientation and the record's roll reference, so they cannot disagree.
         val rotationAtPress = displayRotation()
+        engine.setCaptureRotation(rotationAtPress.surfaceRotation)
         val title = pendingTitle; val notes = pendingNotes
         engine.takePicture(
             onFrame = { frame ->

@@ -36,7 +36,7 @@ object Geo {
 object CsvExport {
     val COLUMNS = listOf(
         "capture_id", "photo_filename", "time_local_iso", "time_utc_iso", "timezone",
-        "location_status", "location_fix_age_ms", "latitude", "longitude", "gps_altitude_m", "gps_horizontal_accuracy_m", "gps_vertical_accuracy_m",
+        "location_status", "location_fix_age_ms", "latitude", "longitude", "gps_altitude_m", "gps_altitude_msl_m", "gps_horizontal_accuracy_m", "gps_vertical_accuracy_m",
         "magnetic_bearing_raw_deg", "true_bearing_raw_deg", "magnetic_bearing_corrected_deg", "true_bearing_corrected_deg", "bearing_status", "declination_deg",
         "elevation_raw_deg", "elevation_corrected_deg", "roll_raw_deg", "roll_corrected_deg",
         "compass_accuracy", "sync_method", "timing_uncertainty_ms", "camera_id", "width_px", "height_px", "project", "title", "notes",
@@ -53,7 +53,7 @@ object CsvExport {
             val o = r.orientation; val l = r.location
             val cols: List<String?> = listOf(
                 r.captureId, r.originalFilename, r.time.localIso, r.time.utcIso, r.time.timezoneId,
-                l.status, l.fixAgeMs?.toString(), plain(l.latitude), plain(l.longitude), plain(l.altitudeM), plain(l.horizontalAccuracyM), plain(l.verticalAccuracyM),
+                l.status, l.fixAgeMs?.toString(), plain(l.latitude), plain(l.longitude), plain(l.altitudeM), plain(l.altitudeMslM), plain(l.horizontalAccuracyM), plain(l.verticalAccuracyM),
                 plain(o.magneticBearingRawDeg), plain(o.trueBearingRawDeg), plain(o.magneticBearingCorrectedDeg), plain(o.trueBearingCorrectedDeg), o.bearingStatus.lowercase(), plain(o.declinationDeg),
                 plain(o.elevationRawDeg), plain(o.elevationCorrectedDeg), plain(o.rollRawDeg), plain(o.rollCorrectedDeg),
                 o.sensorAccuracyLabel, r.timing.syncMethod, plain(o.timingUncertaintyMs), r.camera.cameraId, r.image.widthPx.toString(), r.image.heightPx.toString(),

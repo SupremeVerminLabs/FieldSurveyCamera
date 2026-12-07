@@ -26,7 +26,7 @@ class AppContainer(app: Application) {
     val overlays = OverlayService(storage, appLabel)
     val exporter = Exporter(app, storage)
 
-    /** Set by MainActivity: the current display rotation, read at the moment the shutter is pressed. */
+    /** Set by MainActivity: the capture rotation derived from how the phone is held (CaptureRotation), read at shutter press. */
     @Volatile var rotationProvider: () -> ScreenRotation = { ScreenRotation.ROT_0 }
 
     val pipeline = CapturePipeline(engine, orientation, location, storage, repository, settings, overlays, archive) { rotationProvider() }

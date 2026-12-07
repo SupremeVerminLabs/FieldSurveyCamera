@@ -42,8 +42,10 @@ object DiagnosticsReport {
         if (fix == null) appendLine("No fix yet")
         else {
             val ageMs = (SystemClock.elapsedRealtimeNanos() - fix.fixElapsedRealtimeNs) / 1_000_000L
-            appendLine("Last fix: ${String.format(Locale.ROOT, "%.6f, %.6f", fix.latitude, fix.longitude)}  alt=${fix.altitudeM ?: "—"}  ±${fix.horizontalAccuracyM ?: "—"} m  provider=${fix.provider}  age=$ageMs ms")
+            appendLine("Last fix: ${String.format(Locale.ROOT, "%.6f, %.6f", fix.latitude, fix.longitude)}  ellipsoidAlt=${fix.altitudeM ?: "—"}  mslAlt=${fix.altitudeMslM ?: "—"}  ±${fix.horizontalAccuracyM ?: "—"} m  provider=${fix.provider}  age=$ageMs ms")
         }
+        loc.mslNote?.let { appendLine("MSL altitude: $it") }
+        appendLine("Capture rotation (from how the phone is held): ${c.rotationProvider()}")
         appendLine()
 
         appendLine("== Camera ==")

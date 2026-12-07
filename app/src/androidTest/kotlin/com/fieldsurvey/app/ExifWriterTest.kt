@@ -48,7 +48,8 @@ class ExifWriterTest {
         val local = ZonedDateTime.ofInstant(TestData.INSTANT, TestData.ZONE).toLocalDateTime()
         assertEquals(ExifFormat.dateTime(local), exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL))
         assertEquals("-08:00", exif.getAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL))
-        assertEquals(1234.5, exif.getAltitude(Double.NaN), 0.001)
+        // EXIF altitude is sea-level referenced: the MSL value is written, never the ellipsoid height (1234.5)
+        assertEquals(1205.25, exif.getAltitude(Double.NaN), 0.001)
 
         val decoded = BitmapFactory.decodeFile(f.path)
         assertTrue("EXIF editing must not change decoded pixels", before.sameAs(decoded))
@@ -79,6 +80,14 @@ class ExifWriterTest {
         assertNull(exif.latLong)
         // magnetic-only direction is still a measured direction, labelled M
         assertEquals("M", exif.getAttribute(ExifInterface.TAG_GPS_IMG_DIRECTION_REF))
+    }
+
+    @Test fun ellipsoidOnlyAltitudeIsNotWrittenToExif() {
+        val f = jpeg()
+        ExifWriter.write(f.path, TestData.record(mslAltitude = null), "test", orientationToSet = 1)
+        val exif = ExifInterface(f.path)
+        assertNotNull(exif.latLong)
+        assertNull(exif.getAttribute(ExifInterface.TAG_GPS_ALTITUDE))
     }
 
     @Test fun lastKnownFixKeepsItsOwnTimeStamp() {

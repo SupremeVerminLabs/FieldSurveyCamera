@@ -32,10 +32,11 @@ object TestData {
 
     fun record(
         q: Quaternion = LEVEL_NORTH, withFix: Boolean = true, fixAgeNs: Long = 1_000_000_000L,
-        width: Int = 4000, height: Int = 3000, exif: Int = 1, declination: Double? = 10.0, title: String? = "Test",
+        width: Int = 4000, height: Int = 3000, exif: Int = 1, declination: Double? = 10.0, title: String? = "Test", mslAltitude: Double? = 1205.25,
     ): CaptureRecord {
         val capNs = 100_000_000_000L
-        val fix = if (withFix) LocationFix(LAT, LON, 1234.5, 4.0, 6.0, "gps", capNs - fixAgeNs, INSTANT.toEpochMilli() - fixAgeNs / 1_000_000L) else null
+        val fix = if (withFix) LocationFix(LAT, LON, 1234.5, 4.0, 6.0, "gps", capNs - fixAgeNs, INSTANT.toEpochMilli() - fixAgeNs / 1_000_000L,
+            altitudeMslM = mslAltitude) else null
         return CaptureRecordFactory.assemble(
             AssemblyInput(
                 captureId = "00000000-0000-0000-0000-000000000001", app = AppInfo("Field Survey Camera", "test", 1),

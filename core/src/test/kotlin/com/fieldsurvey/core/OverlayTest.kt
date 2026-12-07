@@ -28,7 +28,7 @@ class OverlayTest {
     }
     @Test fun surveyPresetHasCoordinatesBearingElevationAltitudeTimestamp() {
         val l = plan(a, OverlayPresets.SURVEY).lines
-        assertEquals(listOf("38.900000, -120.800000", "Bearing 103.0° ESE (true N)", "Elevation +30.0°", "Altitude 800 m", "2026-12-06 19:25:30 (UTC-08:00)"), l)
+        assertEquals(listOf("38.900000, -120.800000", "Bearing 103.0° ESE (true N)", "Elevation +30.0°", "Altitude 800 m (ellipsoid)", "2026-12-06 19:25:30 (UTC-08:00)"), l)
     }
     @Test fun detailedPresetIncludesEverythingAvailable() {
         val p = plan(a, OverlayPresets.DETAILED)
@@ -84,7 +84,7 @@ class OverlayTest {
     @Test fun unitsAndGradeModes() {
         val c = OverlayPresets.SURVEY.copy(unitSystem = UnitSystem.IMPERIAL, gradeMode = GradeMode.PERCENT)
         val l = plan(a, c).lines
-        assertTrue(l.contains("Altitude 2625 ft")); assertTrue(l.contains("Elevation +57.7%"))
+        assertTrue(l.contains("Altitude 2625 ft (ellipsoid)")); assertTrue(l.contains("Elevation +57.7%"))
     }
     @Test fun ageFormatting() {
         assertEquals("45s", AgeFormat.short(45_000)); assertEquals("2m", AgeFormat.short(130_000)); assertEquals("3h", AgeFormat.short(3 * 3_600_000L + 5)); assertEquals("5d", AgeFormat.short(5 * 86_400_000L))

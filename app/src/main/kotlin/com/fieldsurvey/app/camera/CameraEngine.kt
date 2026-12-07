@@ -13,6 +13,7 @@ import android.hardware.camera2.TotalCaptureResult
 import android.os.SystemClock
 import androidx.camera.camera2.interop.Camera2CameraInfo
 import androidx.camera.camera2.interop.Camera2Interop
+import androidx.annotation.OptIn
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
@@ -75,7 +76,7 @@ class CameraEngine(private val context: Context) {
 
     // ---------------------------------------------------------------------------------------------------------------
     @OptIn(ExperimentalCamera2Interop::class)
-    fun bind(owner: LifecycleOwner, view: PreviewView, targetRotation: Int, highRes: Boolean, jpegQuality: Int, onBound: () -> Unit, onError: (String) -> Unit) {
+    fun bind(owner: LifecycleOwner, view: PreviewView, previewRotation: Int, captureRotation: Int, highRes: Boolean, jpegQuality: Int, onBound: () -> Unit, onError: (String) -> Unit) {
         val future = ProcessCameraProvider.getInstance(context)
         future.addListener({
             try {
@@ -97,7 +98,7 @@ class CameraEngine(private val context: Context) {
                     .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
                     .setResolutionSelector(resolution)
                     .setJpegQuality(jpegQuality.coerceIn(80, 100))
-                    .setTargetRotation(targetRotation)
+                    .setTargetRotation(captureRotation)
                 Camera2Interop.Extender(captureBuilder).setSessionCaptureCallback(resultCallback)
                 val capture = captureBuilder.build()
 
@@ -105,7 +106,7 @@ class CameraEngine(private val context: Context) {
                     .setResolutionSelector(
                         ResolutionSelector.Builder().setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY).build()
                     )
-                    .setTargetRotation(targetRotation)
+                    .setTargetRotation(previewRotation)
                     .build()
                 prev.setSurfaceProvider(view.surfaceProvider)
                 view.scaleType = PreviewView.ScaleType.FIT_CENTER          // never crop the on-screen view of the frame
@@ -144,10 +145,11 @@ class CameraEngine(private val context: Context) {
         }
     }
 
-    fun setTargetRotation(surfaceRotation: Int) {
-        imageCapture?.targetRotation = surfaceRotation
-        preview?.targetRotation = surfaceRotation
-    }
+    /** Preview follows the DISPLAY rotation (so the on-screen image is upright). */
+    fun setPreviewRotation(surfaceRotation: Int) { preview?.targetRotation = surfaceRotation }
+
+    /** Stills follow how the phone is physically HELD; set immediately before each capture by the pipeline. */
+    fun setCaptureRotation(surfaceRotation: Int) { imageCapture?.targetRotation = surfaceRotation }
 
     // ---- controls -------------------------------------------------------------------------------------------------
     fun zoomRatio(): Double? = camera?.cameraInfo?.zoomState?.value?.zoomRatio?.toDouble()

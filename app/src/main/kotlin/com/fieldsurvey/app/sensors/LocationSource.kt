@@ -6,7 +6,11 @@ import android.hardware.GeomagneticField
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
-import android.os.Looper
+import android.location.altitude.AltitudeConverter
+import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import com.fieldsurvey.app.data.DiagnosticLog
 import com.fieldsurvey.core.LocationFix
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -23,33 +27,62 @@ class LocationSource(private val context: Context) : LocationListener {
     @Volatile var latest: LocationFix? = null; private set
     @Volatile var providerEnabled: Boolean = false; private set
     @Volatile var started: Boolean = false; private set
+    /** Last reason MSL altitude could not be added (diagnostics); null when the last fix had MSL. */
+    @Volatile var mslNote: String? = null; private set
+
+    // Fixes are delivered on a worker thread because the MSL conversion may load its geoid data from disk.
+    private var thread: HandlerThread? = null
+    private val converter: Any? = if (Build.VERSION.SDK_INT >= 34) AltitudeConverter() else null
 
     @SuppressLint("MissingPermission")
     fun start() {
         if (started) return
         started = true
         providerEnabled = lm.isProviderEnabled(LocationManager.GPS_PROVIDER)
+        val t = HandlerThread("location").also { it.start() }
+        thread = t
+        val handler = Handler(t.looper)
         try {
             if (lm.allProviders.contains(LocationManager.GPS_PROVIDER)) {
-                lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this, Looper.getMainLooper())
+                lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this, t.looper)
             }
             // Seed with the system's last-known fix; it is aged by LocationPolicy so it can never pass as current.
-            lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)?.let { accept(it) }
+            lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)?.let { l -> handler.post { accept(l) } }
         } catch (e: SecurityException) {
-            started = false
+            started = false; t.quitSafely(); thread = null
         }
     }
 
     fun stop() {
         if (!started) return
         lm.removeUpdates(this); started = false
+        thread?.quitSafely(); thread = null
     }
 
     override fun onLocationChanged(location: Location) = accept(location)
     override fun onProviderEnabled(provider: String) { if (provider == LocationManager.GPS_PROVIDER) providerEnabled = true }
     override fun onProviderDisabled(provider: String) { if (provider == LocationManager.GPS_PROVIDER) providerEnabled = false }
 
+    /** Mean-sea-level height for [l]: the platform's own value if present, else the offline geoid conversion (API 34+). Never guessed. */
+    private fun msl(l: Location): Pair<Double?, Double?> {
+        if (Build.VERSION.SDK_INT < 34) { mslNote = "MSL altitude needs Android 14+"; return null to null }
+        if (!l.hasAltitude()) { mslNote = "Fix has no altitude"; return null to null }
+        if (!l.hasMslAltitude()) {
+            try {
+                (converter as AltitudeConverter).addMslAltitudeToLocation(context, l)
+            } catch (e: Exception) {
+                mslNote = "MSL conversion failed: ${e.javaClass.simpleName}: ${e.message}"
+                DiagnosticLog.add(mslNote!!)
+                return null to null
+            }
+        }
+        if (!l.hasMslAltitude()) { mslNote = "MSL altitude unavailable"; return null to null }
+        mslNote = null
+        return l.mslAltitudeMeters to (if (l.hasMslAltitudeAccuracy()) l.mslAltitudeAccuracyMeters.toDouble() else null)
+    }
+
     private fun accept(l: Location) {
+        val (mslM, mslAcc) = msl(l)
         val f = LocationFix(
             latitude = l.latitude, longitude = l.longitude,
             altitudeM = if (l.hasAltitude()) l.altitude else null,
@@ -58,6 +91,7 @@ class LocationSource(private val context: Context) : LocationListener {
             provider = l.provider,
             fixElapsedRealtimeNs = l.elapsedRealtimeNanos,
             fixUtcMs = l.time,
+            altitudeMslM = mslM, altitudeMslAccuracyM = mslAcc,
         )
         latest = f
         _fix.value = f

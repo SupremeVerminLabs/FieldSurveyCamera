@@ -44,7 +44,8 @@ object CaptureJson {
         "location" to obj("status" to s(r.location.status), "latitude" to d(r.location.latitude), "longitude" to d(r.location.longitude),
             "altitude_m" to d(r.location.altitudeM), "horizontal_accuracy_m" to d(r.location.horizontalAccuracyM),
             "vertical_accuracy_m" to d(r.location.verticalAccuracyM), "provider" to s(r.location.provider),
-            "fix_utc_iso" to s(r.location.fixUtcIso), "fix_age_ms" to l(r.location.fixAgeMs), "is_last_known" to b(r.location.isLastKnown)),
+            "fix_utc_iso" to s(r.location.fixUtcIso), "fix_age_ms" to l(r.location.fixAgeMs), "is_last_known" to b(r.location.isLastKnown),
+            "altitude_msl_m" to d(r.location.altitudeMslM), "altitude_msl_accuracy_m" to d(r.location.altitudeMslAccuracyM)),
         "orientation" to obj(
             "magnetic_bearing_raw_deg" to d(r.orientation.magneticBearingRawDeg), "true_bearing_raw_deg" to d(r.orientation.trueBearingRawDeg),
             "magnetic_bearing_corrected_deg" to d(r.orientation.magneticBearingCorrectedDeg), "true_bearing_corrected_deg" to d(r.orientation.trueBearingCorrectedDeg),
@@ -105,7 +106,7 @@ object CaptureJson {
                 time = TimeSection(t.str("local_iso") ?: "", t.str("utc_iso") ?: "", t.str("timezone_id") ?: "", t.str("utc_offset") ?: "", t.lng("epoch_ms") ?: 0L),
                 location = LocationSection(loc.str("status") ?: "none", loc.dbl("latitude"), loc.dbl("longitude"), loc.dbl("altitude_m"),
                     loc.dbl("horizontal_accuracy_m"), loc.dbl("vertical_accuracy_m"), loc.str("provider"), loc.str("fix_utc_iso"), loc.lng("fix_age_ms"),
-                    loc.bool("is_last_known") ?: false),
+                    loc.bool("is_last_known") ?: false, loc.dbl("altitude_msl_m"), loc.dbl("altitude_msl_accuracy_m")),
                 orientation = OrientationSection(
                     ori.dbl("magnetic_bearing_raw_deg"), ori.dbl("true_bearing_raw_deg"),
                     ori.dbl("magnetic_bearing_corrected_deg"), ori.dbl("true_bearing_corrected_deg"),

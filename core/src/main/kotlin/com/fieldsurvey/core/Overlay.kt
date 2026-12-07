@@ -113,6 +113,16 @@ object OverlayLayout {
         )
     }
 
+    /** Prefers mean-sea-level height; an ellipsoid-only value is labelled as such so it is never mistaken for MSL. */
+    private fun altitudeLine(l: LocationSection, c: OverlayConfig): String {
+        val stale = if (l.isLastKnown) " (last known)" else ""
+        return when {
+            l.altitudeMslM != null -> "Altitude " + Units.formatLength(l.altitudeMslM, c.unitSystem) + " MSL" + stale
+            l.altitudeM != null -> "Altitude " + Units.formatLength(l.altitudeM, c.unitSystem) + " (ellipsoid)" + stale
+            else -> "Altitude " + Units.NONE
+        }
+    }
+
     fun lines(r: CaptureRecord, c: OverlayConfig): List<String> {
         val out = mutableListOf<String>()
         val o = r.orientation; val l = r.location
@@ -121,7 +131,7 @@ object OverlayLayout {
         if (c.showBearing) out += bearingLine(r, c)
         if (c.showElevation) out += "Elevation " + Units.formatElevation(o.elevationCorrectedDeg, c.gradeMode) + flag(r.validity.elevation)
         if (c.showRoll) out += "Roll " + Units.formatElevation(o.rollCorrectedDeg, GradeMode.DEGREES) + flag(r.validity.roll)
-        if (c.showAltitude) out += "Altitude " + Units.formatLength(l.altitudeM, c.unitSystem) + if (l.isLastKnown) " (last known)" else ""
+        if (c.showAltitude) out += altitudeLine(l, c)
         if (c.showGpsAccuracy) out += "GPS accuracy " + (l.horizontalAccuracyM?.let { "±" + Units.formatLength(it, c.unitSystem) } ?: Units.NONE)
         if (c.showCompassAccuracy) out += "Compass accuracy " + (o.sensorAccuracyLabel ?: Units.NONE)
         if (c.showDateTime) out += dateTime(r)

@@ -94,7 +94,7 @@ fun CameraScreen(
     // Bind the camera while this screen is visible and permission is held; release it otherwise (gallery/settings).
     DisposableEffect(cameraGranted, settings.highResolution, settings.jpegQuality) {
         if (cameraGranted) {
-            c.engine.bind(owner, previewView, surfaceRotation(), settings.highResolution, settings.jpegQuality,
+            c.engine.bind(owner, previewView, surfaceRotation(), c.rotationProvider().surfaceRotation, settings.highResolution, settings.jpegQuality,
                 onBound = { bound = true; cameraError = null; evIndex = c.engine.exposureIndex() },
                 onError = { cameraError = it })
         }
@@ -103,7 +103,7 @@ fun CameraScreen(
 
     LaunchedEffect(Unit) {
         while (true) {
-            hud = HudModel.compute(c, ScreenRotation.fromSurfaceRotation(surfaceRotation()))
+            hud = HudModel.compute(c, c.rotationProvider())
             c.engine.zoomRatio()?.let { zoomText = String.format(Locale.ROOT, "%.1f×", it) }
             delay(100)
         }

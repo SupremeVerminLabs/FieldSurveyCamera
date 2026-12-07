@@ -55,7 +55,8 @@ object ExifWriter {
             exif.setAttribute(ExifInterface.TAG_GPS_LATITUDE_REF, ExifFormat.latRef(lat))
             exif.setAttribute(ExifInterface.TAG_GPS_LONGITUDE, ExifFormat.gpsCoordinate(lon))
             exif.setAttribute(ExifInterface.TAG_GPS_LONGITUDE_REF, ExifFormat.lonRef(lon))
-            l.altitudeM?.let {
+            // EXIF GPSAltitude is defined relative to sea level: only the MSL value qualifies. The ellipsoid height stays in the JSON.
+            l.altitudeMslM?.let {
                 exif.setAttribute(ExifInterface.TAG_GPS_ALTITUDE, ExifFormat.altitude(it))
                 exif.setAttribute(ExifInterface.TAG_GPS_ALTITUDE_REF, ExifFormat.altitudeRef(it))
             }

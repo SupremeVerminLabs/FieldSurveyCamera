@@ -9,6 +9,9 @@ import kotlin.math.hypot
 enum class ScreenRotation(val degrees: Int) {
     ROT_0(0), ROT_90(90), ROT_180(180), ROT_270(270);
 
+    /** The matching android.view.Surface.ROTATION_* constant (0..3). */
+    val surfaceRotation: Int get() = ordinal
+
     companion object {
         fun fromSurfaceRotation(surfaceRotation: Int): ScreenRotation = when (surfaceRotation) {
             0 -> ROT_0
