@@ -53,9 +53,9 @@ class NewScreensTest {
     private fun runOn(screen: String?, body: () -> Unit) {
         launch(screen).use {
             try { body() } catch (e: Throwable) {
-                val tree = runCatching { compose.onRoot().printToString(6) }.getOrDefault("(no tree)")
-                    .replace(Regex("[^\\x20-\\x7E\\n]"), "?").take(3500)
-                throw AssertionError("${e.javaClass.simpleName}: ${(e.message ?: "").take(400)}\nSEMANTICS TREE:\n$tree", e)
+                val tree = runCatching { compose.onRoot().printToString(8) }.getOrDefault("(no tree)")
+                    .replace(Regex("[^\\x20-\\x7E]"), " ").replace(Regex(" +"), " ").take(3500)
+                throw AssertionError("${e.javaClass.simpleName}: ${(e.message ?: "").replace(Regex("[^\\x20-\\x7E]"), " ").replace(Regex(" +"), " ").take(1200)}  SEMANTICS TREE: $tree", e)
             }
         }
     }
