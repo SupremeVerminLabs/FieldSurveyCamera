@@ -4,13 +4,14 @@ Verification levels (strongest evidence listed last in each row; nothing is clai
 
 | Code | Meaning |
 |---|---|
-| **U** | Covered by `:core` JUnit tests (153 tests, synthetic vectors). Run by CI on every push. |
+| **U** | Covered by `:core` JUnit tests (164 tests, synthetic vectors). Run by CI on every push. |
 | **C** | Compiled and packaged by CI (`:app:assembleRelease`). Says nothing about runtime behaviour. |
-| **E** | Covered by an instrumented test on a **generic API 34 x86_64 emulator** in CI (15 tests). Real Android framework code, but not the S22+, not Android 16, no real camera/GPS/sensors. |
+| **E** | Covered by an instrumented test on a **generic API 34 x86_64 emulator** in CI (16 tests). Real Android framework code, but not the S22+, not Android 16, no real camera/GPS/sensors. |
 | **D** | Verified on the physical S22+ (see `DEVICE_CHECKLIST.md`). **Nothing is at this level yet.** |
 
-Evidence as of commit `a516933` (GitHub Actions run 47749371683): `:core:test` passed, release APK built
-(`FieldSurveyCamera-v0.1.0-1-release.apk`, ~30 MB, debug-signed), 15 emulator tests passed, 0 failed, 0 skipped.
+Evidence as of commit `42f31cc` (GitHub Actions run 47752335511): `:core:test` passed, release APK built
+(`FieldSurveyCamera-v0.1.0-1-release.apk`, debug-signed), 16 emulator tests passed, 0 failed, 0 skipped, no Kotlin compiler warnings.
+Later commits: check the newest run, not this line.
 
 | Feature | Status | Level | Notes |
 |---|---|---|---|
@@ -19,14 +20,15 @@ Evidence as of commit `a516933` (GitHub Actions run 47749371683): `:core:test` p
 | Roll about the optical axis | implemented | U | Upright-image convention. Not device-checked. |
 | Bearing ESTIMATED near vertical (>80°) | implemented | U | Flagged, never written to EXIF GPSImgDirection. |
 | Raw vs corrected values, non-destructive recalibration | implemented | U, E | Core invariants unit tested; repository round trip of an edit tested on emulator. |
-| Sensor history, slerp selection, staleness (>1000 ms) | implemented | U | Rate/gaps on the real sensor unknown. |
+| Sensor history, slerp selection, staleness (>1000 ms) | implemented | U | Never slerps across a gap > 200 ms (holds the nearest real sample instead). Rate/gaps on the real sensor unknown. |
+| Capture rotation from physical orientation (works with auto-rotate off), hysteresis 10° | implemented | U, C | Mapping/hysteresis unit tested; one value drives both ImageCapture and the record's roll reference. Not device-checked. |
 | Capture timing policy (mid-exposure / exposure-start / press-time fallback) | implemented | U | Decision logic only. Whether the S22+ reports REALTIME camera timestamps is **unverified**; the fallback is recorded in every record. |
 | Per-capture exposure/ISO via Camera2 session callback | implemented | C | Matching by SENSOR_TIMESTAMP never exercised against a real camera. |
 | Location: fresh vs LAST_KNOWN with age | implemented | U | Policy unit tested. GPS acquisition itself is C only. |
 | Magnetic declination | implemented | C | Uses `GeomagneticField`; value not compared with an independent source. |
 | Full-resolution JPEG capture, never cropped | implemented | C | Bytes are copied without re-encoding; PreviewView uses FIT_CENTER. What resolution CameraX actually delivers on the S22+ (12.5 vs 50 MP) is **unverified**. |
 | High-resolution mode (PREFER_HIGHER_RESOLUTION) | implemented | C | Disables ZSL. Untested on device. |
-| EXIF writing (GPS, GPSImgDirection only when MEASURED, times, orientation) | implemented | U, E | Round trip with Android `ExifInterface`; pixels unchanged after write. |
+| EXIF writing (GPS, MSL-only altitude, GPSImgDirection only when MEASURED, times, orientation) | implemented | U, E | Round trip with Android `ExifInterface`; pixels unchanged after write. |
 | EXIF orientation policy (keep tag in JPEG, else use rotationDegrees; conflicts logged) | implemented | C | **Open question**: real CameraX JPEG behaviour. See OPUS_REVIEW. |
 | Upright geometry for gallery/overlay (all 8 EXIF orientations) | implemented | U, E | Gallery loader agrees with Android `ImageDecoder` for orientations 1–8. |
 | Atomic storage, `.part` recovery, unique `YYYYMMDD_HHMMSS[_NN]` names | implemented | U, E | Crash is simulated by leaving a `.part`; real process kill not tested. |
@@ -45,4 +47,4 @@ Evidence as of commit `a516933` (GitHub Actions run 47749371683): `:core:test` p
 | App starts and stays up with permissions granted | tested | E | Emulator smoke test (5 s, RESUMED). Says nothing about the preview showing. |
 | Stable release signing | **not done** | — | Signing secrets were not set in GitHub (command denied by the sandbox policy). APK is debug-signed. See `BUILDING.md`. |
 | Windows companion tool | deferred | — | Out of scope for this pass; data is portable (JSON/CSV/KML/GeoJSON/EXIF). |
-| MSL (geoid) altitude | deferred | — | Schema v1 stores Android's `getAltitude()` only. |
+| MSL (geoid) altitude | implemented | U, E, C | Stored separately from ellipsoid height; EXIF altitude written only from MSL (E). Platform conversion (`AltitudeConverter`, API 34+) is C only. |

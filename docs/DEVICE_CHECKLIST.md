@@ -30,6 +30,9 @@ Use a sighting you trust: a surveyed target, or a compass/map bearing to a dista
 ## E. Image integrity
 - [ ] Saved JPEG dimensions match Diagnostics' largest supported JPEG size for the chosen mode (12.5 MP default; test "Maximum resolution" on and off; record what each produces). Compare with the Samsung camera app's photo size for context.
 - [ ] Photo appears upright in the app gallery **and** in another viewer (Samsung Gallery, a PC) for portrait, landscape-left, landscape-right, and upside-down. Record any case where they disagree (EXIF orientation question for Opus).
+- [ ] Repeat the four orientations with **Auto-rotate OFF** in the quick settings. Landscape photos must still come out landscape (capture rotation follows how the phone is held). Diagnostics shows "Capture rotation".
+- [ ] Hold the phone near 45° and take a few photos: orientation must not flicker between shots taken a second apart (hysteresis).
+- [ ] Check the Diagnostics log for "EXIF orientation in JPEG (…) differs from ImageInfo rotation" after shooting in each orientation. Report any occurrence.
 - [ ] Copy the JPEG to a PC: the EXIF shows GPS, date/time with offset; for a measured bearing, `GPSImgDirection` is present.
 - [ ] Original pixel data untouched by overlays: create a HUD copy, compare the original's file size/hash before and after.
 - [ ] Open the JPEG in an EXIF-agnostic tool and confirm it is not cropped relative to the on-screen preview's full frame.
@@ -38,6 +41,7 @@ Use a sighting you trust: a surveyed target, or a compass/map bearing to a dista
 - [ ] Outdoors with a clear sky: location becomes `current` with accuracy ≲ 10 m, true bearing and declination appear. Compare declination to NOAA's calculator for the same place/date (should be within ~0.5°).
 - [ ] Indoors / after losing fix for > 10 s: new photos say `last_known` with an age; the HUD and overlay show "LAST KNOWN (…)".
 - [ ] Airplane mode: everything still works (GPS only).
+- [ ] Altitude: Diagnostics shows both `ellipsoidAlt` and `mslAlt` (they differ by the geoid height, about −30 m in northern California). The MSL value should roughly match a topo map for your spot; the JPEG's EXIF altitude must equal the MSL value. Note any "MSL altitude:" message.
 
 ## G. Persistence and recovery
 - [ ] Take 10 photos quickly (back to back). All saved, unique filenames (`_02`, `_03` suffixes within the same second), no crash.

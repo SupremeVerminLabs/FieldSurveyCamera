@@ -15,11 +15,12 @@ Written from the actual state of the code and evidence, not from intent.
 * **Camera/sensor synchronisation is not exact.** The app samples orientation at the camera's sensor timestamp *if* the camera reports a clock
   comparable to the sensor clock (REALTIME); otherwise it falls back to the shutter-press instant and says so in the record. The timing
   uncertainty is stored; no "exact sync" claim is made.
-* **GPS altitude is Android's `getAltitude()`** (WGS84 ellipsoid height on current Android, not mean sea level) and can be tens of metres off
-  mean sea level. It is not the camera elevation angle. No MSL value is stored.
+* **Two altitudes are kept.** `altitude_m` is Android's `getAltitude()` (WGS84 ellipsoid). `altitude_msl_m` is mean sea level from Android's
+  geoid model (Android 14+, offline); it is null if Android cannot provide it, and is then also absent from EXIF. Neither is the camera elevation angle.
 * **A location fix older than 10 s is labelled LAST_KNOWN** with its age and is never presented as current. Indoors the app may only have a
   stale or no fix; the record then says so.
-* Orientation older than 1 s relative to the capture instant is flagged STALE.
+* Orientation older than 1 s relative to the capture instant is flagged STALE. Samples more than 200 ms apart are never interpolated.
+* Stills are rotated by how the phone is held. Exactly at ±45° the previous orientation is kept (10° hysteresis); flat on a table the last orientation is kept.
 * Only the main rear camera is supported. Ultra-wide/telephoto/front cameras are not selectable. Digital zoom is recorded in the record.
 
 ## Storage and data safety
@@ -38,4 +39,3 @@ Written from the actual state of the code and evidence, not from intent.
 * Instrumented tests run on an API 34 emulator without a real camera, GPS or rotation sensor.
 * No Windows tool, no cloud, no map view, no import.
 * Compose, lifecycle and activity libraries are pinned to older versions because the newer ones require AGP 9.1+ / compileSdk 37.
-* Two harmless compiler warnings remain (`@OptIn(ExperimentalCamera2Interop)` annotations in `CameraEngine.kt` that have no effect).

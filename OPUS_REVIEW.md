@@ -2,6 +2,7 @@
 
 Written by Sonnet at the end of the first development pass. **Treat every claim here as unverified until you have read the code, the tests and
 the CI logs yourself.** Evidence at commit `a516933`: `:core:test` 153 passed; release APK built; 15 emulator tests passed (API 34). Nothing has been run on the S22+.
+(The Opus pass below updates these numbers.)
 
 Severity classes: **Blocking** (cannot be used) / **Measurement integrity** / **Reliability** / **Device compatibility** / **Usability** / **Optional enhancement**.
 
@@ -51,7 +52,7 @@ The sandbox policy denied `gh secret set` for the signing secrets, so CI builds 
 Do not try to work around the denial.
 
 ## Tests done (for calibration of your trust)
-* `:core`: 153 JUnit tests, written test-first, hand-run mutation checks (sign flips, wraparound, staleness) all caught.
+* `:core`: 153 JUnit tests (164 after the Opus pass), written test-first, hand-run mutation checks (sign flips, wraparound, staleness) all caught.
 * Emulator (API 34): EXIF round trip, orientation oracle vs `ImageDecoder`, overlay dimensions/darkening/original untouched, storage naming/atomicity/repository, smoke launch.
 * **Not tested:** anything needing the real camera, sensor, GPS, SAF/share, or a human looking at the UI.
 
@@ -65,3 +66,48 @@ Do not try to work around the denial.
 ## Hardware tests needed (summary; full list in `docs/DEVICE_CHECKLIST.md`)
 First launch; permissions; preview uncropped; shoot in 4 rotations (EXIF + gallery + HUD copy); bearing vs a known landmark/compass; level elevation;
 roll; recorded resolution; timing source and offsets; last-known GPS labelling indoors; recalibration then re-export; ZIP/KML/GeoJSON in another tool; force-stop recovery.
+
+
+---
+
+# Opus review pass (results)
+
+Method: re-checked CI myself (runs 47748435915, 47749371683, 47750829116 all green; logs read, test counts confirmed, not inferred),
+then read `CapturePipeline`, `CameraEngine`, `CameraPose`, `CaptureTiming`, `SensorHistory`, `OrientationSensor`, `LocationSource`,
+`ExifWriter`, `CaptureStorage`, `MainActivity` and the exporter's threading. The Sonnet description of the code was accurate; the issues
+below are ones I found or confirmed by reading the code, not from the brief.
+
+## Fixed (with tests)
+| Ref | What was wrong | Fix | Evidence |
+|---|---|---|---|
+| M5 | EXIF `GPSAltitude` (defined relative to **sea level**) was filled with Android's **ellipsoid** height, which is tens of metres off (~30 m in N. California). Any EXIF consumer would show a wrong altitude. | New `altitude_msl_m` (+accuracy) from Android's own MSL value or the offline `AltitudeConverter` (API 34+, run off the main thread). EXIF altitude is written **only** from MSL; ellipsoid stays in JSON. Overlay names the datum. CSV gains `gps_altitude_msl_m`. Old sidecars read fine. | core tests `AltitudeAndRotationTest`; emulator `ExifWriterTest.ellipsoidOnlyAltitudeIsNotWrittenToExif` + MSL assertion. Conversion itself: compile only. |
+| new | Still rotation followed the **display** rotation. With auto-rotate off (common in the field) every landscape photo was saved portrait-sideways, and the roll reference with it. Display and capture rotation could also briefly disagree. | `CaptureRotation` (OrientationEventListener angle, 10° hysteresis, flat keeps last). Read **once at shutter press** and applied to both `ImageCapture.targetRotation` and the record's roll reference. Preview still follows the display. HUD uses the same capture rotation. | core tests for mapping/hysteresis; device check added to checklist E. |
+| Q3 | `SensorHistory.select` slerped between any two neighbours, even samples seconds apart (sensor paused/backgrounded), producing an orientation nobody measured. | No interpolation across gaps > 200 ms; the nearest real sample is held and its offset reported. | `SensorTimingTest.doesNotInterpolateAcrossASensorGap...` (watched it fail first). |
+| warn | `@OptIn(ExperimentalCamera2Interop)` was Kotlin's `OptIn`, which does nothing for an androidx marker (hence the compiler warnings). | Switched to `androidx.annotation.OptIn`. | CI build log: no Kotlin warnings. |
+
+## Confirmed sound by reading (still needs the device for runtime truth)
+* Pose maths (`CameraPose`): axes, view vector = -col3, gravity-up = row3, image axes for ROT_90/270 and the roll sign are consistent with
+  Android's conventions. Near-vertical estimate is flagged and kept out of EXIF.
+* Timing policy refuses non-REALTIME camera timestamps and implausible ones; the reason is always recorded.
+* No code path deletes or rewrites the original JPEG after its bytes reach disk; failures after that point leave a `.part`
+  or a sidecar-less JPEG and a visible warning.
+* Exports run on `Dispatchers.IO`; the ZIP is streamed.
+
+## Answers to the open questions
+1. **EXIF orientation (M1):** keep the current policy (the tag already in the JPEG wins; `rotationDegrees` only fills a missing tag). The embedded
+   tag describes *those pixel bytes*; preferring `rotationDegrees` risks double rotation on a HAL that rotates pixels itself. The emulator oracle
+   test proves our own viewer/overlay honour tags exactly like Android does, so the remaining risk is only what the S22+ HAL writes. Checklist E decides.
+2. **Camera2 session callback (M3):** fail-safe as written: if still-capture results never reach the session callback, exposure/ISO are recorded as
+   unavailable and timing falls back to exposure-start/press-time, labelled. Do not redesign before the device shows whether records get exposure values.
+3. **Slerp:** fine for normal 10-20 ms spacing; now bounded (above).
+4. **MSL before data collection:** done, as additive optional keys (schema_version stays 1 because readers tolerate missing keys).
+5. **Photo loss:** none found. Two minor reliability points remain open: (a) storage refusal happens when free space < 3x the JPEG size, before
+   anything is written (reported, not silent); (b) a leftover `.part` from a crash is listed in Diagnostics but there is no "recover" button.
+
+## Still open (priority order; most need the S22+)
+1. First launch on the S22+ and checklist A-E (EXIF orientation in 4 rotations, auto-rotate off, resolution delivered, timestamp source).
+2. M3/M2: whether records carry exposure/ISO and `sensor_timestamp_mid_exposure` timing.
+3. M4: real-world bearing/elevation/roll sign and zero.
+4. R2: ZIP/SAF/share on device, large selections.
+5. Signing: set the four GitHub secrets or build locally (user decision).
+6. Optional: "recover .part" action; API 36 emulator leg; UNKNOWN-timestamp-source conversion via the MONOTONIC offset if the S22+ turns out not to report REALTIME.

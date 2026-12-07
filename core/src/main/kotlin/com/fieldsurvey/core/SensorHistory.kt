@@ -28,6 +28,11 @@ data class SampleSelection(
 
 /** Fixed-capacity, time-ordered ring of recent orientation samples. Not thread-safe; callers synchronise. */
 class SensorHistory(private val capacity: Int = 512) {
+    companion object {
+        /** Bracketing samples further apart than this are not slerped (normal delivery is ~10-20 ms). */
+        const val MAX_INTERPOLATION_GAP_NS = 200_000_000L
+    }
+
     private val samples = ArrayDeque<OrientationSample>()
 
     val size: Int get() = samples.size
@@ -64,6 +69,12 @@ class SensorHistory(private val capacity: Int = 512) {
         }
         val b = samples[i + 1]
         val gap = b.timestampNs - a.timestampNs
+        if (gap > MAX_INTERPOLATION_GAP_NS) {
+            // A gap this long means the sensor was paused or starved; interpolating would invent an orientation. Hold the nearest real sample.
+            val nearA = targetNs - a.timestampNs <= b.timestampNs - targetNs
+            val n = if (nearA) a else b
+            return SampleSelection(n.quaternion, n.accuracy, targetNs, false, kotlin.math.abs(targetNs - n.timestampNs), null, SelectionEdge.WITHIN)
+        }
         val t = (targetNs - a.timestampNs).toDouble() / gap.toDouble()
         return SampleSelection(
             Quaternion.slerp(a.quaternion, b.quaternion, t), minOf(a.accuracy, b.accuracy), targetNs, true,

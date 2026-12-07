@@ -1,12 +1,12 @@
 # Development checkpoint
 
-Last updated at the end of the Sonnet development pass. Read this first when resuming.
+Last updated at the end of the Opus review pass. Read this first when resuming.
 
 ## State
 * Repo: `github.com/SupremeVerminLabs/FieldSurveyCamera` (private), branch `main`. Working copy used by Sonnet: `/home/claude/FieldSurveyCamera` (sandbox; may be gone).
 * App version `0.1.0` (code 1). APK name: `FieldSurveyCamera-v0.1.0-1-release.apk`. It is **debug-signed** (signing secrets not set).
-* Evidence (commit `a516933`, Actions run 47749371683): `:core:test` passed (153 tests); `:app:assembleRelease` succeeded; 15 emulator
-  instrumented tests passed on API 34 (0 failed, 0 skipped).
+* Evidence (commit `42f31cc`, Actions run 47752335511): `:core:test` passed; `:app:assembleRelease` succeeded with no Kotlin warnings; 16 emulator
+  instrumented tests passed on API 34 (0 failed, 0 skipped). Local `tools/core-test.sh`: 164 tests OK after the sensor-gap fix. Check the newest run.
 * No physical-device testing has happened. Everything in `FEATURE_STATUS.md` marked C or E is unproven on the S22+.
 
 ## Toolchain pins (and why)
@@ -38,5 +38,5 @@ A failure after the JPEG part exists keeps the JPEG alone and reports a warning;
 
 ## Next steps (ordered)
 1. User installs the APK and runs `DEVICE_CHECKLIST.md`; report results.
-2. Opus review pass per `OPUS_REVIEW.md` (inspect code and CI first).
+2. Fix what the device run shows; the Opus pass results and remaining items are at the end of `OPUS_REVIEW.md`.
 3. Decide on stable signing (set the four GitHub secrets, or build locally with `keystore.properties`).

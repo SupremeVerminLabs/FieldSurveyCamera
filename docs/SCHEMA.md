@@ -34,9 +34,11 @@ Rules that apply to every field:
 ## `location`
 
 `status`: `current` (fix no older than 10 s at the shutter press), `last_known` (older: still reported, labelled, with its age), `none`.
-`latitude`, `longitude` (WGS84 degrees), `altitude_m` (GPS altitude exactly as Android reports it; **not** the camera elevation angle, and
-not guaranteed to be above mean sea level), `horizontal_accuracy_m`, `vertical_accuracy_m`, `provider`, `fix_utc_iso`, `fix_age_ms`,
-`is_last_known`.
+`latitude`, `longitude` (WGS84 degrees), `altitude_m` (GPS altitude exactly as Android's `getAltitude()` reports it: height above the **WGS84 ellipsoid**; **not** the camera
+elevation angle), `horizontal_accuracy_m`, `vertical_accuracy_m`, `provider`, `fix_utc_iso`, `fix_age_ms`, `is_last_known`,
+`altitude_msl_m` / `altitude_msl_accuracy_m` (height above **mean sea level**, from Android's own MSL value or its offline
+`AltitudeConverter` geoid model on Android 14+; `null` when unavailable, never copied from `altitude_m`). Added after the first
+pass as optional keys; sidecars without them read as `null`.
 
 ## `orientation`
 
@@ -71,13 +73,14 @@ last-known location), `UNAVAILABLE`. `CORRECTED` is reserved for derived values.
 ## CSV columns (`captures.csv`)
 
 `capture_id, photo_filename, time_local_iso, time_utc_iso, timezone, location_status, location_fix_age_ms, latitude, longitude,
-gps_altitude_m, gps_horizontal_accuracy_m, gps_vertical_accuracy_m, magnetic_bearing_raw_deg, true_bearing_raw_deg,
+gps_altitude_m, gps_altitude_msl_m, gps_horizontal_accuracy_m, gps_vertical_accuracy_m, magnetic_bearing_raw_deg, true_bearing_raw_deg,
 magnetic_bearing_corrected_deg, true_bearing_corrected_deg, bearing_status, declination_deg, elevation_raw_deg,
 elevation_corrected_deg, roll_raw_deg, roll_corrected_deg, compass_accuracy, sync_method, timing_uncertainty_ms, camera_id,
 width_px, height_px, project, title, notes`. CRLF line endings; fields quoted per RFC 4180; empty cell = not available.
 
 ## EXIF written into the JPEG (convenience only)
 
-`Orientation`, `DateTimeOriginal`/`Digitized` + offsets, `Software`, `ImageDescription` (title), GPS latitude/longitude/altitude, and
+`Orientation`, `DateTimeOriginal`/`Digitized` + offsets, `Software`, `ImageDescription` (title), GPS latitude/longitude, GPS altitude
+(**only** the mean-sea-level value, because EXIF defines GPSAltitude relative to sea level; omitted when only the ellipsoid height exists), and
 `GPSImgDirection` (+ref `T` or `M`) **only when the bearing was `measured` and not stale**. For a last-known fix the GPS
 date/time stamps are the **fix** time, so its age is visible from EXIF alone. Recalibration does not rewrite EXIF.

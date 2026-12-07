@@ -10,7 +10,7 @@ A previous Sonnet pass wrote the code. DO NOT trust its claims. Start by inspect
 1. Read OPUS_REVIEW.md, docs/FEATURE_STATUS.md, docs/KNOWN_LIMITATIONS.md, docs/DEVELOPMENT_CHECKPOINT.md, docs/COORDINATE_CONVENTIONS.md, docs/SCHEMA.md.
 2. Read the actual code: core/ (pure Kotlin, owns all measurement decisions) and app/ (CapturePipeline, CameraEngine, ExifWriter, CaptureStorage,
    CaptureRepository, OverlayRenderer, Exporter, sensors/). Look for bugs, not style.
-3. Read the real tests: core/src/test (153) and app/src/androidTest (15). Judge whether they test behaviour or just mirror the implementation.
+3. Read the real tests: core/src/test and app/src/androidTest. Judge whether they test behaviour or just mirror the implementation.
 4. Check the real CI: `gh run list -R SupremeVerminLabs/FieldSurveyCamera`, then read the newest run's logs for both jobs (build, emulator-tests).
    Do not accept "it built" or "tests passed" without seeing it. Note: nothing has ever run on a physical S22+.
 

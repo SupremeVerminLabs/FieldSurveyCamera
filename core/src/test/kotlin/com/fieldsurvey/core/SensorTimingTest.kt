@@ -18,6 +18,19 @@ class SensorTimingTest {
     // ---------------- SensorHistory ----------------
     @Test fun emptyHistoryHasNoSelection() { assertNull(SensorHistory(8).select(1000L)) }
 
+    @Test fun doesNotInterpolateAcrossASensorGapButHoldsTheNearestRealSample() {
+        // e.g. the app was backgrounded: samples 3 s apart. Slerping would invent an orientation nobody measured.
+        val h = SensorHistory(8); h.add(s(0, 0.0)); h.add(s(3000, 90.0))
+        val near = h.select(2900 * ms)!!
+        assertFalse(near.interpolated)
+        assertNull(near.bracketGapNs)
+        assertEquals(100 * ms, near.nearestOffsetNs)
+        assertEquals(yaw(90.0), near.quaternion)
+        val early = h.select(400 * ms)!!
+        assertEquals(yaw(0.0), early.quaternion)
+        assertEquals(400.0, early.timingUncertaintyMs, 1e-9)
+    }
+
     @Test fun interpolatesBetweenBracketingSamples() {
         val h = SensorHistory(8); h.add(s(0, 0.0)); h.add(s(100, 90.0))
         val sel = h.select(50 * ms)!!
