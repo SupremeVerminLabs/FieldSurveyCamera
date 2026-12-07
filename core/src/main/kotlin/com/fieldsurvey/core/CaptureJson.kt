@@ -79,7 +79,8 @@ object CaptureJson {
         "validity" to obj("location" to lc(r.validity.location), "bearing" to lc(r.validity.bearing), "elevation" to lc(r.validity.elevation),
             "roll" to lc(r.validity.roll), "true_bearing" to lc(r.validity.trueBearing)),
         "user" to obj("title" to s(r.user.title), "notes" to s(r.user.notes), "project" to s(r.user.project),
-            "tags" to JsonArray(r.user.tags.map { JsonPrimitive(it) }), "voice_note_file" to s(r.user.voiceNoteFile)),
+            "tags" to JsonArray(r.user.tags.map { JsonPrimitive(it) }), "voice_note_file" to s(r.user.voiceNoteFile),
+            "group" to s(r.user.group), "group_angle_deg" to d(r.user.groupAngleDeg)),
         "target_estimate" to (r.target?.let { target(it) } ?: JsonNull),
         "point_estimates" to JsonArray(r.points.map { target(it) }),
     )
@@ -147,7 +148,7 @@ object CaptureJson {
                 validity = ValiditySection(v.up("location") ?: "UNAVAILABLE", v.up("bearing") ?: "UNAVAILABLE", v.up("elevation") ?: "UNAVAILABLE",
                     v.up("roll") ?: "UNAVAILABLE", v.up("true_bearing") ?: "UNAVAILABLE"),
                 user = UserSection(u.str("title"), u.str("notes"), u.str("project"),
-                    (u["tags"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } ?: emptyList(), u.str("voice_note_file")),
+                    (u["tags"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } ?: emptyList(), u.str("voice_note_file"), u.str("group"), u.dbl("group_angle_deg")),
                 target = (j["target_estimate"] as? JsonObject)?.let { readTarget(it) },
                 points = (j["point_estimates"] as? JsonArray)?.mapNotNull { (it as? JsonObject)?.let { o -> readTarget(o) } } ?: emptyList(),
             )

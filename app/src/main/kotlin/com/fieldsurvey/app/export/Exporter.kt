@@ -119,6 +119,11 @@ class Exporter(private val context: Context, private val storage: CaptureStorage
     }
 
     /** Writes a single payload to a SAF document Uri (from CreateDocument). */
+    /** Writes arbitrary bytes to a SAF destination. */
+    fun writeBytes(uri: Uri, bytes: ByteArray) {
+        (context.contentResolver.openOutputStream(uri, "wt") ?: throw java.io.IOException("Could not open the destination")).use { it.write(bytes) }
+    }
+
     fun writeToUri(uri: Uri, kind: ExportKind, records: List<CaptureRecord>, includeOverlays: Boolean) {
         val out = context.contentResolver.openOutputStream(uri, "wt") ?: throw java.io.IOException("Could not open the destination")
         out.use {

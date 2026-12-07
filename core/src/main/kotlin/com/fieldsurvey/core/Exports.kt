@@ -41,7 +41,7 @@ object CsvExport {
         "elevation_raw_deg", "elevation_corrected_deg", "roll_raw_deg", "roll_corrected_deg",
         "compass_accuracy", "sync_method", "timing_uncertainty_ms", "camera_id", "width_px", "height_px", "project", "title", "notes",
         // optional crosshair target ESTIMATE (empty when none was computed)
-        "tags", "voice_note",
+        "tags", "voice_note", "group", "group_angle_deg",
         "target_method", "target_latitude", "target_longitude", "target_altitude_msl_m", "target_range_m", "target_uncertainty_m",
     )
 
@@ -61,7 +61,7 @@ object CsvExport {
                 plain(o.elevationRawDeg), plain(o.elevationCorrectedDeg), plain(o.rollRawDeg), plain(o.rollCorrectedDeg),
                 o.sensorAccuracyLabel, r.timing.syncMethod, plain(o.timingUncertaintyMs), r.camera.cameraId, r.image.widthPx.toString(), r.image.heightPx.toString(),
                 r.user.project, r.user.title, r.user.notes,
-                r.user.tags.joinToString(";").ifEmpty { null }, r.user.voiceNoteFile,
+                r.user.tags.joinToString(";").ifEmpty { null }, r.user.voiceNoteFile, r.user.group, plain(r.user.groupAngleDeg),
                 r.target?.method?.name?.lowercase(), plain(r.target?.latitude), plain(r.target?.longitude), plain(r.target?.altitudeMslM),
                 plain(r.target?.horizontalRangeM), plain(r.target?.uncertaintyM),
             )

@@ -133,6 +133,9 @@ data class UserSection(
     val tags: List<String> = emptyList(),
     /** File name of a voice note recorded for this photo (stored next to it), or null. */
     val voiceNoteFile: String? = null,
+    /** Guided multi-photo set this photo belongs to (same id for all photos of one orbit), and its angle around the target. */
+    val group: String? = null,
+    val groupAngleDeg: Double? = null,
 )
 
 /** Everything needed to build a record at capture time; produced by the Android layer, assembled by pure code. */

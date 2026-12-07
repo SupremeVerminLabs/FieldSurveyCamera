@@ -22,6 +22,56 @@ object CoordFormat {
     }
 
     fun dmsPair(lat: Double, lon: Double) = dms(lat, true) + " " + dms(lon, false)
+
+    /** Degrees and decimal minutes, e.g. 38°53.700'N. */
+    fun ddm(deg: Double, isLatitude: Boolean): String {
+        val hemi = if (isLatitude) (if (deg >= 0) "N" else "S") else (if (deg >= 0) "E" else "W")
+        val total = Math.round(abs(deg) * 60_000.0)             // thousandths of a minute
+        return String.format(Locale.ROOT, "%d°%06.3f'%s", total / 60_000L, (total % 60_000L) / 1000.0, hemi)
+    }
+
+    fun ddmPair(lat: Double, lon: Double) = ddm(lat, true) + " " + ddm(lon, false)
+
+    /** Any display mode as one string. */
+    fun format(mode: CoordMode, lat: Double, lon: Double): String = when (mode) {
+        CoordMode.DECIMAL -> decimal(lat, lon)
+        CoordMode.DMS -> dmsPair(lat, lon)
+        CoordMode.DDM -> ddmPair(lat, lon)
+        CoordMode.UTM -> Utm.fromLatLon(lat, lon)?.format() ?: decimal(lat, lon)
+        CoordMode.MGRS -> Mgrs.format(lat, lon) ?: decimal(lat, lon)
+        CoordMode.MAIDENHEAD -> Maidenhead.locator(lat, lon)
+    }
+}
+
+/** MGRS / USNG grid reference from WGS84 UTM (same Norway/Svalbard simplification as [Utm]; polar UPS regions return null). */
+object Mgrs {
+    private val COLS = arrayOf("ABCDEFGH", "JKLMNPQR", "STUVWXYZ")
+    private const val ROWS = "ABCDEFGHJKLMNPQRSTUV"
+
+    /** e.g. "18S UJ 23487 06483"; [digits] per coordinate (5 = 1 m, 4 = 10 m, 3 = 100 m). Coordinates are truncated, per the standard. */
+    fun format(lat: Double, lon: Double, digits: Int = 5): String? {
+        val u = Utm.fromLatLon(lat, lon) ?: return null
+        val set = ((u.zone - 1) % 6) + 1
+        val e100k = Math.floor(u.easting / 100_000.0).toInt()
+        val n100k = Math.floor(u.northing / 100_000.0).toInt()
+        val col = COLS[(set - 1) % 3].getOrNull(e100k - 1) ?: return null
+        val row = ROWS[Math.floorMod(n100k + (if (set % 2 == 0) 5 else 0), 20)]
+        val div = Math.pow(10.0, (5 - digits).toDouble()).toLong()
+        val e = Math.floorMod(Math.floor(u.easting).toLong(), 100_000L) / div
+        val n = Math.floorMod(Math.floor(u.northing).toLong(), 100_000L) / div
+        return "${u.zone}${u.band} $col$row ${e.toString().padStart(digits, '0')} ${n.toString().padStart(digits, '0')}"
+    }
+}
+
+/** Maidenhead (QTH) locator to 6 characters (subsquare, about 5 x 2.5 km). */
+object Maidenhead {
+    fun locator(lat: Double, lon: Double): String {
+        val x = (lon + 180.0).coerceIn(0.0, 359.999999); val y = (lat + 90.0).coerceIn(0.0, 179.999999)
+        val fx = (x / 20).toInt(); val fy = (y / 10).toInt()
+        val sx = ((x - fx * 20) / 2).toInt(); val sy = (y - fy * 10).toInt()
+        val ssx = ((x - fx * 20 - sx * 2) * 12).toInt(); val ssy = ((y - fy * 10 - sy) * 24).toInt()
+        return "${'A' + fx}${'A' + fy}$sx$sy${'a' + ssx}${'a' + ssy}"
+    }
 }
 
 /** WGS84 UTM (standard zones; the Norway/Svalbard exceptions are intentionally not applied). Snyder series. */

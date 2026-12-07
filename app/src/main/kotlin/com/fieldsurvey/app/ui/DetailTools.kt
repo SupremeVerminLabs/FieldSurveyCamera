@@ -206,6 +206,7 @@ fun MeasurePanel(c: AppContainer, record: CaptureRecord, mode: MeasureMode, onMo
             record.points.forEachIndexed { i, p ->
                 Row {
                     Text("${p.label ?: "point"}: ${CoordFormat.decimal(p.latitude, p.longitude, 6)} ±${Math.round(p.uncertaintyM)} m", fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    TextButton({ c.markers.add(p.label ?: "point", p.latitude, p.longitude, p.altitudeMslM, "estimated from ${record.originalFilename}", "photo"); status = "Added marker ${p.label ?: "point"}" }) { Text("Marker") }
                     TextButton({ scope.launch { val cur = c.repository.find(record.captureId) ?: record; c.repository.save(cur.copy(points = cur.points.filterIndexed { j, _ -> j != i })) } }) { Text("Remove") }
                 }
             }

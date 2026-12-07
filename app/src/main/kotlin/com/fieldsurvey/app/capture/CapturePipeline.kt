@@ -58,6 +58,8 @@ class CapturePipeline(
     @Volatile var pendingNotes: String? = null
     /** Quick field tags applied to the next photos (sticky until changed). */
     @Volatile var pendingTags: List<String> = emptyList()
+    /** Set by the orbit guide for the next shot only: (group id, angle around the target). */
+    @Volatile var pendingGroup: Pair<String, Double>? = null
 
     private val extrasExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
 
@@ -70,9 +72,10 @@ class CapturePipeline(
         val rotationAtPress = displayRotation()
         engine.setCaptureRotation(rotationAtPress.surfaceRotation)
         val title = pendingTitle; val notes = pendingNotes; val tags = pendingTags
+        val group = pendingGroup; pendingGroup = null
         engine.takePicture(
             onFrame = { frame ->
-                val outcome = try { process(frame, rotationAtPress, title, notes, tags) } catch (e: Throwable) {
+                val outcome = try { process(frame, rotationAtPress, title, notes, tags, group) } catch (e: Throwable) {
                     DiagnosticLog.add("Capture pipeline crashed: ${e.javaClass.simpleName}: ${e.message}")
                     CaptureOutcome.Failed("Unexpected error after capture: ${e.message}")
                 }
@@ -86,7 +89,7 @@ class CapturePipeline(
         )
     }
 
-    private fun process(frame: CapturedFrame, rotation: ScreenRotation, title: String?, notes: String?, tags: List<String>): CaptureOutcome {
+    private fun process(frame: CapturedFrame, rotation: ScreenRotation, title: String?, notes: String?, tags: List<String>, group: Pair<String, Double>?): CaptureOutcome {
         val cfg = settings.current
         val warnings = ArrayList<String>()
         if (storage.freeBytes() < frame.jpeg.size * 3L) return CaptureOutcome.Failed("Not enough free storage to save the photo safely")
@@ -169,7 +172,7 @@ class CapturePipeline(
             warnings += "EXIF metadata could not be written (${e.message}); the JSON record is complete"
             DiagnosticLog.add("EXIF write failed for $base: ${e.message}")
         }
-        record = record.copy(image = record.image.copy(sizeBytes = part.length()), user = record.user.copy(tags = tags))
+        record = record.copy(image = record.image.copy(sizeBytes = part.length()), user = record.user.copy(tags = tags, group = group?.first, groupAngleDeg = group?.second))
         frame.settings.equivalentFocalMm?.let { eq ->
             val (h, v) = com.fieldsurvey.core.ViewGeometry.fovForImage(eq, record.image.uprightWidthPx, record.image.uprightHeightPx)
             record = record.copy(camera = record.camera.copy(horizontalFovDeg = h, verticalFovDeg = v))

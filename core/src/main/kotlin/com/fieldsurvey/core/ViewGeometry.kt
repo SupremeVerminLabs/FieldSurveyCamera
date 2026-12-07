@@ -30,18 +30,39 @@ object ViewGeometry {
      * Bearing (deg, same reference as [bearingDeg]) and elevation (deg) of the ray through image point (u, v) for a camera
      * pointing at [bearingDeg]/[elevationDeg] with [rollDeg] (clockwise as seen by the photographer positive).
      */
-    fun direction(bearingDeg: Double, elevationDeg: Double, rollDeg: Double, hFovDeg: Double, vFovDeg: Double, u: Double, v: Double): Pair<Double, Double> {
+    private class Basis(val f: DoubleArray, val right: DoubleArray, val up: DoubleArray)
+
+    private fun basis(bearingDeg: Double, elevationDeg: Double, rollDeg: Double): Basis {
         val b = Math.toRadians(bearingDeg); val e = Math.toRadians(elevationDeg); val rho = Math.toRadians(rollDeg)
         // world frame: x East, y North, z Up
         val f = doubleArrayOf(sin(b) * cos(e), cos(b) * cos(e), sin(e))
         val r0 = doubleArrayOf(cos(b), -sin(b), 0.0)
         val u0 = doubleArrayOf(-sin(b) * sin(e), -cos(b) * sin(e), cos(e))
-        val up = DoubleArray(3) { u0[it] * cos(rho) + r0[it] * sin(rho) }
-        val right = DoubleArray(3) { r0[it] * cos(rho) - u0[it] * sin(rho) }
+        return Basis(f, DoubleArray(3) { r0[it] * cos(rho) - u0[it] * sin(rho) }, DoubleArray(3) { u0[it] * cos(rho) + r0[it] * sin(rho) })
+    }
+
+    private fun dot(a: DoubleArray, b: DoubleArray) = a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+    /**
+     * Bearing (deg, same reference as [bearingDeg]) and elevation (deg) of the ray through image point (u, v) for a camera
+     * pointing at [bearingDeg]/[elevationDeg] with [rollDeg] (clockwise as seen by the photographer positive).
+     */
+    fun direction(bearingDeg: Double, elevationDeg: Double, rollDeg: Double, hFovDeg: Double, vFovDeg: Double, u: Double, v: Double): Pair<Double, Double> {
+        val bs = basis(bearingDeg, elevationDeg, rollDeg)
         val tx = tan(Math.toRadians(hFovDeg / 2)) * u; val ty = tan(Math.toRadians(vFovDeg / 2)) * v
-        val d = DoubleArray(3) { f[it] + tx * right[it] + ty * up[it] }
-        val n = sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2])
+        val d = DoubleArray(3) { bs.f[it] + tx * bs.right[it] + ty * bs.up[it] }
+        val n = sqrt(dot(d, d))
         return Angles.normalize360(Math.toDegrees(atan2(d[0], d[1]))) to Math.toDegrees(asin((d[2] / n).coerceIn(-1.0, 1.0)))
+    }
+
+    /** Inverse of [direction]: image point (u, v) of a world direction, or null if it is behind the camera. May lie outside -1..1. */
+    fun project(bearingDeg: Double, elevationDeg: Double, rollDeg: Double, hFovDeg: Double, vFovDeg: Double, targetBearingDeg: Double, targetElevationDeg: Double): Pair<Double, Double>? {
+        val bs = basis(bearingDeg, elevationDeg, rollDeg)
+        val tb = Math.toRadians(targetBearingDeg); val te = Math.toRadians(targetElevationDeg)
+        val d = doubleArrayOf(sin(tb) * cos(te), cos(tb) * cos(te), sin(te))
+        val df = dot(d, bs.f)
+        if (df <= 1e-9) return null
+        return (dot(d, bs.right) / df / tan(Math.toRadians(hFovDeg / 2))) to (dot(d, bs.up) / df / tan(Math.toRadians(vFovDeg / 2)))
     }
 
     /** Direction of an upright-image point in a record (corrected TRUE bearing); null without FOV, true bearing or elevation. */

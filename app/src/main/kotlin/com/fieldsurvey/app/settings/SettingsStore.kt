@@ -54,6 +54,10 @@ data class AppSettings(
     val cameraHeightM: Double = 1.5,
     val knownTargetElevationM: Double? = null,
     /** One-tap field tags offered on the camera screen. */
+    /** Show markers in the camera view (AR pins) and on the heading tape. */
+    val arMarkers: Boolean = true,
+    /** Red low-brightness display for night use. */
+    val nightMode: Boolean = false,
     val quickTags: List<String> = listOf("portal", "shaft", "adit", "tailings", "structure", "equipment", "trail", "check later"),
 ) {
     val allOverlays: List<OverlayConfig> get() = OverlayPresets.ALL + customOverlays
@@ -119,6 +123,8 @@ class SettingsStore(context: Context) {
             liveTargetEstimate = prefs.getBoolean("live_target", d.liveTargetEstimate),
             targetMethod = enumOf("target_method", d.targetMethod),
             cameraHeightM = prefs.getFloat("camera_height_m", d.cameraHeightM.toFloat()).toDouble(),
+            arMarkers = prefs.getBoolean("ar_markers", d.arMarkers),
+            nightMode = prefs.getBoolean("night_mode", d.nightMode),
             quickTags = prefs.getString("quick_tags", null)?.split('|')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: d.quickTags,
             knownTargetElevationM = if (prefs.contains("known_target_elev_m")) prefs.getFloat("known_target_elev_m", 0f).toDouble() else null,
         )
@@ -142,6 +148,7 @@ class SettingsStore(context: Context) {
             putString("custom_overlays", OverlayConfigJson.encodeList(s.customOverlays))
             putBoolean("target_estimation", s.targetEstimation).putBoolean("live_target", s.liveTargetEstimate)
             putString("quick_tags", s.quickTags.joinToString("|"))
+            putBoolean("ar_markers", s.arMarkers).putBoolean("night_mode", s.nightMode)
             putString("target_method", s.targetMethod.name).putFloat("camera_height_m", s.cameraHeightM.toFloat())
             if (s.knownTargetElevationM != null) putFloat("known_target_elev_m", s.knownTargetElevationM.toFloat()) else remove("known_target_elev_m")
         }.apply()

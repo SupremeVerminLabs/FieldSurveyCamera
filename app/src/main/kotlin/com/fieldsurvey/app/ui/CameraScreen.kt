@@ -85,6 +85,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import com.fieldsurvey.core.Geo
+import com.fieldsurvey.core.distanceBearing
 import kotlin.math.ln
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -100,7 +102,7 @@ private fun bindConfig(s: AppSettings) = CameraEngine.BindConfig(s.jpegQuality, 
 @Composable
 fun CameraScreen(
     c: AppContainer, cameraGranted: Boolean, locationGranted: Boolean, surfaceRotation: () -> Int,
-    requestPermissions: () -> Unit, onGallery: () -> Unit, onSettings: () -> Unit,
+    requestPermissions: () -> Unit, onGallery: () -> Unit, onSettings: () -> Unit, onMarkers: () -> Unit = {},
 ) {
     val settings by c.settings.state.collectAsStateWithLifecycle()
     val st by c.engine.state.collectAsStateWithLifecycle()
@@ -112,11 +114,13 @@ fun CameraScreen(
     val owner = LocalLifecycleOwner.current
     val view = LocalView.current
     val scope = rememberCoroutineScope()
-    val previewView = remember { PreviewView(ctx) }
+    // TextureView-based preview so the night-mode red filter can be blended over it.
+    val previewView = remember { PreviewView(ctx).apply { implementationMode = PreviewView.ImplementationMode.COMPATIBLE } }
     val main = remember { Handler(Looper.getMainLooper()) }
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     var record by remember { mutableStateOf<CaptureRecord?>(null) }
+    val shootNowRef = remember { arrayOfNulls<() -> Unit>(1) }      // plain holder: written during composition, so not state
     var display by remember { mutableStateOf(HudState.EMPTY) }
     var captureHud by remember { mutableStateOf(HudState.EMPTY) }
     var frozenLines by remember { mutableStateOf<List<String>?>(null) }
@@ -136,6 +140,16 @@ fun CameraScreen(
     var tagsOpen by remember { mutableStateOf(false) }
     var pendingTags by remember { mutableStateOf(c.pipeline.pendingTags) }
     var lastSaved by remember { mutableStateOf<CaptureRecord?>(null) }
+    val markers by c.markers.markers.collectAsStateWithLifecycle()
+    val activeMarker by c.markers.active.collectAsStateWithLifecycle()
+    var pins by remember { mutableStateOf(listOf<ArPin>()) }
+    var guideLine by remember { mutableStateOf<String?>(null) }
+    // guided orbit
+    var orbitMenu by remember { mutableStateOf(false) }
+    var orbit by remember { mutableStateOf<com.fieldsurvey.core.OrbitTracker?>(null) }
+    var orbitGroup by remember { mutableStateOf<String?>(null) }
+    var orbitTick by remember { mutableIntStateOf(0) }
+    val recentPose = remember { ArrayDeque<Pair<Double, Double>>() }
     val voice by c.voice.state.collectAsStateWithLifecycle()
     val micPermission = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) lastSaved?.let { r -> c.voice.start(r)?.let { message = "⚠ $it" } } else message = "Microphone permission is needed for voice notes"
@@ -154,6 +168,13 @@ fun CameraScreen(
         onDispose { view.keepScreenOn = false }
     }
     DisposableEffect(Unit) { c.cameraVisible = true; onDispose { c.cameraVisible = false } }
+    DisposableEffect(settings.nightMode) {
+        HudColors.night = settings.nightMode
+        val w = (ctx as? android.app.Activity)?.window
+        val old = w?.attributes?.screenBrightness
+        if (settings.nightMode) w?.let { it.attributes = it.attributes.apply { screenBrightness = 0.05f } }
+        onDispose { w?.let { it.attributes = it.attributes.apply { screenBrightness = old ?: -1f } } }
+    }
 
     // Bind while visible and permitted; release when leaving for the gallery/settings.
     DisposableEffect(cameraGranted) {
@@ -170,6 +191,37 @@ fun CameraScreen(
             record = HudModel.liveRecord(c, c.rotationProvider())
             captureHud = HudModel.compute(c, c.rotationProvider())
             display = HudModel.compute(c, ScreenRotation.fromSurfaceRotation(surfaceRotation()))
+            // AR pins + guidance (markers are in TRUE bearings)
+            val here = currentPoint(c)
+            val sNow = c.settings.current
+            val tb = display.trueBearing; val el = display.elevation; val rl = display.roll; val fv = c.engine.fieldOfView()
+            val land = ctx.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+            pins = if (here == null || tb == null || el == null || rl == null || fv == null || !sNow.arMarkers) emptyList() else c.markers.markers.value.mapNotNull { m ->
+                val la = com.fieldsurvey.core.MarkerMath.lookAngle(here.lat, here.lon, here.altMsl, m.latitude, m.longitude, m.altitudeMslM)
+                val (hF, vF) = if (land) fv.first to fv.second else fv.second to fv.first
+                com.fieldsurvey.core.ViewGeometry.project(tb, el, rl, hF, vF, la.bearingDeg, la.elevationDeg ?: 0.0)?.let { (u, v) ->
+                    ArPin("${m.name} ${distLabel(la.distanceM)}", u, v, la.elevationDeg == null, m.id == c.markers.active.value)
+                }
+            }
+            guideLine = c.markers.active.value?.let { id -> c.markers.markers.value.firstOrNull { it.id == id } }?.let { m ->
+                if (here == null) "→ ${m.name}: waiting for GPS" else {
+                    val la = com.fieldsurvey.core.MarkerMath.lookAngle(here.lat, here.lon, here.altMsl, m.latitude, m.longitude, m.altitudeMslM)
+                    val turn = tb?.let { var d = (la.bearingDeg - it) % 360.0; if (d > 180) d -= 360; if (d < -180) d += 360; d }
+                    "→ ${m.name} ${distLabel(la.distanceM)} ${Math.round(la.bearingDeg)}°" + (turn?.let { " (turn ${Math.round(kotlin.math.abs(it))}° ${if (it >= 0) "R" else "L"})" } ?: "")
+                }
+            }
+            // guided orbit: auto-shoot at each stop once the phone is steady
+            val ob = captureHud.magneticBearing; val oe = captureHud.elevation
+            if (ob != null && oe != null) { recentPose.addLast(ob to oe); while (recentPose.size > 5) recentPose.removeFirst() }
+            val tr = orbit
+            if (tr != null && ob != null && !busy && countdown == 0) {
+                if (tr.ready(ob) && com.fieldsurvey.core.Steady.isSteady(recentPose.toList())) {
+                    c.pipeline.pendingGroup = orbitGroup!! to (tr.nextStop() ?: 0.0)
+                    tr.captured(); orbitTick++
+                    shootNowRef[0]?.invoke()
+                    if (tr.done) { message = "Orbit complete: ${tr.capturedCount} photos in group ${orbitGroup!!.take(8)}"; orbit = null }
+                } else orbitTick++
+            }
             delay(100)
         }
     }
@@ -212,6 +264,7 @@ fun CameraScreen(
             onExtras = { w -> main.post { message = "⚠ " + w.joinToString("\n⚠ ") } },
         )
     }
+    shootNowRef[0] = { shootNow() }
     fun shutter() {
         if (busy || countdown > 0 || !st.bound) return
         val t = settings.timerSeconds
@@ -254,6 +307,7 @@ fun CameraScreen(
         if (captureHud.accuracy == null) out += "Orientation sensor: no data" to HudColors.Warn
         if (record?.location?.latitude == null && settings.showHud) out += (if (locationGranted) "GPS: waiting for fix" else "Location permission off") to HudColors.Warn
         liveTarget?.let { out += it to (if (it.startsWith("Target≈")) HudColors.Accent else HudColors.Warn) }
+        guideLine?.let { out += it to HudColors.Accent }
         if (frozenLines != null) out += "HUD FROZEN (photos use live sensors)" to Color(0xFF80D8FF)
         out
     }
@@ -279,6 +333,7 @@ fun CameraScreen(
                 elevation = display.elevation, roll = display.roll,
                 showGrid = settings.showGrid, showHorizon = settings.showHorizon, reticle = settings.reticle,
                 focusPoint = focusPoint, focusLocked = st.focusLocked,
+                pins = pins, night = settings.nightMode,
             )
             if (shutterFlash) Box(Modifier.fillMaxSize().background(Color(0x55FFFFFF)))
             if (countdown > 0) Text("$countdown", color = Color.White, fontSize = 96.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center))
@@ -293,7 +348,8 @@ fun CameraScreen(
             Column {
                 if (settings.showHeadingTape) {
                     Box {
-                        HeadingTape(tapeBearing, tapeSuffix, tapeWarn)
+                        HeadingTape(tapeBearing, tapeSuffix, tapeWarn,
+                            marks = if (useTrue && settings.arMarkers) markers.map { m -> Triple(m.name, currentPoint(c)?.let { h -> Geo.distanceBearing(h.lat, h.lon, m.latitude, m.longitude).second } ?: -999.0, m.id == activeMarker) }.filter { it.second > -900 } else emptyList())
                         Text(bearingReadout(tapeBearing, tapeSuffix), color = if (tapeWarn) HudColors.Warn else HudColors.Accent, fontFamily = FontFamily.Monospace,
                             fontSize = 13.sp, fontWeight = FontWeight.Bold,
                             modifier = Modifier.align(Alignment.TopCenter).padding(top = 1.dp).background(HudColors.PanelStrong, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp))
@@ -315,6 +371,26 @@ fun CameraScreen(
                     Banner("● Recording voice note for $b  ${s / 60}:${"%02d".format(s % 60)}  (tap Voice to stop)", HudColors.Warn)
                 }
                 message?.let { Banner(it, HudColors.Text) }
+                orbit?.let { tr ->
+                    orbitTick.let { }
+                    val next = tr.nextStop()
+                    val todo = next?.let { it - tr.angleDeg }
+                    Banner("ORBIT ${tr.capturedCount}/${tr.plan.stops.size}  now ${String.format(Locale.ROOT, "%+.0f", tr.angleDeg)}°" +
+                        (todo?.let { if (kotlin.math.abs(it) <= 1.5) "  — hold still…" else "  — walk ${if (it > 0) "LEFT" else "RIGHT"} around the target ${String.format(Locale.ROOT, "%.0f", kotlin.math.abs(it))}° (keep it in the crosshair)" } ?: ""),
+                        HudColors.Accent)
+                }
+                if (orbitMenu) Row(Modifier.horizontalScroll(rememberScrollState())) {
+                    listOf(com.fieldsurvey.core.OrbitPlan.THREE_ANGLE, com.fieldsurvey.core.OrbitPlan.orbit(90.0, 15.0), com.fieldsurvey.core.OrbitPlan.orbit(180.0, 15.0), com.fieldsurvey.core.OrbitPlan.orbit(360.0, 15.0)).forEach { plan ->
+                        Chip(plan.name) {
+                            val b = captureHud.magneticBearing
+                            if (b == null) message = "No compass bearing: cannot lock a target" else {
+                                orbit = com.fieldsurvey.core.OrbitTracker(plan, b); orbitGroup = java.util.UUID.randomUUID().toString(); orbitMenu = false
+                                message = "Target locked. Keep it in the crosshair; photos are taken automatically at each stop."
+                            }
+                        }
+                    }
+                    Chip("Cancel") { orbitMenu = false }
+                }
             }
         }
         val pro_: @Composable () -> Unit = { if (proOpen) ProPanel(c, c.engine.current, lenses, pro, evIndex, onEv = { evIndex = it; c.engine.setExposureIndex(it) }, onClose = { proOpen = false }) }
@@ -332,6 +408,8 @@ fun CameraScreen(
             QuickToggles(vertical, settings, torch, c.engine.hasFlash, frozenLines != null, proOpen,
                 tagsActive = pendingTags.isNotEmpty() || tagsOpen, voiceActive = voice.recordingFor != null,
                 onTags = { tagsOpen = !tagsOpen }, onVoice = { toggleVoice() },
+                orbitActive = orbit != null || orbitMenu, onOrbit = { if (orbit != null) { message = "Orbit stopped after ${orbit!!.capturedCount} photos"; orbit = null } else orbitMenu = !orbitMenu },
+                onPins = onMarkers, onNight = { c.settings.update { s -> s.copy(nightMode = !s.nightMode) } },
                 onFlash = { c.settings.update { s -> s.copy(flash = FlashSetting.values()[(s.flash.ordinal + 1) % FlashSetting.values().size]) } },
                 onTimer = { c.settings.update { s -> s.copy(timerSeconds = when (s.timerSeconds) { 0 -> 3; 3 -> 10; else -> 0 }) } },
                 onGrid = { c.settings.update { s -> s.copy(showGrid = !s.showGrid) } },
@@ -455,12 +533,16 @@ private fun ZoomBar(st: EngineState, sliderOpen: Boolean, onToggleSlider: () -> 
 private fun QuickToggles(
     vertical: Boolean, s: AppSettings, torch: Boolean, hasFlash: Boolean, frozen: Boolean, proOpen: Boolean,
     tagsActive: Boolean, voiceActive: Boolean, onTags: () -> Unit, onVoice: () -> Unit,
+    orbitActive: Boolean, onOrbit: () -> Unit, onPins: () -> Unit, onNight: () -> Unit,
     onFlash: () -> Unit, onTimer: () -> Unit, onGrid: () -> Unit, onTorch: () -> Unit, onFreeze: () -> Unit, onPro: () -> Unit, onNote: () -> Unit,
 ) {
     val items: @Composable () -> Unit = {
         Chip("Tags", active = tagsActive, onClick = onTags)
         Chip(if (voiceActive) "■ Stop" else "Voice", active = voiceActive, warn = voiceActive, onClick = onVoice)
         Chip("PRO", active = proOpen, onClick = onPro)
+        Chip("Orbit", active = orbitActive, onClick = onOrbit)
+        Chip("Pins", onClick = onPins)
+        Chip("Night", active = s.nightMode, onClick = onNight)
         if (hasFlash) Chip("Flash ${s.flash.label.lowercase()}", active = s.flash != FlashSetting.OFF, onClick = onFlash)
         if (hasFlash) Chip("Torch", active = torch, onClick = onTorch)
         Chip(if (s.timerSeconds == 0) "Timer" else "${s.timerSeconds}s", active = s.timerSeconds > 0, onClick = onTimer)

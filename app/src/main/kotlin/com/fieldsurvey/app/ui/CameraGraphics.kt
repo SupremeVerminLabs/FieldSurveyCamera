@@ -29,15 +29,22 @@ import kotlin.math.min
 
 /** Colours shared by the camera HUD. */
 object HudColors {
-    val Text = Color(0xFFF2F5F2)
-    val Accent = Color(0xFFFFD54F)        // reticle / bearing marker (amber, readable on sky and terrain)
-    val Warn = Color(0xFFFFA040)
-    val Good = Color(0xFF8BE0A0)
-    val Horizon = Color(0xCC6EE7FF)
+    /** Night mode: everything in dim reds to keep dark adaptation. */
+    @Volatile var night: Boolean = false
+    private val R1 = Color(0xFFFF4040); private val R2 = Color(0xFFB02020)
+    val Text get() = if (night) R1 else Color(0xFFF2F5F2)
+    val Accent get() = if (night) R1 else Color(0xFFFFD54F)        // reticle / bearing marker (amber, readable on sky and terrain)
+    val Warn get() = if (night) Color(0xFFFF7050) else Color(0xFFFFA040)
+    val Good get() = if (night) R2 else Color(0xFF8BE0A0)
+    val Horizon get() = if (night) R2 else Color(0xCC6EE7FF)
+    val Pin get() = if (night) R1 else Color(0xFFFF6EC7)
     val Panel = Color(0x8C000000)
     val PanelStrong = Color(0xCC0B0F0B)
     val Shadow = Color(0xAA000000)
 }
+
+/** A marker drawn in the preview: image position (u right, v up; -1..1 is on screen). */
+data class ArPin(val label: String, val u: Double, val v: Double, val noHeight: Boolean, val active: Boolean)
 
 /**
  * Where the camera image sits inside the preview view (PreviewView FIT_CENTER, never cropped).
@@ -67,7 +74,7 @@ private fun DrawScope.text(s: String, x: Float, y: Float, sizePx: Float, color: 
  * numeric readout. [bearing] null = no heading (shows "---").
  */
 @Composable
-fun HeadingTape(bearing: Double?, suffix: String, warn: Boolean, modifier: Modifier = Modifier, height: Dp = 46.dp) {
+fun HeadingTape(bearing: Double?, suffix: String, warn: Boolean, modifier: Modifier = Modifier, height: Dp = 46.dp, marks: List<Triple<String, Double, Boolean>> = emptyList()) {
     Canvas(modifier.fillMaxWidth().height(height)) {
         val w = size.width; val h = size.height
         drawRect(HudColors.Panel)
@@ -93,6 +100,16 @@ fun HeadingTape(bearing: Double?, suffix: String, warn: Boolean, modifier: Modif
                 d += 5
             }
         }
+        // markers (true bearings): small diamonds with a short label
+        if (bearing != null) for ((name, b, active) in marks) {
+            var d = (b - bearing) % 360.0; if (d > 180) d -= 360; if (d < -180) d += 360
+            if (kotlin.math.abs(d) > spanDeg / 2) continue
+            val x = cx + (d * pxPerDeg).toFloat()
+            val c = if (active) HudColors.Accent else HudColors.Pin
+            val dia = Path().apply { moveTo(x, h * 0.55f); lineTo(x + 7f, h * 0.68f); lineTo(x, h * 0.81f); lineTo(x - 7f, h * 0.68f); close() }
+            drawPath(dia, c)
+            text(name.take(8), x, h * 0.98f, h * 0.2f, c)
+        }
         // centre marker
         val tri = Path().apply { moveTo(cx - h * 0.16f, h); lineTo(cx + h * 0.16f, h); lineTo(cx, h * 0.72f); close() }
         drawPath(tri, HudColors.Accent)
@@ -116,6 +133,7 @@ fun PreviewGraphics(
     elevation: Double?, roll: Double?,
     showGrid: Boolean, showHorizon: Boolean, reticle: ReticleStyle,
     focusPoint: Offset?, focusLocked: Boolean,
+    pins: List<ArPin> = emptyList(), night: Boolean = false,
 ) {
     Canvas(Modifier.fillMaxSize()) {
         val r = contentRect(size.width, size.height, imageAspect)
@@ -190,6 +208,17 @@ fun PreviewGraphics(
             }
             ReticleStyle.NONE -> Unit
         }
+
+        for (p in pins) {
+            if (kotlin.math.abs(p.u) > 1.02 || kotlin.math.abs(p.v) > 1.02) continue
+            val x = cx + (p.u * r.width / 2).toFloat(); val y = cy - (p.v * r.height / 2).toFloat()
+            val c = if (p.active) HudColors.Accent else HudColors.Pin
+            val pin = Path().apply { moveTo(x, y); lineTo(x - 12f, y - 26f); lineTo(x + 12f, y - 26f); close() }
+            drawPath(pin, c); drawCircle(c, 12f, Offset(x, y - 30f))
+            text(p.label + if (p.noHeight) " (no height)" else "", x, y - 50f, 28f, c, bold = p.active)
+        }
+
+        if (night) drawRect(Color(0xFFFF1A1A), blendMode = androidx.compose.ui.graphics.BlendMode.Multiply)
 
         focusPoint?.let { p ->
             val s = 46f

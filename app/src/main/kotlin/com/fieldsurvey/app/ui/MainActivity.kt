@@ -27,7 +27,7 @@ import com.fieldsurvey.app.FieldSurveyApp
 import com.fieldsurvey.core.CaptureRotation
 import com.fieldsurvey.core.ScreenRotation
 
-private enum class Screen { CAMERA, GALLERY, SETTINGS }
+private enum class Screen { CAMERA, GALLERY, SETTINGS, MARKERS }
 
 class MainActivity : ComponentActivity() {
     private val container: AppContainer get() = (application as FieldSurveyApp).container
@@ -117,10 +117,11 @@ private fun AppRoot(c: AppContainer, surfaceRotation: () -> Int, start: Screen) 
                 c, cameraGranted = cameraGranted, locationGranted = locationGranted,
                 surfaceRotation = surfaceRotation,
                 requestPermissions = { permissions.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) },
-                onGallery = { screen = Screen.GALLERY }, onSettings = { screen = Screen.SETTINGS },
+                onGallery = { screen = Screen.GALLERY }, onSettings = { screen = Screen.SETTINGS }, onMarkers = { screen = Screen.MARKERS },
             )
             Screen.GALLERY -> GalleryScreen(c, onBack = { screen = Screen.CAMERA })
             Screen.SETTINGS -> SettingsScreen(c, onBack = { screen = Screen.CAMERA })
+            Screen.MARKERS -> MarkersScreen(c, onBack = { screen = Screen.CAMERA })
         }
     }
 }

@@ -12,7 +12,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 enum class NorthReference { TRUE, MAGNETIC }
-enum class CoordMode { DECIMAL, DMS, UTM }
+enum class CoordMode { DECIMAL, DMS, DDM, UTM, MGRS, MAIDENHEAD }
 enum class OverlayPlacement { TOP_LEFT, TOP_CENTER, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_CENTER, BOTTOM_RIGHT }
 
 /** What to draw and how. Size values are fractions of the upright image's SHORTER side so they scale with any resolution. */
@@ -157,6 +157,9 @@ object OverlayLayout {
             CoordMode.DECIMAL -> CoordFormat.decimal(lat, lon)
             CoordMode.DMS -> CoordFormat.dmsPair(lat, lon)
             CoordMode.UTM -> Utm.fromLatLon(lat, lon)?.format() ?: CoordFormat.decimal(lat, lon)
+            CoordMode.DDM -> CoordFormat.ddmPair(lat, lon)
+            CoordMode.MGRS -> Mgrs.format(lat, lon) ?: CoordFormat.decimal(lat, lon)
+            CoordMode.MAIDENHEAD -> Maidenhead.locator(lat, lon)
         }
         return if (r.location.isLastKnown) "$coords (LAST KNOWN, ${AgeFormat.short(r.location.fixAgeMs ?: 0L)} old)" else coords
     }

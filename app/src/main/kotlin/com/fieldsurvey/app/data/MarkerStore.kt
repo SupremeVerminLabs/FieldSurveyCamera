@@ -1,0 +1,62 @@
+package com.fieldsurvey.app.data
+
+import android.content.Context
+import android.net.Uri
+import com.fieldsurvey.core.KmlPins
+import com.fieldsurvey.core.Marker
+import com.fieldsurvey.core.MarkerJson
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import java.io.File
+import java.util.UUID
+import java.util.zip.ZipInputStream
+
+/** Saved map markers (pins), stored as markers.json in app storage. */
+class MarkerStore(private val context: Context) {
+    private val file = File(context.filesDir, "markers.json")
+    private val _markers = MutableStateFlow(load())
+    val markers: StateFlow<List<Marker>> = _markers
+    /** Marker the HUD guides to, or null. */
+    private val _active = MutableStateFlow<String?>(null)
+    val active: StateFlow<String?> = _active
+
+    private fun load(): List<Marker> = try { if (file.exists()) MarkerJson.decode(file.readText()) else emptyList() } catch (e: Exception) {
+        DiagnosticLog.add("markers.json unreadable: ${e.message}"); emptyList()
+    }
+
+    @Synchronized private fun save(list: List<Marker>) {
+        val part = File(file.path + ".part")
+        part.writeText(MarkerJson.encode(list)); part.renameTo(file)
+        _markers.value = list
+    }
+
+    fun add(name: String, lat: Double, lon: Double, altMsl: Double?, note: String?, source: String): Marker {
+        val m = Marker(UUID.randomUUID().toString(), name, lat, lon, altMsl, note, source)
+        save(_markers.value + m); return m
+    }
+
+    fun remove(id: String) { save(_markers.value.filterNot { it.id == id }); if (_active.value == id) _active.value = null }
+    fun removeSource(source: String) { save(_markers.value.filterNot { it.source == source }) }
+    fun setActive(id: String?) { _active.value = id }
+
+    /** Imports point placemarks from a .kml or .kmz (e.g. Google My Maps export). Returns how many were added. */
+    fun importKml(uri: Uri): Int {
+        val name = uri.lastPathSegment?.substringAfterLast('/') ?: "kml"
+        val xml = context.contentResolver.openInputStream(uri)?.use { input ->
+            val bytes = input.readBytes()
+            if (bytes.size > 2 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()) {
+                ZipInputStream(bytes.inputStream()).use { z ->
+                    var e = z.nextEntry; var found: String? = null
+                    while (e != null && found == null) { if (e.name.endsWith(".kml", true)) found = z.readBytes().toString(Charsets.UTF_8); e = z.nextEntry }
+                    found
+                }
+            } else bytes.toString(Charsets.UTF_8)
+        } ?: throw java.io.IOException("Could not read $name")
+        val pins = KmlPins.parse(xml)
+        val src = "kml:" + name.substringBeforeLast('.')
+        save(_markers.value + pins.map { Marker(UUID.randomUUID().toString(), it.name, it.latitude, it.longitude, it.altitudeM, it.note, src) })
+        return pins.size
+    }
+
+    fun kml(): String = MarkerJson.toKml(_markers.value)
+}

@@ -99,7 +99,7 @@ class ViewGeometryTest {
     @Test fun tagsVoiceAndPointsRoundTrip() {
         val r = TestRecords.make()
         val p = TargetEstimate(TargetMethodId.TERRAIN, 38.91, -120.79, 700.0, 900.0, 890.0, 50.0, "n", null, label = "roof NE corner", pixelU = 0.25, pixelV = -0.1)
-        val x = r.copy(user = r.user.copy(tags = listOf("portal", "timber"), voiceNoteFile = "${"20261206_192530"}_VOICE.m4a"), points = listOf(p))
+        val x = r.copy(user = r.user.copy(tags = listOf("portal", "timber"), voiceNoteFile = "${"20261206_192530"}_VOICE.m4a", group = "g1", groupAngleDeg = -30.0), points = listOf(p))
         val back = CaptureJson.decode(CaptureJson.encode(x))
         assertEquals(x, back)
         assertEquals(emptyList<String>(), CaptureJson.decode(CaptureJson.encode(r)).user.tags)
