@@ -7,8 +7,10 @@ plugins {
 }
 
 // ---- Versioning -------------------------------------------------------------------------------
-val appVersionName = "0.1.0"
-val appVersionCode = 1
+// CI builds get an ever-increasing versionCode (needed for in-app updates); local builds stay at 1.
+val ciRun = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+val appVersionName = if (ciRun != null) "0.2.$ciRun" else "0.2.0-local"
+val appVersionCode = if (ciRun != null) ciRun + 1 else 1
 
 // ---- Signing: secrets come ONLY from keystore.properties (gitignored) or environment variables ----
 // keystore.properties keys: storeFile, storePassword, keyAlias, keyPassword
@@ -36,6 +38,8 @@ android {
         versionCode = appVersionCode
         versionName = appVersionName
         buildConfigField("String", "APP_NAME", "\"Field Survey Camera\"")
+        // Where "Check for update" looks (rolling release published by CI; needs a public repository).
+        buildConfigField("String", "UPDATE_BASE_URL", "\"https://github.com/SupremeVerminLabs/FieldSurveyCamera/releases/download/latest\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

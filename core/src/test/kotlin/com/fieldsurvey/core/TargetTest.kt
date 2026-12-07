@@ -134,7 +134,7 @@ class TargetTest {
         assertEquals(37 to -122, HgtTiles.parseName("N37W122.hgt"))
         assertEquals(-34 to 18, HgtTiles.parseName("s34e018.HGT"))
         assertNull(HgtTiles.parseName("notatile.hgt"))
-        val dir = createTempDir()
+        val dir = kotlin.io.path.createTempDirectory("hgt").toFile()
         try {
             // a tiny synthetic 3x3 "tile" is not a real SRTM size, so build a 1201x1201 (3 arc-second) one with a gradient
             val n = 1201
@@ -153,7 +153,7 @@ class TargetTest {
     }
 
     @Test fun hgtVoidsAreNull() {
-        val dir = createTempDir()
+        val dir = kotlin.io.path.createTempDirectory("hgt").toFile()
         try {
             val n = 1201
             val buf = ByteBuffer.allocate(n * n * 2)

@@ -95,6 +95,9 @@ private fun SettingsTab(c: AppContainer) {
     var camHeight by remember { mutableStateOf(String.format(Locale.ROOT, "%.2f", s.cameraHeightM)) }
     var targetElev by remember { mutableStateOf(s.knownTargetElevationM?.let { String.format(Locale.ROOT, "%.0f", it) } ?: "") }
     var tiles by remember { mutableStateOf(c.targets.tileNames()) }
+    var updateBusy by remember { mutableStateOf(false) }
+    var updateMsg by remember { mutableStateOf<String?>(null) }
+    var available by remember { mutableStateOf<com.fieldsurvey.app.update.UpdateInfo?>(null) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val importTiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
         if (uris.isNotEmpty()) scope.launch {
@@ -220,6 +223,38 @@ private fun SettingsTab(c: AppContainer) {
             Text("Get 1 arc-second SRTM / NASADEM tiles named like N38W121.hgt (zipped is fine) for your area from e.g. USGS EarthExplorer, " +
                 "OpenTopography or viewfinderpanoramas.org, copy them to the phone, then import. Heights are metres above sea level.", fontSize = 11.sp)
         }
+
+        Header("Updates (testing)")
+        Text("Installed: ${com.fieldsurvey.app.BuildConfig.VERSION_NAME} (build ${com.fieldsurvey.app.BuildConfig.VERSION_CODE}). " +
+            "Checks the newest CI build on GitHub; uses the network only when you press the button.", fontSize = 11.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Button(enabled = !updateBusy, onClick = {
+                updateBusy = true; updateMsg = "Checking…"; available = null
+                scope.launch {
+                    when (val r = withContext(Dispatchers.IO) { c.updater.check() }) {
+                        is com.fieldsurvey.app.update.UpdateCheck.Available -> { available = r.info; updateMsg = "Build ${r.info.versionCode} (${r.info.versionName}) is available" + (if (r.info.signing == "debug") " — debug-signed" else "") }
+                        is com.fieldsurvey.app.update.UpdateCheck.UpToDate -> updateMsg = "Up to date (latest is build ${r.info.versionCode})"
+                        is com.fieldsurvey.app.update.UpdateCheck.Failed -> updateMsg = r.message
+                    }
+                    updateBusy = false
+                }
+            }) { Text("Check for update") }
+            if (available != null) Button(enabled = !updateBusy, onClick = {
+                if (!c.updater.canInstall()) { updateMsg = "Allow this app to install updates, then press again"; c.updater.openInstallPermissionSettings(); return@Button }
+                updateBusy = true
+                scope.launch {
+                    val problem = withContext(Dispatchers.IO) {
+                        try {
+                            val apk = c.updater.download { p -> updateMsg = "Downloading ${(p * 100).toInt()}%" }
+                            c.updater.verify(apk) ?: run { c.updater.install(apk); null }
+                        } catch (e: Exception) { "Update failed: ${e.message}" }
+                    }
+                    updateMsg = problem ?: "Handing over to Android's installer…"
+                    updateBusy = false
+                }
+            }) { Text("Download & install") }
+        }
+        updateMsg?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary) }
 
         Header("Archive copy (optional)")
         Text(if (s.archiveTreeUri.isBlank()) "Off. Photos live in the app's private storage only." else "Copying each new capture to: ${Uri.parse(s.archiveTreeUri).lastPathSegment}", fontSize = 12.sp)

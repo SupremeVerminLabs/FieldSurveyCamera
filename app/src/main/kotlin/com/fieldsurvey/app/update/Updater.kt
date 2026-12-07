@@ -1,0 +1,136 @@
+package com.fieldsurvey.app.update
+
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
+import android.widget.Toast
+import com.fieldsurvey.app.BuildConfig
+import com.fieldsurvey.app.data.DiagnosticLog
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+
+data class UpdateInfo(val versionCode: Int, val versionName: String, val commit: String?, val signing: String?)
+
+sealed interface UpdateCheck {
+    data class Available(val info: UpdateInfo) : UpdateCheck
+    data class UpToDate(val info: UpdateInfo) : UpdateCheck
+    data class Failed(val message: String) : UpdateCheck
+}
+
+/**
+ * Testing convenience: fetches the newest CI build from the repository's rolling "latest" GitHub release and hands it to the
+ * system installer. Network is used ONLY when the user presses the button. Android itself refuses an update signed with a
+ * different key, so the downloaded APK's certificate is compared with the installed one first to give a clear message.
+ */
+class Updater(private val context: Context) {
+    private val base = BuildConfig.UPDATE_BASE_URL.trimEnd('/')
+
+    private fun open(url: String): HttpURLConnection {
+        var u = URL(url)
+        repeat(5) {
+            val c = (u.openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = false; connectTimeout = 15_000; readTimeout = 30_000
+                setRequestProperty("User-Agent", "FieldSurveyCamera/${BuildConfig.VERSION_NAME}")
+            }
+            when (c.responseCode) {
+                in 300..399 -> { val loc = c.getHeaderField("Location"); c.disconnect(); u = URL(u, loc) }
+                else -> return c
+            }
+        }
+        throw java.io.IOException("Too many redirects")
+    }
+
+    fun check(): UpdateCheck = try {
+        val c = open("$base/version.json")
+        if (c.responseCode == 404) UpdateCheck.Failed("No 'latest' release found (is the repository public, and has CI published a build?)")
+        else if (c.responseCode != 200) UpdateCheck.Failed("Server answered HTTP ${c.responseCode}")
+        else {
+            val j = Json.parseToJsonElement(c.inputStream.bufferedReader().use { it.readText() }) as JsonObject
+            val info = UpdateInfo(
+                j["versionCode"]?.jsonPrimitive?.intOrNull ?: 0, j["versionName"]?.jsonPrimitive?.contentOrNull ?: "?",
+                j["commit"]?.jsonPrimitive?.contentOrNull, j["signing"]?.jsonPrimitive?.contentOrNull)
+            if (info.versionCode > BuildConfig.VERSION_CODE) UpdateCheck.Available(info) else UpdateCheck.UpToDate(info)
+        }
+    } catch (e: Exception) { UpdateCheck.Failed("Could not check: ${e.javaClass.simpleName}: ${e.message}") }
+
+    /** Downloads the APK; returns the file or throws with a readable message. */
+    fun download(onProgress: (Float) -> Unit): File {
+        val dir = File(context.cacheDir, "update").apply { deleteRecursively(); mkdirs() }
+        val out = File(dir, "update.apk")
+        val c = open("$base/FieldSurveyCamera-latest.apk")
+        if (c.responseCode != 200) throw java.io.IOException("Download failed: HTTP ${c.responseCode}")
+        val total = c.contentLengthLong
+        c.inputStream.use { input -> out.outputStream().use { o ->
+            val buf = ByteArray(64 * 1024); var done = 0L
+            while (true) { val n = input.read(buf); if (n < 0) break; o.write(buf, 0, n); done += n; if (total > 0) onProgress(done.toFloat() / total) }
+        } }
+        return out
+    }
+
+    private fun certs(info: PackageInfo?): Set<String> =
+        info?.signingInfo?.apkContentsSigners?.map { MessageDigest.getInstance("SHA-256").digest(it.toByteArray()).joinToString("") { b -> "%02x".format(b) } }?.toSet() ?: emptySet()
+
+    /** null if the APK can be installed over this app, else the reason it cannot. */
+    fun verify(apk: File): String? {
+        val pm = context.packageManager
+        val archive = pm.getPackageArchiveInfo(apk.path, PackageManager.GET_SIGNING_CERTIFICATES) ?: return "Downloaded file is not a valid APK"
+        if (archive.packageName != context.packageName) return "APK is for ${archive.packageName}, not ${context.packageName}"
+        val installed = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+        if (certs(archive) != certs(installed)) return "The new build is signed with a different key than the installed app, so Android will refuse it. " +
+            "This happens until the release key is set up in GitHub (see docs/BUILDING.md); one uninstall + install is then needed " +
+            "(export or archive your photos first: uninstalling deletes app-private photos)."
+        if (archive.longVersionCode <= installed.longVersionCode) return "The download is not newer than the installed version"
+        return null
+    }
+
+    fun canInstall(): Boolean = context.packageManager.canRequestPackageInstalls()
+
+    fun openInstallPermissionSettings() {
+        context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    /** Streams the APK into a PackageInstaller session; Android then asks the user to confirm. */
+    fun install(apk: File) {
+        val installer = context.packageManager.packageInstaller
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply { setAppPackageName(context.packageName) }
+        val id = installer.createSession(params)
+        installer.openSession(id).use { s ->
+            s.openWrite("update.apk", 0, apk.length()).use { o -> apk.inputStream().use { it.copyTo(o) }; s.fsync(o) }
+            val pi = PendingIntent.getBroadcast(context, id, Intent(context, InstallResultReceiver::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
+            s.commit(pi.intentSender)
+        }
+    }
+}
+
+/** Receives the installer's status; forwards the system confirmation screen to the user. */
+class InstallResultReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        when (val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                @Suppress("DEPRECATION")
+                val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
+                confirm?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)?.let { context.startActivity(it) }
+            }
+            PackageInstaller.STATUS_SUCCESS -> DiagnosticLog.add("Update installed")
+            else -> {
+                val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "status $status"
+                DiagnosticLog.add("Update install failed: $msg")
+                Toast.makeText(context, "Update failed: $msg", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+}
