@@ -4,13 +4,14 @@ Verification levels (strongest evidence listed last in each row; nothing is clai
 
 | Code | Meaning |
 |---|---|
-| **U** | Covered by `:core` JUnit tests (164 tests, synthetic vectors). Run by CI on every push. |
+| **U** | Covered by `:core` JUnit tests (196 tests, synthetic vectors). Run by CI on every push. |
 | **C** | Compiled and packaged by CI (`:app:assembleRelease`). Says nothing about runtime behaviour. |
-| **E** | Covered by an instrumented test on a **generic API 34 x86_64 emulator** in CI (16 tests). Real Android framework code, but not the S22+, not Android 16, no real camera/GPS/sensors. |
+| **E** | Covered by an instrumented test on a **generic API 34 x86_64 emulator** in CI (19 tests, incl. 3 screenshot runs). Real Android framework code, but not the S22+, not Android 16, no real camera/GPS/sensors. |
 | **D** | Verified on the physical S22+ (see `DEVICE_CHECKLIST.md`). **Nothing is at this level yet.** |
 
-Evidence as of commit `42f31cc` (GitHub Actions run 47752335511): `:core:test` passed, release APK built
-(`FieldSurveyCamera-v0.1.0-1-release.apk`, debug-signed), 16 emulator tests passed, 0 failed, 0 skipped, no Kotlin compiler warnings.
+Evidence as of commit `3f4cd79` (GitHub Actions run 47768656491): `:core:test` passed (196), release APK built (build 10, debug-signed)
+and published to the rolling `latest` release, 19 emulator tests passed (0 failed, 0 skipped), emulator screenshots of camera
+(portrait + landscape), settings and gallery reviewed. First device run (build 1) by the user: app works, capture works, MSL altitude correct.
 Later commits: check the newest run, not this line.
 
 | Feature | Status | Level | Notes |
@@ -35,7 +36,7 @@ Later commits: check the newest run, not this line.
 | JSON sidecar (schema v1) | implemented | U, E | Round trip exact on emulator. |
 | Overlay copy `_HUD.jpg` (separate file, original untouched) | implemented | E | Dimensions, darkened text region, original bytes unchanged checked. Visual quality has not been looked at by a human. |
 | Overlay presets Original/Minimal/Survey/Detailed + custom editor | implemented | U, C | Layout logic U; editor UI C. |
-| Live HUD (same code path as the record) | implemented | C | Not seen running. |
+| Live HUD text in the chosen HUD style (same OverlayLayout as saved copies) | implemented | U, E | Seen in emulator screenshots; HUD style now changes the live text (the 0.1.0 'Minimal did nothing' report). |
 | Gallery (search, sort, project filter, multi-select, batch export, delete) | implemented | C | Not seen running. |
 | Detail screen (edit title/notes/project, recalibrate one photo) | implemented | C | |
 | Settings + calibration (quick heading offset, zero elevation) | implemented | C | |
@@ -48,3 +49,15 @@ Later commits: check the newest run, not this line.
 | Stable release signing | **not done** | — | Signing secrets were not set in GitHub (command denied by the sandbox policy). APK is debug-signed. See `BUILDING.md`. |
 | Windows companion tool | deferred | — | Out of scope for this pass; data is portable (JSON/CSV/KML/GeoJSON/EXIF). |
 | MSL (geoid) altitude | implemented | U, E, C | Stored separately from ellipsoid height; EXIF altitude written only from MSL (E). Platform conversion (`AltitudeConverter`, API 34+) is C only. |
+| Heading tape, artificial horizon/pitch ladder, reticles (simple/wire/degree rings), grid | implemented | E | Rendered in emulator screenshots; angular scale depends on the lens FOV reported by Camera2 (unverified on S22+). |
+| Lens handover while zooming (logical multi-camera zoom, or app-side lens switching with frozen frame) | implemented | U, C | Zoom planning/hysteresis unit tested. Which mode the S22+ uses, and smoothness, need the device (Diagnostics lists every lens). |
+| Lens chips / manual lens lock | implemented | C | |
+| Pro controls: ISO, shutter, manual focus (∞ lock), white balance, EV | implemented | C | Via Camera2 request options; needs MANUAL_SENSOR. Device behaviour untested. |
+| Tap focus, long-press AE/AF lock, timer 3/10 s, flash off/auto/on, torch, volume-key shutter | implemented | C | |
+| Per-lens resolution list (native modes first, scaled, crops labelled) | implemented | U, C | Classification unit tested; whether the S22+ offers 50 MP to CameraX is unknown. |
+| Faster shutter: minimize-latency mode, early release, background HUD copy/archive, adaptive metadata wait, timing log | implemented | C | Diagnostics log shows press→frame / metadata / save times per photo. |
+| Camera settings in the record (lens, equiv. focal, exposure/focus mode, WB, flash, capture mode) | implemented | U | Additive JSON keys. |
+| Crosshair target estimate: ground plane, known elevation, SRTM terrain, triangulation (+ uncertainty) | implemented, off by default | U, C | Maths unit tested with synthetic terrain; post-processing in the photo detail screen; optional live HUD line. |
+| Terrain tile import (.hgt or .zip) | implemented | U (reader), C (import) | |
+| Target estimate in CSV / KML / GeoJSON (labelled ESTIMATED) | implemented | U | |
+| In-app "Check for update" (rolling GitHub release) | implemented | C | Release publishing verified in CI. Needs a public repo and a stable signing key to actually update (see BUILDING). |

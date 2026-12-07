@@ -56,6 +56,24 @@ Use a sighting you trust: a surveyed target, or a compass/map bearing to a dista
 - [ ] GeoJSON loads in QGIS / geojson.io.
 - [ ] Overlay HUD JPEG: text legible, correct values, correct upright orientation in all four device rotations.
 
+## J. Camera controls (new)
+- [ ] Diagnostics › Camera: copy the lens list (ids, focal lengths, zoom ranges, "Zoom mode"). Report it.
+- [ ] Pinch from the widest to the longest zoom: lens handover is smooth (logical mode) or shows a brief frozen frame (switched mode). Records show the lens label.
+- [ ] Lens chips 0.6/1×/3× jump correctly; PRO › Lens locks a lens.
+- [ ] PRO: ISO, shutter, focus (∞ button), WB each visibly change the preview; the record lists the manual values.
+- [ ] Resolution per lens in Settings: try the native 12 MP and (if offered) 50 MP; check the saved JPEG size and the shutter delay (Diagnostics log line "timing:").
+- [ ] Long-press: AE/AF LOCK shown and held. Timer 3/10 s. Volume keys take a photo. Flash auto/on.
+- [ ] HUD style Minimal/Survey/Detailed changes the live HUD text and the photo preview. Heading tape and horizon agree with the numbers.
+
+## K. Crosshair coordinates (new, off by default)
+- [ ] Settings › Crosshair coordinates: enable. In a photo's detail screen, Ground plane on a close-up of the ground 3–10 m away (camera height measured): compare with a tape measure / map.
+- [ ] Known elevation: photograph a summit whose height is on a topo map; compare the estimate with the map position.
+- [ ] Import an SRTM tile for your area; Terrain estimate of a ridge; compare with the map. Note the ± value.
+- [ ] Triangulate: photograph the same feature from two spots 100 m+ apart.
+
+## L. Updates (after the repo is public and the signing key is set)
+- [ ] Settings › Updates › Check for update finds the newest build; Download & install hands over to Android's installer; photos survive the update.
+
 ## I. Stability
 - [ ] 15 minutes of continuous camera use with the screen on: no crash, no heating warning, HUD keeps updating.
 - [ ] Background/foreground the app several times: camera re-binds, HUD resumes, GPS resumes.

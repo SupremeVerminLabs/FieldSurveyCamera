@@ -21,7 +21,12 @@ Written from the actual state of the code and evidence, not from intent.
   stale or no fix; the record then says so.
 * Orientation older than 1 s relative to the capture instant is flagged STALE. Samples more than 200 ms apart are never interpolated.
 * Stills are rotated by how the phone is held. Exactly at ±45° the previous orientation is kept (10° hysteresis); flat on a table the last orientation is kept.
-* Only the main rear camera is supported. Ultra-wide/telephoto/front cameras are not selectable. Digital zoom is recorded in the record.
+* Rear cameras only. Lens handover is seamless only if the phone exposes a logical multi-camera to apps; otherwise the app switches
+  lenses itself, which briefly shows a frozen frame (~0.3–0.8 s). The record stores lens, equivalent focal length and zoom.
+* Crosshair target estimates are dominated by compass error (±3° ≈ ±50 m per km of range) and, for ground-plane/known-elevation,
+  by the camera-height/altitude inputs. Terrain estimates are only as good as the imported SRTM tiles (~30 m posting, ~5–10 m vertical).
+  Geodesy is a local WGS84 approximation (fine to tens of km). Estimates are stored separately and dropped if the photo is recalibrated.
+* Manual ISO/shutter need the camera's MANUAL_SENSOR capability; EV compensation is ignored while they are manual.
 
 ## Storage and data safety
 * Photos live in the app-private folder and are deleted on uninstall. Updating the app requires the **same signing key** as the installed build.
@@ -35,7 +40,8 @@ Written from the actual state of the code and evidence, not from intent.
 * High-resolution mode disables zero-shutter-lag and may make capture slower.
 
 ## Product gaps
-* UI uses plain text buttons (no icon set) and has not been polished or user-tested.
+* UI uses text chips and a few hand-drawn icons (no icon library, to keep the APK small); reviewed only via emulator screenshots.
 * Instrumented tests run on an API 34 emulator without a real camera, GPS or rotation sensor.
-* No Windows tool, no cloud, no map view, no import.
+* No Windows tool, no cloud, no map view.
+* "Check for update" is the only network use. It needs the repository to be public and every build signed with the same key.
 * Compose, lifecycle and activity libraries are pinned to older versions because the newer ones require AGP 9.1+ / compileSdk 37.

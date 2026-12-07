@@ -76,7 +76,7 @@ last-known location), `UNAVAILABLE`. `CORRECTED` is reserved for derived values.
 gps_altitude_m, gps_altitude_msl_m, gps_horizontal_accuracy_m, gps_vertical_accuracy_m, magnetic_bearing_raw_deg, true_bearing_raw_deg,
 magnetic_bearing_corrected_deg, true_bearing_corrected_deg, bearing_status, declination_deg, elevation_raw_deg,
 elevation_corrected_deg, roll_raw_deg, roll_corrected_deg, compass_accuracy, sync_method, timing_uncertainty_ms, camera_id,
-width_px, height_px, project, title, notes`. CRLF line endings; fields quoted per RFC 4180; empty cell = not available.
+width_px, height_px, project, title, notes, target_method, target_latitude, target_longitude, target_altitude_msl_m, target_range_m, target_uncertainty_m`. CRLF line endings; fields quoted per RFC 4180; empty cell = not available.
 
 ## EXIF written into the JPEG (convenience only)
 
@@ -84,3 +84,13 @@ width_px, height_px, project, title, notes`. CRLF line endings; fields quoted pe
 (**only** the mean-sea-level value, because EXIF defines GPSAltitude relative to sea level; omitted when only the ellipsoid height exists), and
 `GPSImgDirection` (+ref `T` or `M`) **only when the bearing was `measured` and not stale**. For a last-known fix the GPS
 date/time stamps are the **fix** time, so its age is visible from EXIF alone. Recalibration does not rewrite EXIF.
+
+## Additions after the first pass (all optional; older readers ignore them, older sidecars read as null)
+
+`camera`: `lens_label`, `equivalent_focal_mm`, `exposure_mode` (auto/manual), `focus_mode` (auto/locked/manual),
+`focus_distance_diopters` (manual focus; 0 = infinity), `white_balance`, `flash_mode`, `capture_mode` (minimize_latency/maximize_quality).
+
+`target_estimate` (or `null`): an **estimate** of where the crosshair pointed, computed after capture, never a measurement:
+`method` (ground_plane / known_elevation / terrain / triangulation), `latitude`, `longitude`, `altitude_msl_m`, `slant_range_m`,
+`horizontal_range_m`, `uncertainty_m` (rough 1-sigma horizontal radius), `note` (inputs used), `computed_utc_iso`, `status` = "estimated".
+It is removed automatically when the photo's calibration offsets change, because it was derived from the old corrected angles.

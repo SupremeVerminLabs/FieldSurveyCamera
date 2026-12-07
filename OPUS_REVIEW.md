@@ -111,3 +111,20 @@ below are ones I found or confirmed by reading the code, not from the brief.
 4. R2: ZIP/SAF/share on device, large selections.
 5. Signing: set the four GitHub secrets or build locally (user decision).
 6. Optional: "recover .part" action; API 36 emulator leg; UNKNOWN-timestamp-source conversion via the MONOTONIC offset if the S22+ turns out not to report REALTIME.
+
+
+---
+
+# Opus pass 2 (after first device test)
+
+User feedback from the S22+ (build 1): app works; "Minimal setting didn't change anything"; capture feels slow; wants polished GUI, wider
+camera control (lens handover + manual), crosshair coordinates (low priority, off by default, post-processed unless live is enabled),
+and an in-app update button.
+
+Root causes found: "Minimal" only selected the auto-rendered `_HUD.jpg` (nothing visible changed); that render, plus high-res mode, MAXIMIZE_QUALITY
+and a fixed 400 ms metadata wait, all ran before the shutter was released.
+
+Done (evidence: CI run 47768656491, 196 core tests, 19 emulator tests, screenshots reviewed): see FEATURE_STATUS rows added in this pass.
+
+Open (device needed): which zoom mode the S22+ exposes; manual-control behaviour; 50 MP availability; real shutter timings (Diagnostics log
+"timing:" lines); target estimate accuracy in the field; updater end-to-end (needs public repo + signing secrets).

@@ -5,7 +5,8 @@ together with a measurement record (position, **camera-axis** bearing, elevation
 Inspired by the measurement functions of iOS Theodolite; built for a Galaxy S22+ on Android 16 (minSdk 31).
 
 > **Status honesty:** see `docs/FEATURE_STATUS.md` for exactly what has been verified and how. In short: the measurement logic
-> (`:core`) is unit tested; the Android layer (`:app`) has been built by CI but has **not** been tested on a device.
+> (`:core`) is unit tested; the Android layer (`:app`) is built and smoke/instrumentation-tested on an emulator by CI, and the first build was run
+> on the S22+ by the user. Most camera/sensor behaviour still needs the device checklist.
 
 ## Modules
 * `core/` — pure Kotlin: pose maths, calibration, sensor history/timing, location policy, EXIF string/geometry helpers,
