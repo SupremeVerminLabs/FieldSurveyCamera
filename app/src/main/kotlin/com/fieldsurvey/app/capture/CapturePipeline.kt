@@ -173,8 +173,11 @@ class CapturePipeline(
             DiagnosticLog.add("EXIF write failed for $base: ${e.message}")
         }
         record = record.copy(image = record.image.copy(sizeBytes = part.length()), user = record.user.copy(tags = tags, group = group?.first, groupAngleDeg = group?.second))
+        // Equivalent focal length: the engine's lens model × digital zoom. Under a logical multi-camera the HAL may have switched the
+        // physical lens; CameraX's zoom ratio is defined relative to the logical camera's 1x, so the product is still the effective
+        // focal length. The per-capture LENS_FOCAL_LENGTH is recorded separately (camera.focalLengthMm) for cross-checking.
         frame.settings.equivalentFocalMm?.let { eq ->
-            val (h, v) = com.fieldsurvey.core.ViewGeometry.fovForImage(eq, record.image.uprightWidthPx, record.image.uprightHeightPx)
+            val (h, v) = com.fieldsurvey.core.ViewGeometry.fovForImage(eq, record.image.uprightWidthPx, record.image.uprightHeightPx, frame.sensorAspect)
             record = record.copy(camera = record.camera.copy(horizontalFovDeg = h, verticalFovDeg = v))
         }
 

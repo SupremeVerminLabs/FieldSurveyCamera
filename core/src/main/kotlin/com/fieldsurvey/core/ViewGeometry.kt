@@ -18,18 +18,30 @@ data class FootprintCorner(val latitude: Double, val longitude: Double, val clip
  * (pinhole) lens model; real lenses are distortion-corrected by the phone, residual error is typically under 1 % of the field.
  */
 object ViewGeometry {
-    /** (horizontal, vertical) field of view of the upright image from the 35 mm-equivalent focal length (diagonal-based). */
-    fun fovForImage(equivalentFocalMm: Double, uprightWidth: Int, uprightHeight: Int): Pair<Double, Double> {
-        val diag = hypot(uprightWidth.toDouble(), uprightHeight.toDouble())
-        val wMm = LensMath.FULL_FRAME_DIAGONAL_MM * uprightWidth / diag
-        val hMm = LensMath.FULL_FRAME_DIAGONAL_MM * uprightHeight / diag
-        return LensMath.fovDeg(equivalentFocalMm, wMm) to LensMath.fovDeg(equivalentFocalMm, hMm)
+    /**
+     * (horizontal, vertical) field of view of the upright image from the 35 mm-equivalent focal length.
+     *
+     * The equivalent focal length is defined on the SENSOR diagonal. An image whose aspect differs from the sensor's is a crop of
+     * the sensor (e.g. 16:9 from a 4:3 sensor), so it keeps the sensor's field along the uncropped side and loses field along the
+     * other. [sensorAspect] = sensor long side / short side; when null the image is assumed to be the whole sensor.
+     */
+    fun fovForImage(equivalentFocalMm: Double, uprightWidth: Int, uprightHeight: Int, sensorAspect: Double? = null): Pair<Double, Double> {
+        val landscape = uprightWidth >= uprightHeight
+        val longPx = maxOf(uprightWidth, uprightHeight).toDouble(); val shortPx = minOf(uprightWidth, uprightHeight).toDouble()
+        val imgAspect = longPx / shortPx
+        val sa = sensorAspect?.takeIf { it > 0 } ?: imgAspect
+        // sensor long/short sides on the 35 mm-equivalent focal plane
+        val sensorLongMm = LensMath.FULL_FRAME_DIAGONAL_MM * sa / hypot(sa, 1.0)
+        val sensorShortMm = LensMath.FULL_FRAME_DIAGONAL_MM / hypot(sa, 1.0)
+        // crop: the image is the largest centred rectangle of its aspect inside the sensor
+        val longMm: Double; val shortMm: Double
+        if (imgAspect >= sa) { longMm = sensorLongMm; shortMm = sensorLongMm / imgAspect }      // wider than the sensor: full long side
+        else { shortMm = sensorShortMm; longMm = sensorShortMm * imgAspect }                  // squarer than the sensor: full short side
+        val hFov = LensMath.fovDeg(equivalentFocalMm, if (landscape) longMm else shortMm)
+        val vFov = LensMath.fovDeg(equivalentFocalMm, if (landscape) shortMm else longMm)
+        return hFov to vFov
     }
 
-    /**
-     * Bearing (deg, same reference as [bearingDeg]) and elevation (deg) of the ray through image point (u, v) for a camera
-     * pointing at [bearingDeg]/[elevationDeg] with [rollDeg] (clockwise as seen by the photographer positive).
-     */
     private class Basis(val f: DoubleArray, val right: DoubleArray, val up: DoubleArray)
 
     private fun basis(bearingDeg: Double, elevationDeg: Double, rollDeg: Double): Basis {

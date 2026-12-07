@@ -23,6 +23,30 @@ class ViewGeometryTest {
         assertEquals(v, hp, 1e-9); assertEquals(h, vp, 1e-9)
     }
 
+    @Test fun cropKeepsTheSensorsHorizontalFieldAndLosesVertical() {
+        // 4:3 sensor whose full frame is 4000x3000; a 16:9 "crop" size 4000x2250 shares the sensor width, so its horizontal
+        // field of view is unchanged and only the vertical shrinks. The equivalent focal length is defined on the sensor diagonal.
+        val eq = 23.0
+        val (hFull, vFull) = ViewGeometry.fovForImage(eq, 4000, 3000, sensorAspect = 4.0 / 3.0)
+        val (hCrop, vCrop) = ViewGeometry.fovForImage(eq, 4000, 2250, sensorAspect = 4.0 / 3.0)
+        assertEquals(hFull, hCrop, 1e-9)
+        assertTrue("$vCrop should be < $vFull", vCrop < vFull)
+        // exact: the crop's half-height is (2250/3000) of the sensor's half-height on the focal plane
+        val sensorDiagMm = LensMath.FULL_FRAME_DIAGONAL_MM
+        val sensorHmm = sensorDiagMm * 3.0 / 5.0
+        assertEquals(LensMath.fovDeg(eq, sensorHmm * 2250.0 / 3000.0), vCrop, 1e-9)
+        // without a sensor aspect the old (diagonal-of-image) assumption is used, which is only right for uncropped images
+        val (h0, _) = ViewGeometry.fovForImage(eq, 4000, 3000)
+        assertEquals(hFull, h0, 1e-9)
+    }
+
+    @Test fun cropOfAPortraitImageUsesTheSensorsLongSide() {
+        val eq = 23.0
+        val (hP, vP) = ViewGeometry.fovForImage(eq, 2250, 4000, sensorAspect = 4.0 / 3.0)     // upright portrait 9:16 crop
+        val (hL, vL) = ViewGeometry.fovForImage(eq, 4000, 2250, sensorAspect = 4.0 / 3.0)
+        assertEquals(hL, vP, 1e-9); assertEquals(vL, hP, 1e-9)
+    }
+
     // ---- pixel -> direction ------------------------------------------------------------------------------------------
     @Test fun centreAndEdgesWithoutRoll() {
         val c = ViewGeometry.direction(100.0, 0.0, 0.0, 60.0, 40.0, 0.0, 0.0)

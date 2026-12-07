@@ -77,6 +77,8 @@ class CapturedFrame(
     val requestedResolution: String,
     val sensorOrientationDeg: Int?,
     val settings: FrameCameraSettings,
+    /** Sensor long/short side ratio of the camera that took the frame (for crop-aware field of view). */
+    val sensorAspect: Double?,
 )
 
 /** One rear camera CameraX can open, with the facts the UI and records need. */
@@ -579,7 +581,12 @@ class CameraEngine(private val context: Context) {
         val f = lens.spec.focalLengthMm * digital
         val long = maxOf(lens.spec.sensorWidthMm, lens.spec.sensorHeightMm)
         val short = minOf(lens.spec.sensorWidthMm, lens.spec.sensorHeightMm)
-        return LensMath.fovDeg(f, long) to LensMath.fovDeg(f, short)
+        // a 16:9 (or other) capture size is a crop of the sensor: the long side keeps its field, the short side loses some
+        val res = _state.value.resolution?.size
+        val imgAspect = res?.let { maxOf(it.width, it.height).toDouble() / minOf(it.width, it.height) } ?: (long / short)
+        val cropShort = if (imgAspect > long / short) long / imgAspect else short
+        val cropLong = if (imgAspect < long / short) short * imgAspect else long
+        return LensMath.fovDeg(f, cropLong) to LensMath.fovDeg(f, cropShort)
     }
 
     // ---- capture --------------------------------------------------------------------------------------------------
@@ -623,6 +630,7 @@ class CameraEngine(private val context: Context) {
                         requestedResolution = sizeLabel,
                         sensorOrientationDeg = sensorOrientationDeg,
                         settings = settings,
+                        sensorAspect = currentLens?.spec?.let { maxOf(it.sensorWidthMm, it.sensorHeightMm) / minOf(it.sensorWidthMm, it.sensorHeightMm) },
                     )
                 } catch (e: Exception) {
                     onFailure("Capture processing failed: ${e.message}")
