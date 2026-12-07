@@ -1,0 +1,190 @@
+package com.fieldsurvey.app.ui
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.fieldsurvey.app.AppContainer
+import com.fieldsurvey.app.export.ExportKind
+import com.fieldsurvey.app.overlay.OverlayOutcome
+import com.fieldsurvey.app.overlay.OverlayRenderer
+import com.fieldsurvey.core.CalibrationOffsets
+import com.fieldsurvey.core.CaptureRecord
+import com.fieldsurvey.core.UserSection
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Locale
+
+@Composable
+fun DetailScreen(c: AppContainer, record: CaptureRecord, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val settings by c.settings.state.collectAsStateWithLifecycle()
+    val exports = rememberExportActions(c)
+    val base = c.repository.baseOf(record)
+
+    var presetName by remember { mutableStateOf("Original") }
+    var presetMenu by remember { mutableStateOf(false) }
+    var title by remember(record.captureId) { mutableStateOf(record.user.title ?: "") }
+    var notes by remember(record.captureId) { mutableStateOf(record.user.notes ?: "") }
+    var project by remember(record.captureId) { mutableStateOf(record.user.project ?: "") }
+    var calH by remember(record.calibration.offsets) { mutableStateOf(fmt(record.calibration.offsets.headingDeg)) }
+    var calE by remember(record.calibration.offsets) { mutableStateOf(fmt(record.calibration.offsets.elevationDeg)) }
+    var calR by remember(record.calibration.offsets) { mutableStateOf(fmt(record.calibration.offsets.rollDeg)) }
+    var status by remember { mutableStateOf<String?>(null) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var overlayVersion by remember { mutableStateOf(0) }
+
+    val config = settings.overlayByName(presetName)
+    val preview by produceState<android.graphics.Bitmap?>(null, record, presetName, overlayVersion) {
+        value = withContext(Dispatchers.IO) {
+            val f = c.storage.original(base)
+            if (config.isOriginal) ImageLoading.loadUpright(f, record.image.exifOrientation, 1600)
+            else OverlayRenderer.renderPreview(f, record, config, 1600)
+        }
+    }
+
+    Surface {
+        Column(Modifier.safeDrawingPadding().padding(8.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onBack) { Text("Back") }
+                TextButton({ confirmDelete = true }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            }
+            preview?.let { Image(it.asImageBitmap(), record.originalFilename, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp)) }
+                ?: Text(if (c.storage.original(base).exists()) "Loading image…" else "Original image file is missing", fontSize = 12.sp)
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column {
+                    TextButton({ presetMenu = true }) { Text("Overlay preview: $presetName") }
+                    DropdownMenu(presetMenu, { presetMenu = false }) {
+                        settings.allOverlays.forEach { o -> DropdownMenuItem(text = { Text(o.name) }, onClick = { presetName = o.name; presetMenu = false }) }
+                    }
+                }
+                TextButton(
+                    enabled = !config.isOriginal,
+                    onClick = {
+                        scope.launch {
+                            val r = withContext(Dispatchers.IO) { c.overlays.render(base, record, config) }
+                            status = when (r) { is OverlayOutcome.Ok -> "Wrote ${base}_HUD.jpg (original untouched)"; is OverlayOutcome.Failed -> "Overlay failed: ${r.message}" }
+                            overlayVersion++
+                        }
+                    },
+                ) { Text("Save HUD copy") }
+            }
+            Text("Preview is for viewing only. 'Save HUD copy' writes a new _HUD.jpg; the original and its record are never altered by overlays.", fontSize = 11.sp)
+            status?.let { Text(it, color = MaterialTheme.colorScheme.secondary, fontSize = 12.sp) }
+
+            Text(RecordText.describe(record), fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 14.sp)
+            TextButton({
+                (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("capture metadata", RecordText.describe(record)))
+                Toast.makeText(ctx, "Metadata copied", Toast.LENGTH_SHORT).show()
+            }) { Text("Copy metadata as text") }
+
+            Text("Title, notes, project", style = MaterialTheme.typography.titleSmall)
+            OutlinedTextField(title, { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(project, { project = it }, label = { Text("Project") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(notes, { notes = it }, label = { Text("Notes") }, modifier = Modifier.fillMaxWidth())
+            Button({
+                scope.launch {
+                    val updated = record.withUser(UserSection(title.takeIf { it.isNotBlank() }, notes.takeIf { it.isNotBlank() }, project.takeIf { it.isNotBlank() }))
+                    runCatching { c.repository.save(updated) }.onSuccess { status = "Saved" }.onFailure { status = "Save failed: ${it.message}" }
+                }
+            }) { Text("Save text fields") }
+
+            Text("Calibration offsets (degrees) for THIS photo", style = MaterialTheme.typography.titleSmall)
+            Text("Raw sensor values are kept; only the corrected values change. The JPEG's embedded EXIF direction is not rewritten — the JSON record is authoritative.", fontSize = 11.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                NumField("Heading", calH, Modifier.weight(1f)) { calH = it }
+                NumField("Elevation", calE, Modifier.weight(1f)) { calE = it }
+                NumField("Roll", calR, Modifier.weight(1f)) { calR = it }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button({
+                    val h = calH.toDoubleOrNull(); val e = calE.toDoubleOrNull(); val r = calR.toDoubleOrNull()
+                    if (h == null || e == null || r == null) { status = "Offsets must be numbers"; return@Button }
+                    scope.launch {
+                        runCatching { c.repository.save(record.recalibrated(CalibrationOffsets(h, e, r))) }
+                            .onSuccess { status = "Recalibrated (raw values unchanged)" }.onFailure { status = "Save failed: ${it.message}" }
+                    }
+                }) { Text("Apply offsets") }
+                TextButton({
+                    scope.launch { runCatching { c.repository.save(record.recalibrated(record.calibration.offsetsAtCapture)) }.onSuccess { status = "Reverted to capture-time offsets" } }
+                }) { Text("Revert to capture-time") }
+            }
+
+            Text("Export this capture", style = MaterialTheme.typography.titleSmall)
+            val one = listOf(record)
+            ExportRow("Original JPEG", ExportKind.ORIGINAL, one, exports)
+            if (c.storage.overlay(base).exists()) ExportRow("HUD copy", ExportKind.OVERLAY, one, exports)
+            ExportRow("JSON record", ExportKind.JSON, one, exports)
+            ExportRow("CSV (1 row)", ExportKind.CSV, one, exports)
+            ExportRow("KML", ExportKind.KML, one, exports)
+            ExportRow("GeoJSON", ExportKind.GEOJSON, one, exports)
+            ExportRow("ZIP bundle", ExportKind.ZIP, one, exports)
+        }
+    }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete this capture?") },
+            text = { Text("Removes the photo, record and overlay copy from this app's storage. Archive copies are not touched.") },
+            confirmButton = { TextButton({ confirmDelete = false; scope.launch { c.repository.delete(listOf(record)); onBack() } }) { Text("Delete") } },
+            dismissButton = { TextButton({ confirmDelete = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+private fun fmt(v: Double) = String.format(Locale.ROOT, "%.2f", v)
+
+@Composable
+private fun NumField(label: String, value: String, modifier: Modifier, onChange: (String) -> Unit) {
+    OutlinedTextField(value, onChange, label = { Text(label) }, singleLine = true, modifier = modifier,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+}
+
+@Composable
+private fun ExportRow(label: String, kind: ExportKind, records: List<CaptureRecord>, exports: ExportActions) {
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, modifier = Modifier.padding(top = 12.dp).weight(1f), fontSize = 13.sp)
+        TextButton({ exports.share(kind, records, true) }) { Text("Share") }
+        TextButton({ exports.saveAs(kind, records, true) }) { Text("Save as…") }
+    }
+}

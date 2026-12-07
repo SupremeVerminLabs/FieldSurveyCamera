@@ -1,0 +1,175 @@
+package com.fieldsurvey.app.ui
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.fieldsurvey.app.AppContainer
+import com.fieldsurvey.app.export.ExportKind
+import com.fieldsurvey.core.Angles
+import com.fieldsurvey.core.CaptureRecord
+import com.fieldsurvey.core.CaptureSearch
+import com.fieldsurvey.core.CaptureSort
+import com.fieldsurvey.core.Units
+import com.fieldsurvey.core.displayBearingDeg
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private enum class SortMode(val label: String) { NEWEST("Newest first"), OLDEST("Oldest first"), BEARING("Bearing") }
+
+@Composable
+fun GalleryScreen(c: AppContainer, onBack: () -> Unit) {
+    val snap by c.repository.state.collectAsStateWithLifecycle()
+    val settings by c.settings.state.collectAsStateWithLifecycle()
+    val exports = rememberExportActions(c)
+    val scope = rememberCoroutineScope()
+
+    var query by remember { mutableStateOf("") }
+    var sort by remember { mutableStateOf(SortMode.NEWEST) }
+    var project by remember { mutableStateOf<String?>(null) }       // null = all projects
+    var selected by remember { mutableStateOf(setOf<String>()) }
+    var detailId by remember { mutableStateOf<String?>(null) }
+    var sortMenu by remember { mutableStateOf(false) }
+    var projectMenu by remember { mutableStateOf(false) }
+    var exportMenu by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+
+    val projects = snap.records.mapNotNull { it.user.project }.distinct().sorted()
+    val comparator = when (sort) { SortMode.NEWEST -> CaptureSort.timeDescending; SortMode.OLDEST -> CaptureSort.timeAscending; SortMode.BEARING -> CaptureSort.bearingAscending }
+    val shown = snap.records.filter { (project == null || it.user.project == project) && CaptureSearch.matches(it, query) }.sortedWith(comparator)
+
+    val detail = detailId?.let { id -> snap.records.firstOrNull { it.captureId == id } }
+    if (detail != null) {
+        DetailScreen(c, detail, onBack = { detailId = null })
+        return
+    }
+
+    Surface(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = if (selected.isEmpty()) onBack else ({ selected = emptySet() })) { Text(if (selected.isEmpty()) "Back" else "Clear (${selected.size})") }
+                OutlinedTextField(query, { query = it }, singleLine = true, label = { Text("Search (text, dir:NE, date)") }, modifier = Modifier.weight(1f))
+                Box {
+                    TextButton({ sortMenu = true }) { Text(sort.label) }
+                    DropdownMenu(sortMenu, { sortMenu = false }) {
+                        SortMode.values().forEach { m -> DropdownMenuItem(text = { Text(m.label) }, onClick = { sort = m; sortMenu = false }) }
+                    }
+                }
+            }
+            if (projects.isNotEmpty()) {
+                Box {
+                    TextButton({ projectMenu = true }) { Text("Project: ${project ?: "All"}") }
+                    DropdownMenu(projectMenu, { projectMenu = false }) {
+                        DropdownMenuItem(text = { Text("All") }, onClick = { project = null; projectMenu = false })
+                        projects.forEach { p -> DropdownMenuItem(text = { Text(p) }, onClick = { project = p; projectMenu = false }) }
+                    }
+                }
+            }
+            if (selected.isNotEmpty()) {
+                val chosen = snap.records.filter { it.captureId in selected }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box {
+                        TextButton({ exportMenu = true }) { Text("Export ${chosen.size}…") }
+                        DropdownMenu(exportMenu, { exportMenu = false }) {
+                            listOf(ExportKind.ZIP, ExportKind.CSV, ExportKind.KML, ExportKind.GEOJSON).forEach { k ->
+                                DropdownMenuItem(text = { Text("Save ${k.label}…") }, onClick = { exportMenu = false; exports.saveAs(k, chosen, true) })
+                            }
+                            DropdownMenuItem(text = { Text("Share ZIP bundle") }, onClick = { exportMenu = false; exports.share(ExportKind.ZIP, chosen, true) })
+                            DropdownMenuItem(text = { Text("Share original JPEGs") }, onClick = { exportMenu = false; exports.share(ExportKind.ORIGINAL, chosen, false) })
+                            DropdownMenuItem(text = { Text("Share CSV") }, onClick = { exportMenu = false; exports.share(ExportKind.CSV, chosen, false) })
+                        }
+                    }
+                    TextButton({ confirmDelete = true }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                }
+            }
+            Text("${shown.size} of ${snap.records.size} captures" +
+                (if (snap.unreadable.isNotEmpty()) " — ${snap.unreadable.size} unreadable record(s), see Settings › Diagnostics" else "") +
+                (snap.scan?.imagesWithoutSidecar?.takeIf { it.isNotEmpty() }?.let { " — ${it.size} image(s) without a record" } ?: ""),
+                fontSize = 12.sp, modifier = Modifier.padding(vertical = 4.dp))
+
+            LazyVerticalGrid(columns = GridCells.Adaptive(150.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxSize()) {
+                items(shown, key = { it.captureId }) { r ->
+                    val isSel = r.captureId in selected
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .background(if (isSel) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f) else Color.Transparent)
+                            .pointerInput(r.captureId, selected.isEmpty()) {
+                                detectTapGestures(
+                                    onTap = { if (selected.isEmpty()) detailId = r.captureId else selected = if (isSel) selected - r.captureId else selected + r.captureId },
+                                    onLongPress = { selected = if (isSel) selected - r.captureId else selected + r.captureId },
+                                )
+                            }.padding(2.dp),
+                    ) {
+                        Thumb(c, r)
+                        Text(r.originalFilename, fontSize = 11.sp)
+                        Text(summaryLine(r), fontSize = 11.sp)
+                    }
+                }
+            }
+        }
+    }
+
+    if (confirmDelete) {
+        val chosen = snap.records.filter { it.captureId in selected }
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete ${chosen.size} capture(s)?") },
+            text = { Text("Original photo, record and overlay copy are removed from this app's storage. Archive copies are not touched. This cannot be undone.") },
+            confirmButton = { TextButton({ confirmDelete = false; scope.launch { c.repository.delete(chosen); selected = emptySet() } }) { Text("Delete") } },
+            dismissButton = { TextButton({ confirmDelete = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+internal fun summaryLine(r: CaptureRecord): String {
+    val b = r.displayBearingDeg
+    val bearing = if (b == null) "brg —" else "${Units.formatBearing(b)} ${Angles.cardinal8(b)}"
+    val loc = when (r.location.status) { "current" -> "GPS"; "last_known" -> "GPS last known"; else -> "no GPS" }
+    return "$bearing · $loc"
+}
+
+@Composable
+private fun Thumb(c: AppContainer, r: CaptureRecord) {
+    val bmp by produceState<android.graphics.Bitmap?>(null, r.captureId) {
+        value = withContext(Dispatchers.IO) { ImageLoading.loadUpright(c.storage.original(c.repository.baseOf(r)), r.image.exifOrientation, 300) }
+    }
+    val b = bmp
+    if (b != null) Image(b.asImageBitmap(), contentDescription = r.originalFilename, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().aspectRatio(1f))
+    else Box(Modifier.fillMaxWidth().aspectRatio(1f).background(Color(0xFF303030)), contentAlignment = Alignment.Center) { Text(if (c.storage.original(c.repository.baseOf(r)).exists()) "…" else "missing", fontSize = 11.sp) }
+}

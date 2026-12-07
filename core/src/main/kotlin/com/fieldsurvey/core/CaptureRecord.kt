@@ -1,0 +1,210 @@
+package com.fieldsurvey.core
+
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+
+/**
+ * The portable, versioned measurement record stored as `<base>.json` next to every photograph (schema in docs/SCHEMA.md).
+ * Raw measurements are immutable; "corrected" values are derived from raw + calibration offsets and can be recomputed.
+ * Null always means "not available" — never a guess.
+ */
+data class CaptureRecord(
+    val schemaVersion: Int,
+    val captureId: String,
+    val app: AppInfo,
+    val originalFilename: String,
+    val time: TimeSection,
+    val location: LocationSection,
+    val orientation: OrientationSection,
+    val calibration: CalibrationSection,
+    val timing: TimingSection,
+    val camera: CameraSection,
+    val image: ImageSection,
+    val validity: ValiditySection,
+    val user: UserSection,
+) {
+    companion object { const val SCHEMA_VERSION = 1 }
+
+    /** Non-destructive: only corrected values and the applied offsets change. */
+    fun recalibrated(offsets: CalibrationOffsets): CaptureRecord = copy(
+        orientation = orientation.withCorrections(offsets),
+        calibration = calibration.copy(offsets = offsets, modifiedAfterCapture = offsets != calibration.offsetsAtCapture),
+    )
+
+    fun withUser(user: UserSection) = copy(user = user)
+}
+
+data class AppInfo(val name: String, val version: String, val build: Int)
+
+data class TimeSection(val localIso: String, val utcIso: String, val timezoneId: String, val utcOffset: String, val epochMs: Long)
+
+data class LocationSection(
+    /** "current" | "last_known" | "none" */
+    val status: String,
+    val latitude: Double?, val longitude: Double?,
+    /** GPS altitude as reported by Android (datum depends on API level / provider; see docs). NOT the camera elevation angle. */
+    val altitudeM: Double?,
+    val horizontalAccuracyM: Double?, val verticalAccuracyM: Double?,
+    val provider: String?,
+    val fixUtcIso: String?, val fixAgeMs: Long?,
+    val isLastKnown: Boolean,
+)
+
+data class OrientationSection(
+    val magneticBearingRawDeg: Double?, val trueBearingRawDeg: Double?,
+    val magneticBearingCorrectedDeg: Double?, val trueBearingCorrectedDeg: Double?,
+    /** "MEASURED" | "ESTIMATED" | "UNAVAILABLE" (ESTIMATED = camera near vertical, bearing derived from device top edge). */
+    val bearingStatus: String,
+    val declinationDeg: Double?, val declinationSource: String?,
+    /** Angle of the optical axis above (+) / below (-) the horizon. Distinct from GPS altitude. */
+    val elevationRawDeg: Double?, val elevationCorrectedDeg: Double?,
+    /** Roll about the optical axis, clockwise as seen by the photographer positive, relative to the upright image. */
+    val rollRawDeg: Double?, val rollCorrectedDeg: Double?,
+    val displayRotationDeg: Int?,
+    /** Device->world unit quaternion [w,x,y,z] at the capture instant; world = East, North, Up (magnetic). */
+    val quaternionWxyz: List<Double>?,
+    val rotationMatrixRowMajor: List<Double>?,
+    val sensorType: String?, val sensorAccuracy: Int?, val sensorAccuracyLabel: String?,
+    val timingUncertaintyMs: Double?,
+) {
+    fun withCorrections(c: CalibrationOffsets) = copy(
+        magneticBearingCorrectedDeg = c.correctHeading(magneticBearingRawDeg),
+        trueBearingCorrectedDeg = c.correctHeading(trueBearingRawDeg),
+        elevationCorrectedDeg = c.correctElevation(elevationRawDeg),
+        rollCorrectedDeg = c.correctRoll(rollRawDeg),
+    )
+}
+
+data class CalibrationSection(val offsets: CalibrationOffsets, val offsetsAtCapture: CalibrationOffsets, val modifiedAfterCapture: Boolean)
+
+data class TimingSection(
+    val syncMethod: String, val syncNote: String,
+    val pressElapsedNs: Long?, val cameraTimestampNs: Long?, val exposureTimeNs: Long?, val targetNs: Long?,
+    val cameraTimestampSource: String?, val timestampCompatible: Boolean?,
+    val selectionEdge: String?, val interpolated: Boolean?, val nearestSampleOffsetMs: Double?,
+)
+
+data class CameraSection(
+    val cameraId: String?, val lensFacing: String?, val physicalCameraId: String?,
+    val focalLengthMm: Double?, val zoomRatio: Double?, val sensorOrientationDeg: Int?,
+    val exposureTimeS: Double?, val iso: Int?, val fNumber: Double?,
+)
+
+data class ImageSection(
+    val widthPx: Int, val heightPx: Int, val exifOrientation: Int, val sizeBytes: Long?, val requestedResolution: String?,
+) {
+    val uprightWidthPx: Int get() = ExifOrientation.uprightSize(widthPx, heightPx, exifOrientation).first
+    val uprightHeightPx: Int get() = ExifOrientation.uprightSize(widthPx, heightPx, exifOrientation).second
+}
+
+data class ValiditySection(val location: String, val bearing: String, val elevation: String, val roll: String, val trueBearing: String)
+
+data class UserSection(val title: String?, val notes: String?, val project: String?)
+
+/** Everything needed to build a record at capture time; produced by the Android layer, assembled by pure code. */
+data class AssemblyInput(
+    val captureId: String,
+    val app: AppInfo,
+    val originalFilename: String,
+    val instant: Instant,
+    val zone: ZoneId,
+    val selection: SampleSelection?,
+    val timing: CaptureTiming,
+    val pressElapsedNs: Long?,
+    val cameraTimestampNs: Long?,
+    val exposureTimeNs: Long?,
+    val cameraTimestampSource: String?,
+    val timestampCompatible: Boolean?,
+    val displayRotation: ScreenRotation,
+    val location: LocationAssessment,
+    val declinationDeg: Double?,
+    val declinationSource: String?,
+    val calibration: CalibrationOffsets,
+    val camera: CameraSection,
+    val image: ImageSection,
+    val title: String?,
+    val notes: String?,
+    val project: String?,
+    val sensorType: String = "TYPE_ROTATION_VECTOR",
+)
+
+object CaptureRecordFactory {
+    /** Orientation older than this relative to the capture instant is flagged STALE (still reported, never hidden). */
+    const val ORIENTATION_STALE_MS = 1000L
+    private val ISO = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSXXX")
+
+    fun iso(instant: Instant, zone: ZoneId): String = ZonedDateTime.ofInstant(instant, zone).format(ISO)
+
+    fun assemble(i: AssemblyInput): CaptureRecord {
+        val offset = i.zone.rules.getOffset(i.instant)
+        val time = TimeSection(iso(i.instant, i.zone), iso(i.instant, java.time.ZoneOffset.UTC), i.zone.id, ExifFormat.offset(offset), i.instant.toEpochMilli())
+
+        val fix = i.location.fix
+        val location = LocationSection(
+            status = i.location.status.name.lowercase(),
+            latitude = fix?.latitude, longitude = fix?.longitude, altitudeM = fix?.altitudeM,
+            horizontalAccuracyM = fix?.horizontalAccuracyM, verticalAccuracyM = fix?.verticalAccuracyM,
+            provider = fix?.provider,
+            fixUtcIso = fix?.let { iso(Instant.ofEpochMilli(it.fixUtcMs), java.time.ZoneOffset.UTC) },
+            fixAgeMs = i.location.ageMs,
+            isLastKnown = i.location.isLastKnown,
+        )
+
+        val sel = i.selection
+        var bearingValidity = DataStatus.UNAVAILABLE.name
+        var elevationValidity = DataStatus.UNAVAILABLE.name
+        var rollValidity = DataStatus.UNAVAILABLE.name
+        var trueValidity = DataStatus.UNAVAILABLE.name
+
+        val orientation: OrientationSection
+        if (sel == null) {
+            orientation = OrientationSection(null, null, null, null, BearingStatus.UNAVAILABLE.name, i.declinationDeg, i.declinationSource,
+                null, null, null, null, null, null, null, i.sensorType, null, null, null)
+        } else {
+            val q = sel.quaternion.normalized()
+            val m = q.toRotationMatrix()
+            val pose = CameraPose.compute(m, i.displayRotation)
+            val stale = sel.nearestOffsetNs > ORIENTATION_STALE_MS * 1_000_000L
+            val mag = pose.bearingDeg
+            val trueB = Declination.trueBearing(mag, i.declinationDeg)
+            bearingValidity = if (mag == null) DataStatus.UNAVAILABLE.name else if (stale) DataStatus.STALE.name else pose.bearingStatus.name
+            elevationValidity = if (stale) DataStatus.STALE.name else DataStatus.MEASURED.name
+            rollValidity = if (pose.rollDeg == null) DataStatus.UNAVAILABLE.name else if (stale) DataStatus.STALE.name else DataStatus.MEASURED.name
+            trueValidity = if (trueB == null) DataStatus.UNAVAILABLE.name else bearingValidity
+            orientation = OrientationSection(
+                magneticBearingRawDeg = mag, trueBearingRawDeg = trueB,
+                magneticBearingCorrectedDeg = null, trueBearingCorrectedDeg = null,
+                bearingStatus = pose.bearingStatus.name,
+                declinationDeg = i.declinationDeg, declinationSource = i.declinationSource,
+                elevationRawDeg = pose.elevationDeg, elevationCorrectedDeg = null,
+                rollRawDeg = pose.rollDeg, rollCorrectedDeg = null,
+                displayRotationDeg = i.displayRotation.degrees,
+                quaternionWxyz = listOf(q.w, q.x, q.y, q.z),
+                rotationMatrixRowMajor = m.toList(),
+                sensorType = i.sensorType, sensorAccuracy = sel.accuracy, sensorAccuracyLabel = CompassAccuracy.fromAndroid(sel.accuracy).label,
+                timingUncertaintyMs = sel.timingUncertaintyMs,
+            )
+        }
+
+        val timing = TimingSection(
+            syncMethod = i.timing.method.name, syncNote = i.timing.note,
+            pressElapsedNs = i.pressElapsedNs, cameraTimestampNs = i.cameraTimestampNs, exposureTimeNs = i.exposureTimeNs, targetNs = i.timing.targetNs,
+            cameraTimestampSource = i.cameraTimestampSource, timestampCompatible = i.timestampCompatible,
+            selectionEdge = sel?.edge?.name, interpolated = sel?.interpolated,
+            nearestSampleOffsetMs = sel?.let { it.nearestOffsetNs / 1e6 },
+        )
+
+        return CaptureRecord(
+            schemaVersion = CaptureRecord.SCHEMA_VERSION,
+            captureId = i.captureId, app = i.app, originalFilename = i.originalFilename,
+            time = time, location = location,
+            orientation = orientation.withCorrections(i.calibration),
+            calibration = CalibrationSection(i.calibration, i.calibration, false),
+            timing = timing, camera = i.camera, image = i.image,
+            validity = ValiditySection(location = i.location.dataStatus.name, bearing = bearingValidity, elevation = elevationValidity, roll = rollValidity, trueBearing = trueValidity),
+            user = UserSection(i.title, i.notes, i.project),
+        )
+    }
+}

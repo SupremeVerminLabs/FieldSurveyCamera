@@ -1,0 +1,273 @@
+package com.fieldsurvey.app.ui
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.fieldsurvey.app.AppContainer
+import com.fieldsurvey.core.Angles
+import com.fieldsurvey.core.CalibrationOffsets
+import com.fieldsurvey.core.CoordMode
+import com.fieldsurvey.core.GradeMode
+import com.fieldsurvey.core.NorthReference
+import com.fieldsurvey.core.OverlayConfig
+import com.fieldsurvey.core.OverlayPlacement
+import com.fieldsurvey.core.OverlayPresets
+import com.fieldsurvey.core.UnitSystem
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import java.util.Locale
+
+private enum class Tab(val label: String) { SETTINGS("Settings"), DIAGNOSTICS("Diagnostics") }
+
+@Composable
+fun SettingsScreen(c: AppContainer, onBack: () -> Unit) {
+    var tab by remember { mutableStateOf(Tab.SETTINGS) }
+    Surface {
+        Column(Modifier.safeDrawingPadding().padding(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onBack) { Text("Back") }
+                Tab.values().forEach { t ->
+                    TextButton({ tab = t }) { Text(t.label, color = if (tab == t) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) }
+                }
+            }
+            when (tab) {
+                Tab.SETTINGS -> SettingsTab(c)
+                Tab.DIAGNOSTICS -> DiagnosticsTab(c)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsTab(c: AppContainer) {
+    val ctx = LocalContext.current
+    val s by c.settings.state.collectAsStateWithLifecycle()
+    var calH by remember(s.calibration) { mutableStateOf(fmt(s.calibration.headingDeg)) }
+    var calE by remember(s.calibration) { mutableStateOf(fmt(s.calibration.elevationDeg)) }
+    var calR by remember(s.calibration) { mutableStateOf(fmt(s.calibration.rollDeg)) }
+    var knownBearing by remember { mutableStateOf("") }
+    var project by remember(s.project) { mutableStateOf(s.project) }
+    var editor by remember { mutableStateOf<OverlayConfig?>(null) }
+    var note by remember { mutableStateOf<String?>(null) }
+
+    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
+        if (uri != null) {
+            try {
+                ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                c.settings.update { it.copy(archiveTreeUri = uri.toString()) }
+            } catch (e: SecurityException) { note = "Could not keep access to that folder: ${e.message}" }
+        }
+    }
+
+    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Header("Capture")
+        SwitchRow("Maximum resolution (disables zero-shutter-lag)", s.highResolution) { v -> c.settings.update { it.copy(highResolution = v) } }
+        Text("JPEG quality ${s.jpegQuality}", fontSize = 13.sp)
+        Slider(s.jpegQuality.toFloat(), { v -> c.settings.update { it.copy(jpegQuality = v.toInt()) } }, valueRange = 80f..100f)
+        SwitchRow("Keep screen on in camera", s.keepScreenOn) { v -> c.settings.update { it.copy(keepScreenOn = v) } }
+        SwitchRow("Show live HUD", s.showHud) { v -> c.settings.update { it.copy(showHud = v) } }
+        SwitchRow("Show crosshair", s.showCrosshair) { v -> c.settings.update { it.copy(showCrosshair = v) } }
+        OutlinedTextField(project, { project = it }, label = { Text("Project name for new captures") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        TextButton({ c.settings.update { it.copy(project = project.trim()) } }) { Text("Save project name") }
+
+        Header("Display")
+        CycleRow("North reference", s.northReference.name) { c.settings.update { it.copy(northReference = if (it.northReference == NorthReference.TRUE) NorthReference.MAGNETIC else NorthReference.TRUE) } }
+        CycleRow("Coordinates", s.coordinateMode.name) { c.settings.update { it.copy(coordinateMode = CoordMode.values()[(it.coordinateMode.ordinal + 1) % CoordMode.values().size]) } }
+        CycleRow("Units", s.unitSystem.name) { c.settings.update { it.copy(unitSystem = if (it.unitSystem == UnitSystem.METRIC) UnitSystem.IMPERIAL else UnitSystem.METRIC) } }
+        CycleRow("Elevation as", s.gradeMode.name) { c.settings.update { it.copy(gradeMode = if (it.gradeMode == GradeMode.DEGREES) GradeMode.PERCENT else GradeMode.DEGREES) } }
+
+        Header("Calibration offsets for NEW captures (degrees)")
+        Text("Raw sensor values are always stored too. Offsets can be revised per photo later in the gallery.", fontSize = 11.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Num("Heading", calH, Modifier.weight(1f)) { calH = it }
+            Num("Elevation", calE, Modifier.weight(1f)) { calE = it }
+            Num("Roll", calR, Modifier.weight(1f)) { calR = it }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button({
+                val h = calH.toDoubleOrNull(); val e = calE.toDoubleOrNull(); val r = calR.toDoubleOrNull()
+                if (h == null || e == null || r == null) note = "Offsets must be numbers" else { c.settings.update { it.copy(calibration = CalibrationOffsets(h, e, r)) }; note = "Offsets saved" }
+            }) { Text("Apply") }
+            TextButton({ c.settings.update { it.copy(calibration = CalibrationOffsets.NONE) } }) { Text("Reset to zero") }
+        }
+        Text("Quick calibration (uses the live sensors)", fontSize = 13.sp)
+        Text("Heading: aim the phone's camera at a target whose TRUE bearing you know, enter it, tap the button. Needs a GPS position (true north). The camera optical axis is what is measured.", fontSize = 11.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Num("Known true bearing (°)", knownBearing, Modifier.weight(1f)) { knownBearing = it }
+            Button({
+                val known = knownBearing.toDoubleOrNull()
+                val hud = HudModel.compute(c, c.rotationProvider())
+                val shown = hud.trueBearing
+                note = when {
+                    known == null -> "Enter the target's true bearing in degrees"
+                    shown == null -> "No true bearing available (needs a GPS position and a measured, non-vertical orientation)"
+                    else -> {
+                        val delta = Angles.normalize180(known - shown)
+                        c.settings.update { it.copy(calibration = it.calibration.copy(headingDeg = it.calibration.headingDeg + delta)) }
+                        "Heading offset changed by ${String.format(Locale.ROOT, "%+.2f", delta)}° (HUD showed ${String.format(Locale.ROOT, "%.1f", shown)}°)"
+                    }
+                }
+            }) { Text("Set heading offset") }
+        }
+        TextButton({
+            val e = HudModel.compute(c, c.rotationProvider()).elevation
+            if (e == null) note = "No orientation data" else {
+                c.settings.update { it.copy(calibration = it.calibration.copy(elevationDeg = it.calibration.elevationDeg - e)) }
+                note = "Elevation offset set so the current reading is 0°. Do this with the camera aimed at a true horizon/level target."
+            }
+        }) { Text("Zero elevation at current attitude") }
+
+        Header("Overlays")
+        Text("Auto-render after capture: ${s.autoOverlayPreset}", fontSize = 13.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            s.allOverlays.forEach { o -> TextButton({ c.settings.update { it.copy(autoOverlayPreset = o.name) } }) { Text(o.name, color = if (o.name == s.autoOverlayPreset) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) } }
+        }
+        Text("Overlays are always a separate _HUD.jpg; the original is never modified.", fontSize = 11.sp)
+        TextButton({ editor = OverlayPresets.SURVEY.copy(name = "My overlay") }) { Text("New custom overlay…") }
+        s.customOverlays.forEach { o ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(o.name, Modifier.weight(1f))
+                TextButton({ editor = o }) { Text("Edit") }
+                TextButton({ c.settings.update { st -> st.copy(customOverlays = st.customOverlays.filter { it.name != o.name }, autoOverlayPreset = if (st.autoOverlayPreset == o.name) "Original" else st.autoOverlayPreset) } }) { Text("Delete") }
+            }
+        }
+
+        Header("Archive copy (optional)")
+        Text(if (s.archiveTreeUri.isBlank()) "Off. Photos live in the app's private storage only." else "Copying each new capture to: ${Uri.parse(s.archiveTreeUri).lastPathSegment}", fontSize = 12.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button({ pickFolder.launch(null) }) { Text("Choose folder") }
+            if (s.archiveTreeUri.isNotBlank()) TextButton({ c.settings.update { it.copy(archiveTreeUri = "") } }) { Text("Turn off") }
+        }
+        Text("App-private photos are deleted if the app is uninstalled. Use an archive folder or export to keep them.", fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
+        note?.let { Text(it, color = MaterialTheme.colorScheme.secondary, fontSize = 12.sp) }
+    }
+
+    editor?.let { start -> OverlayEditorDialog(start, onDismiss = { editor = null }) { saved ->
+        c.settings.update { st ->
+            val reserved = OverlayPresets.ALL.map { it.name }
+            val name = if (saved.name in reserved || saved.name.isBlank()) saved.name.ifBlank { "Custom" } + " (custom)" else saved.name
+            st.copy(customOverlays = st.customOverlays.filter { it.name != name && it.name != start.name } + saved.copy(name = name))
+        }
+        editor = null
+    } }
+}
+
+@Composable
+private fun DiagnosticsTab(c: AppContainer) {
+    val ctx = LocalContext.current
+    var text by remember { mutableStateOf("Collecting…") }
+    LaunchedEffect(Unit) {
+        while (true) {
+            text = withContext(Dispatchers.Default) { DiagnosticsReport.build(c, ctx) }
+            delay(1500)
+        }
+    }
+    Column(Modifier.verticalScroll(rememberScrollState())) {
+        TextButton({
+            (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("diagnostics", text))
+            Toast.makeText(ctx, "Diagnostics copied", Toast.LENGTH_SHORT).show()
+        }) { Text("Copy as text") }
+        Text(text, fontFamily = FontFamily.Monospace, fontSize = 10.sp, lineHeight = 13.sp)
+    }
+}
+
+@Composable
+private fun OverlayEditorDialog(start: OverlayConfig, onDismiss: () -> Unit, onSave: (OverlayConfig) -> Unit) {
+    var o by remember { mutableStateOf(start) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Custom overlay") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                OutlinedTextField(o.name, { o = o.copy(name = it) }, label = { Text("Name") }, singleLine = true)
+                SwitchRow("Crosshair", o.showCrosshair) { o = o.copy(showCrosshair = it) }
+                SwitchRow("Bearing", o.showBearing) { o = o.copy(showBearing = it) }
+                SwitchRow("Cardinal direction", o.showCardinal) { o = o.copy(showCardinal = it) }
+                SwitchRow("North reference label", o.showNorthRef) { o = o.copy(showNorthRef = it) }
+                SwitchRow("Elevation angle", o.showElevation) { o = o.copy(showElevation = it) }
+                SwitchRow("Roll", o.showRoll) { o = o.copy(showRoll = it) }
+                SwitchRow("Latitude / longitude", o.showLatLon) { o = o.copy(showLatLon = it) }
+                SwitchRow("GPS altitude", o.showAltitude) { o = o.copy(showAltitude = it) }
+                SwitchRow("GPS accuracy", o.showGpsAccuracy) { o = o.copy(showGpsAccuracy = it) }
+                SwitchRow("Compass accuracy", o.showCompassAccuracy) { o = o.copy(showCompassAccuracy = it) }
+                SwitchRow("Date / time", o.showDateTime) { o = o.copy(showDateTime = it) }
+                SwitchRow("Title", o.showTitle) { o = o.copy(showTitle = it) }
+                SwitchRow("Notes", o.showNotes) { o = o.copy(showNotes = it) }
+                SwitchRow("Calibration note", o.showCalibrationNote) { o = o.copy(showCalibrationNote = it) }
+                SwitchRow("Background shading", o.backgroundShading) { o = o.copy(backgroundShading = it) }
+                CycleRow("North reference", o.northReference.name) { o = o.copy(northReference = if (o.northReference == NorthReference.TRUE) NorthReference.MAGNETIC else NorthReference.TRUE) }
+                CycleRow("Coordinates", o.coordinateMode.name) { o = o.copy(coordinateMode = CoordMode.values()[(o.coordinateMode.ordinal + 1) % CoordMode.values().size]) }
+                CycleRow("Placement", o.placement.name) { o = o.copy(placement = OverlayPlacement.values()[(o.placement.ordinal + 1) % OverlayPlacement.values().size]) }
+                Text("Text size ${String.format(Locale.ROOT, "%.1f", o.textSizeFraction * 100)}% of the shorter side", fontSize = 12.sp)
+                Slider(o.textSizeFraction.toFloat(), { o = o.copy(textSizeFraction = it.toDouble()) }, valueRange = 0.015f..0.06f)
+                Text("Text opacity ${(o.textOpacity * 100).toInt()}%", fontSize = 12.sp)
+                Slider(o.textOpacity.toFloat(), { o = o.copy(textOpacity = it.toDouble()) }, valueRange = 0.3f..1f)
+            }
+        },
+        confirmButton = { TextButton({ onSave(o) }) { Text("Save") } },
+        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+    )
+}
+
+private fun fmt(v: Double) = String.format(Locale.ROOT, "%.2f", v)
+
+@Composable private fun Header(t: String) = Text(t, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 10.dp))
+
+@Composable
+private fun SwitchRow(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), fontSize = 14.sp)
+        Switch(value, onChange)
+    }
+}
+
+@Composable
+private fun CycleRow(label: String, value: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), fontSize = 14.sp)
+        TextButton(onClick) { Text(value) }
+    }
+}
+
+@Composable
+private fun Num(label: String, value: String, modifier: Modifier, onChange: (String) -> Unit) {
+    OutlinedTextField(value, onChange, label = { Text(label, fontSize = 11.sp) }, singleLine = true, modifier = modifier, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+}

@@ -1,0 +1,179 @@
+package com.fieldsurvey.app.capture
+
+import com.fieldsurvey.app.BuildConfig
+import com.fieldsurvey.app.camera.CameraEngine
+import com.fieldsurvey.app.camera.CapturedFrame
+import com.fieldsurvey.app.data.CaptureRepository
+import com.fieldsurvey.app.data.CaptureStorage
+import com.fieldsurvey.app.data.DiagnosticLog
+import com.fieldsurvey.app.export.ArchiveMirror
+import com.fieldsurvey.app.overlay.OverlayOutcome
+import com.fieldsurvey.app.overlay.OverlayService
+import com.fieldsurvey.app.sensors.LocationSource
+import com.fieldsurvey.app.sensors.OrientationSensor
+import com.fieldsurvey.app.settings.SettingsStore
+import com.fieldsurvey.core.AppInfo
+import com.fieldsurvey.core.AssemblyInput
+import com.fieldsurvey.core.CameraSection
+import com.fieldsurvey.core.CaptureJson
+import com.fieldsurvey.core.CaptureNaming
+import com.fieldsurvey.core.CaptureRecord
+import com.fieldsurvey.core.CaptureRecordFactory
+import com.fieldsurvey.core.CaptureTimingPolicy
+import com.fieldsurvey.core.ImageSection
+import com.fieldsurvey.core.LocationPolicy
+import com.fieldsurvey.core.ScreenRotation
+import com.fieldsurvey.core.TimestampCompat
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.time.Instant
+import java.time.ZoneId
+
+sealed interface CaptureOutcome {
+    /** [warnings] lists non-fatal problems (EXIF write failed, overlay failed, archive copy failed). The photo itself is saved. */
+    data class Saved(val record: CaptureRecord, val warnings: List<String>) : CaptureOutcome
+    data class Failed(val message: String) : CaptureOutcome
+}
+
+/**
+ * Orchestrates one capture: camera frame -> timing decision -> orientation sample -> location assessment -> record ->
+ * EXIF -> sidecar -> optional overlay/archive. Ordering rule: the camera's JPEG bytes reach disk FIRST and are never
+ * discarded because a later (metadata) step failed.
+ */
+class CapturePipeline(
+    private val engine: CameraEngine,
+    private val orientation: OrientationSensor,
+    private val location: LocationSource,
+    private val storage: CaptureStorage,
+    private val repository: CaptureRepository,
+    private val settings: SettingsStore,
+    private val overlays: OverlayService,
+    private val archive: ArchiveMirror,
+    private val displayRotation: () -> ScreenRotation,
+) {
+    private val appInfo = AppInfo(BuildConfig.APP_NAME, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)
+
+    /** Title/notes typed on the camera screen before pressing the shutter. Read at press time. */
+    @Volatile var pendingTitle: String? = null
+    @Volatile var pendingNotes: String? = null
+
+    fun capture(onDone: (CaptureOutcome) -> Unit) {
+        val rotationAtPress = displayRotation()
+        val title = pendingTitle; val notes = pendingNotes
+        engine.takePicture(
+            onFrame = { frame ->
+                val outcome = try { process(frame, rotationAtPress, title, notes) } catch (e: Throwable) {
+                    DiagnosticLog.add("Capture pipeline crashed: ${e.javaClass.simpleName}: ${e.message}")
+                    CaptureOutcome.Failed("Unexpected error after capture: ${e.message}")
+                }
+                onDone(outcome)
+            },
+            onFailure = { msg -> DiagnosticLog.add("Capture error: $msg"); onDone(CaptureOutcome.Failed(msg)) },
+        )
+    }
+
+    private fun process(frame: CapturedFrame, rotation: ScreenRotation, title: String?, notes: String?): CaptureOutcome {
+        val cfg = settings.current
+        val warnings = ArrayList<String>()
+        if (storage.freeBytes() < frame.jpeg.size * 3L) return CaptureOutcome.Failed("Not enough free storage to save the photo safely")
+
+        // ---- 1. Camera result for THIS frame (exposure etc.), matched by sensor timestamp; null if it never arrives ------
+        val camResult = frame.cameraTimestampNs?.let { engine.awaitResult(it) }
+
+        // ---- 2. Which instant do we sample the orientation at? Recorded with its reason, never claimed as exact -------
+        val timing = CaptureTimingPolicy.decide(
+            pressNs = frame.pressElapsedNs, callbackNs = frame.callbackElapsedNs,
+            cameraTimestampNs = frame.cameraTimestampNs, exposureTimeNs = camResult?.exposureTimeNs,
+            cameraTimestampRealtime = frame.cameraTimestampRealtime,
+        )
+        val selection = orientation.select(timing.targetNs)
+        if (selection == null) warnings += "No orientation samples were available; bearing/elevation/roll are recorded as unavailable"
+        val compat = TimestampCompat.assess(frame.cameraTimestampRealtime, frame.cameraTimestampNs, frame.callbackElapsedNs)
+        DiagnosticLog.add("Capture timing: ${timing.method} (${timing.note}); camera ts compat=${compat.message}; sample offset=" +
+            (selection?.let { "%.1f ms".format(it.nearestOffsetNs / 1e6) } ?: "n/a"))
+
+        // ---- 3. Location, aged against the shutter press ---------------------------------------------------------------
+        val fix = location.latest
+        val assessment = LocationPolicy.assess(fix, frame.pressElapsedNs)
+        val declination = LocationSource.declinationDeg(assessment.fix, frame.pressWallMs)
+
+        // ---- 4. Names, time ----------------------------------------------------------------------------------------------
+        val instant = Instant.ofEpochMilli(frame.pressWallMs)
+        val zone = ZoneId.systemDefault()
+        val base = storage.reserveBase(java.time.LocalDateTime.ofInstant(instant, zone))
+        val names = CaptureNaming.files(base)
+
+        // ---- 5. Image bytes to disk first (the irreplaceable part) -----------------------------------------------------
+        try { storage.writeJpegPart(base, frame.jpeg) } catch (e: java.io.IOException) {
+            storage.discardPartial(base); return CaptureOutcome.Failed("Could not write the photo: ${e.message}")
+        }
+        val part = storage.jpegPart(base)
+
+        // ---- 6. EXIF orientation: keep what the pipeline wrote; add it only if missing --------------------------------
+        val derived = ExifWriter.orientationFor(frame.rotationDegrees)
+        val existing = try { ExifWriter.readExisting(part.path).orientation } catch (e: Exception) { null }
+        if (existing != null && existing != derived) {
+            DiagnosticLog.add("EXIF orientation in JPEG ($existing) differs from ImageInfo rotation (${frame.rotationDegrees}° => $derived); keeping the JPEG's own tag")
+        }
+        val finalOrientation = existing ?: derived
+        if (!frame.cropRectIsFullFrame) warnings += "Camera reported a crop rectangle; pixels were still saved exactly as delivered"
+
+        // ---- 7. Assemble the record --------------------------------------------------------------------------------------
+        val camera = CameraSection(
+            cameraId = frame.cameraId, lensFacing = "BACK", physicalCameraId = camResult?.physicalCameraId,
+            focalLengthMm = camResult?.focalLengthMm, zoomRatio = frame.zoomRatio, sensorOrientationDeg = frame.sensorOrientationDeg,
+            exposureTimeS = camResult?.exposureTimeNs?.let { it / 1e9 }, iso = camResult?.iso, fNumber = camResult?.fNumber,
+        )
+        var record = CaptureRecordFactory.assemble(
+            AssemblyInput(
+                captureId = CaptureNaming.newCaptureId(), app = appInfo, originalFilename = names.original,
+                instant = instant, zone = zone,
+                selection = selection, timing = timing,
+                pressElapsedNs = frame.pressElapsedNs, cameraTimestampNs = frame.cameraTimestampNs, exposureTimeNs = camResult?.exposureTimeNs,
+                cameraTimestampSource = engine.timestampSourceLabel, timestampCompatible = compat.compatible,
+                displayRotation = rotation,
+                location = assessment, declinationDeg = declination,
+                declinationSource = declination?.let { LocationSource.DECLINATION_SOURCE },
+                calibration = cfg.calibration, camera = camera,
+                image = ImageSection(frame.widthPx, frame.heightPx, finalOrientation, null, frame.requestedResolution),
+                title = title?.takeIf { it.isNotBlank() }, notes = notes?.takeIf { it.isNotBlank() },
+                project = cfg.project.takeIf { it.isNotBlank() },
+            )
+        )
+
+        // ---- 8. EXIF (best effort; failure does not lose the photo) ---------------------------------------------------
+        try {
+            val after = ExifWriter.write(part.path, record, "${appInfo.name} ${appInfo.version}", if (existing == null) finalOrientation else null)
+            if (after != finalOrientation) warnings += "EXIF orientation after save ($after) differs from recorded ($finalOrientation)"
+        } catch (e: Exception) {
+            warnings += "EXIF metadata could not be written (${e.message}); the JSON record is complete"
+            DiagnosticLog.add("EXIF write failed for $base: ${e.message}")
+        }
+        record = record.copy(image = record.image.copy(sizeBytes = part.length()))
+
+        // ---- 9. Sidecar + publish -----------------------------------------------------------------------------------------
+        try {
+            storage.finalizeCapture(base, CaptureJson.encode(record))
+        } catch (e: Exception) {
+            // Keep the photo even if the sidecar failed: publish the JPEG alone so it can be recovered/inspected later.
+            DiagnosticLog.add("Sidecar write failed for $base: ${e.message}")
+            try { Files.move(part.toPath(), storage.original(base).toPath(), StandardCopyOption.ATOMIC_MOVE) } catch (e2: Exception) { /* part file remains for recovery */ }
+            storage.release(base)
+            return CaptureOutcome.Failed("Photo saved but its measurement record could not be written: ${e.message}")
+        }
+        repository.add(record)
+
+        // ---- 10. Optional derived copies -----------------------------------------------------------------------------------
+        val overlay = cfg.overlayByName(cfg.autoOverlayPreset)
+        if (!overlay.isOriginal) {
+            val r = overlays.render(base, record, overlay)
+            if (r is OverlayOutcome.Failed) warnings += "Overlay copy failed: ${r.message}"
+        }
+        if (cfg.archiveTreeUri.isNotBlank()) {
+            val failed = archive.copy(cfg.archiveTreeUri, listOf(storage.original(base), storage.sidecar(base)) + (if (storage.overlay(base).exists()) listOf(storage.overlay(base)) else emptyList()))
+            if (failed != null) warnings += "Archive copy failed: $failed"
+        }
+        DiagnosticLog.add("Saved $base (${frame.widthPx}x${frame.heightPx}, ${record.image.sizeBytes} bytes, location=${record.validity.location}, bearing=${record.validity.bearing})")
+        return CaptureOutcome.Saved(record, warnings)
+    }
+}

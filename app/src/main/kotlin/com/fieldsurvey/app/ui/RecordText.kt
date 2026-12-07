@@ -1,0 +1,52 @@
+package com.fieldsurvey.app.ui
+
+import com.fieldsurvey.core.CaptureRecord
+import com.fieldsurvey.core.Units
+import java.util.Locale
+
+/** Human-readable dump of a record for the detail screen and "copy metadata". Shows raw AND corrected values and every status. */
+object RecordText {
+    private fun d(v: Double?, fmt: String = "%.2f") = if (v == null) Units.NONE else String.format(Locale.ROOT, fmt, v)
+
+    fun describe(r: CaptureRecord): String {
+        val o = r.orientation; val l = r.location; val t = r.timing; val c = r.camera; val i = r.image; val v = r.validity
+        return buildString {
+            appendLine("FILE      ${r.originalFilename}")
+            appendLine("ID        ${r.captureId}")
+            appendLine("TIME      ${r.time.localIso}")
+            appendLine("UTC       ${r.time.utcIso}   (${r.time.timezoneId})")
+            appendLine()
+            appendLine("LOCATION  ${l.status.uppercase()}  [${v.location}]")
+            appendLine("  lat/lon   ${d(l.latitude, "%.7f")}, ${d(l.longitude, "%.7f")}")
+            appendLine("  altitude  ${d(l.altitudeM, "%.1f")} m (GPS, Android-reported datum)   vert ±${d(l.verticalAccuracyM, "%.1f")} m")
+            appendLine("  horiz ±   ${d(l.horizontalAccuracyM, "%.1f")} m   provider ${l.provider ?: Units.NONE}")
+            appendLine("  fix       ${l.fixUtcIso ?: Units.NONE}   age ${l.fixAgeMs?.let { "$it ms" } ?: Units.NONE}")
+            appendLine()
+            appendLine("BEARING   [${v.bearing}] status ${o.bearingStatus}   true-north validity [${v.trueBearing}]")
+            appendLine("  magnetic  raw ${d(o.magneticBearingRawDeg)}°   corrected ${d(o.magneticBearingCorrectedDeg)}°")
+            appendLine("  true      raw ${d(o.trueBearingRawDeg)}°   corrected ${d(o.trueBearingCorrectedDeg)}°")
+            appendLine("  declination ${d(o.declinationDeg)}°  (${o.declinationSource ?: "none"})")
+            appendLine("ELEVATION [${v.elevation}]  raw ${d(o.elevationRawDeg)}°   corrected ${d(o.elevationCorrectedDeg)}°")
+            appendLine("ROLL      [${v.roll}]  raw ${d(o.rollRawDeg)}°   corrected ${d(o.rollCorrectedDeg)}°")
+            appendLine("SENSOR    ${o.sensorType ?: Units.NONE}  accuracy ${o.sensorAccuracyLabel ?: Units.NONE} (${o.sensorAccuracy ?: Units.NONE})   display rotation ${o.displayRotationDeg ?: Units.NONE}°")
+            appendLine()
+            val k = r.calibration
+            appendLine("CALIBRATION now  heading ${d(k.offsets.headingDeg)}  elevation ${d(k.offsets.elevationDeg)}  roll ${d(k.offsets.rollDeg)}")
+            appendLine("            at capture  heading ${d(k.offsetsAtCapture.headingDeg)}  elevation ${d(k.offsetsAtCapture.elevationDeg)}  roll ${d(k.offsetsAtCapture.rollDeg)}")
+            if (k.modifiedAfterCapture) appendLine("            ** modified after capture (raw sensor values unchanged) **")
+            appendLine()
+            appendLine("TIMING    ${t.syncMethod}")
+            appendLine("  ${t.syncNote}")
+            appendLine("  camera ts source ${t.cameraTimestampSource ?: Units.NONE}, compatible ${t.timestampCompatible ?: Units.NONE}")
+            appendLine("  sample edge ${t.selectionEdge ?: Units.NONE}, interpolated ${t.interpolated ?: Units.NONE}, nearest sample ${d(t.nearestSampleOffsetMs, "%.1f")} ms, uncertainty ±${d(o.timingUncertaintyMs, "%.1f")} ms")
+            appendLine("  exposure ${d(c.exposureTimeS?.times(1000), "%.2f")} ms")
+            appendLine()
+            appendLine("CAMERA    id ${c.cameraId ?: Units.NONE} physical ${c.physicalCameraId ?: Units.NONE}  focal ${d(c.focalLengthMm, "%.2f")} mm  zoom ${d(c.zoomRatio)}×  f/${d(c.fNumber, "%.1f")}  ISO ${c.iso ?: Units.NONE}")
+            appendLine("IMAGE     ${i.widthPx}×${i.heightPx} stored, EXIF orientation ${i.exifOrientation}, ${i.uprightWidthPx}×${i.uprightHeightPx} upright, ${i.sizeBytes?.let { "${it / 1024} KiB" } ?: Units.NONE}, resolution mode ${i.requestedResolution ?: Units.NONE}")
+            appendLine("APP       ${r.app.name} ${r.app.version} (build ${r.app.build})   schema v${r.schemaVersion}")
+            appendLine()
+            appendLine("PROJECT ${r.user.project ?: Units.NONE}   TITLE ${r.user.title ?: Units.NONE}")
+            appendLine("NOTES   ${r.user.notes ?: Units.NONE}")
+        }
+    }
+}

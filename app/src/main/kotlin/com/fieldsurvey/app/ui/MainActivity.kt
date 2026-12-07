@@ -1,0 +1,98 @@
+package com.fieldsurvey.app.ui
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.hardware.display.DisplayManager
+import android.os.Bundle
+import android.view.Surface
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.core.content.ContextCompat
+import com.fieldsurvey.app.AppContainer
+import com.fieldsurvey.app.FieldSurveyApp
+import com.fieldsurvey.core.ScreenRotation
+
+private enum class Screen { CAMERA, GALLERY, SETTINGS }
+
+class MainActivity : ComponentActivity() {
+    private val container: AppContainer get() = (application as FieldSurveyApp).container
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) {}
+        override fun onDisplayRemoved(displayId: Int) {}
+        override fun onDisplayChanged(displayId: Int) { container.engine.setTargetRotation(surfaceRotation()) }
+    }
+
+    private fun surfaceRotation(): Int = display?.rotation ?: Surface.ROTATION_0
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        container.rotationProvider = { ScreenRotation.fromSurfaceRotation(surfaceRotation()) }
+        setContent {
+            FieldSurveyTheme { AppRoot(container, surfaceRotation = { surfaceRotation() }) }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        container.orientation.start()
+        if (hasPermission(Manifest.permission.ACCESS_FINE_LOCATION)) container.location.start()
+        (getSystemService(DISPLAY_SERVICE) as DisplayManager).registerDisplayListener(displayListener, null)
+    }
+
+    override fun onStop() {
+        container.orientation.stop()
+        container.location.stop()
+        (getSystemService(DISPLAY_SERVICE) as DisplayManager).unregisterDisplayListener(displayListener)
+        super.onStop()
+    }
+
+    private fun hasPermission(p: String) = ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
+}
+
+@Composable
+private fun AppRoot(c: AppContainer, surfaceRotation: () -> Int) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    fun granted(p: String) = ContextCompat.checkSelfPermission(ctx, p) == PackageManager.PERMISSION_GRANTED
+    var cameraGranted by remember { mutableStateOf(granted(Manifest.permission.CAMERA)) }
+    var locationGranted by remember { mutableStateOf(granted(Manifest.permission.ACCESS_FINE_LOCATION)) }
+    var screen by remember { mutableStateOf(Screen.CAMERA) }
+
+    val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
+        cameraGranted = r[Manifest.permission.CAMERA] == true || granted(Manifest.permission.CAMERA)
+        locationGranted = r[Manifest.permission.ACCESS_FINE_LOCATION] == true || granted(Manifest.permission.ACCESS_FINE_LOCATION)
+    }
+    LaunchedEffect(Unit) {
+        if (!cameraGranted || !locationGranted) {
+            permissions.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+        }
+    }
+    LaunchedEffect(locationGranted) { if (locationGranted) c.location.start() }
+    LaunchedEffect(Unit) { c.repository.refresh() }
+
+    BackHandler(enabled = screen != Screen.CAMERA) { screen = Screen.CAMERA }
+
+    Box(Modifier.fillMaxSize()) {
+        when (screen) {
+            Screen.CAMERA -> CameraScreen(
+                c, cameraGranted = cameraGranted, locationGranted = locationGranted,
+                surfaceRotation = surfaceRotation,
+                requestPermissions = { permissions.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) },
+                onGallery = { screen = Screen.GALLERY }, onSettings = { screen = Screen.SETTINGS },
+            )
+            Screen.GALLERY -> GalleryScreen(c, onBack = { screen = Screen.CAMERA })
+            Screen.SETTINGS -> SettingsScreen(c, onBack = { screen = Screen.CAMERA })
+        }
+    }
+}

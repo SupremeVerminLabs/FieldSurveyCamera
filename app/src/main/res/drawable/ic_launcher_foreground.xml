@@ -1,0 +1,9 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- crosshair ring + ticks -->
+    <path android:strokeColor="#FFE066" android:strokeWidth="4" android:fillColor="#00000000"
+        android:pathData="M54,54m-20,0a20,20 0,1 1,40 0a20,20 0,1 1,-40 0" />
+    <path android:strokeColor="#FFE066" android:strokeWidth="4"
+        android:pathData="M54,26L54,40M54,68L54,82M26,54L40,54M68,54L82,54" />
+    <path android:fillColor="#FFE066" android:pathData="M54,50l4,4l-4,4l-4,-4z" />
+</vector>
