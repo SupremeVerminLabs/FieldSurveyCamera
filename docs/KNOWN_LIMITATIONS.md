@@ -1,0 +1,41 @@
+# Known limitations
+
+Written from the actual state of the code and evidence, not from intent.
+
+## Never verified on a device
+* Nothing has run on a Galaxy S22+ or on Android 16. The only runtime evidence is a generic API 34 emulator (`FEATURE_STATUS.md`).
+* Whether bearing, elevation and roll are correct in the real world (sign, zero offset, magnetic interference) is unknown until the
+  checklist in `DEVICE_CHECKLIST.md` is done. Use the calibration offsets to correct a constant error, but the raw values are always kept.
+
+## Measurement caveats (by design, but you should know)
+* **Heading comes from the magnetometer** (rotation vector). Metal, magnets, vehicles and phone cases with magnets bias it. The record stores
+  the sensor's reported accuracy; the app does not "fix" a biased compass.
+* **Bearing near vertical is only an estimate**: above 80° elevation the camera axis has no meaningful azimuth. It is flagged ESTIMATED and not
+  written to EXIF.
+* **Camera/sensor synchronisation is not exact.** The app samples orientation at the camera's sensor timestamp *if* the camera reports a clock
+  comparable to the sensor clock (REALTIME); otherwise it falls back to the shutter-press instant and says so in the record. The timing
+  uncertainty is stored; no "exact sync" claim is made.
+* **GPS altitude is Android's `getAltitude()`** (WGS84 ellipsoid height on current Android, not mean sea level) and can be tens of metres off
+  mean sea level. It is not the camera elevation angle. No MSL value is stored.
+* **A location fix older than 10 s is labelled LAST_KNOWN** with its age and is never presented as current. Indoors the app may only have a
+  stale or no fix; the record then says so.
+* Orientation older than 1 s relative to the capture instant is flagged STALE.
+* Only the main rear camera is supported. Ultra-wide/telephoto/front cameras are not selectable. Digital zoom is recorded in the record.
+
+## Storage and data safety
+* Photos live in the app-private folder and are deleted on uninstall. Updating the app requires the **same signing key** as the installed build.
+  The current APK is debug-signed with a throw-away CI key, so a later build from another runner will not install over it.
+* Sidecar JSON files are the source of truth (no database). If a sidecar is damaged the photo stays but is listed as unreadable.
+* The optional archive mirror is best effort; failures are shown in diagnostics, not retried indefinitely.
+
+## Resource limits
+* The `_HUD.jpg` overlay copy decodes the full image; for very large images a memory guard refuses and reports (the original is never affected).
+  `largeHeap` is enabled. 50 MP behaviour is untested.
+* High-resolution mode disables zero-shutter-lag and may make capture slower.
+
+## Product gaps
+* UI uses plain text buttons (no icon set) and has not been polished or user-tested.
+* Instrumented tests run on an API 34 emulator without a real camera, GPS or rotation sensor.
+* No Windows tool, no cloud, no map view, no import.
+* Compose, lifecycle and activity libraries are pinned to older versions because the newer ones require AGP 9.1+ / compileSdk 37.
+* Two harmless compiler warnings remain (`@OptIn(ExperimentalCamera2Interop)` annotations in `CameraEngine.kt` that have no effect).

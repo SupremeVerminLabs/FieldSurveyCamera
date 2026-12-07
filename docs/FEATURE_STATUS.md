@@ -1,0 +1,48 @@
+# Feature status matrix
+
+Verification levels (strongest evidence listed last in each row; nothing is claimed beyond what is shown):
+
+| Code | Meaning |
+|---|---|
+| **U** | Covered by `:core` JUnit tests (153 tests, synthetic vectors). Run by CI on every push. |
+| **C** | Compiled and packaged by CI (`:app:assembleRelease`). Says nothing about runtime behaviour. |
+| **E** | Covered by an instrumented test on a **generic API 34 x86_64 emulator** in CI (15 tests). Real Android framework code, but not the S22+, not Android 16, no real camera/GPS/sensors. |
+| **D** | Verified on the physical S22+ (see `DEVICE_CHECKLIST.md`). **Nothing is at this level yet.** |
+
+Evidence as of commit `a516933` (GitHub Actions run 47749371683): `:core:test` passed, release APK built
+(`FieldSurveyCamera-v0.1.0-1-release.apk`, ~30 MB, debug-signed), 15 emulator tests passed, 0 failed, 0 skipped.
+
+| Feature | Status | Level | Notes |
+|---|---|---|---|
+| Camera-axis bearing (magnetic/true) from rotation vector, 0/360 wraparound | implemented | U | Portrait + both landscapes + reverse portrait covered with synthetic matrices. Real-sensor agreement not checked. |
+| Elevation angle (distinct from GPS altitude) | implemented | U | Sign convention in `COORDINATE_CONVENTIONS.md`. Device sign/zero not checked. |
+| Roll about the optical axis | implemented | U | Upright-image convention. Not device-checked. |
+| Bearing ESTIMATED near vertical (>80°) | implemented | U | Flagged, never written to EXIF GPSImgDirection. |
+| Raw vs corrected values, non-destructive recalibration | implemented | U, E | Core invariants unit tested; repository round trip of an edit tested on emulator. |
+| Sensor history, slerp selection, staleness (>1000 ms) | implemented | U | Rate/gaps on the real sensor unknown. |
+| Capture timing policy (mid-exposure / exposure-start / press-time fallback) | implemented | U | Decision logic only. Whether the S22+ reports REALTIME camera timestamps is **unverified**; the fallback is recorded in every record. |
+| Per-capture exposure/ISO via Camera2 session callback | implemented | C | Matching by SENSOR_TIMESTAMP never exercised against a real camera. |
+| Location: fresh vs LAST_KNOWN with age | implemented | U | Policy unit tested. GPS acquisition itself is C only. |
+| Magnetic declination | implemented | C | Uses `GeomagneticField`; value not compared with an independent source. |
+| Full-resolution JPEG capture, never cropped | implemented | C | Bytes are copied without re-encoding; PreviewView uses FIT_CENTER. What resolution CameraX actually delivers on the S22+ (12.5 vs 50 MP) is **unverified**. |
+| High-resolution mode (PREFER_HIGHER_RESOLUTION) | implemented | C | Disables ZSL. Untested on device. |
+| EXIF writing (GPS, GPSImgDirection only when MEASURED, times, orientation) | implemented | U, E | Round trip with Android `ExifInterface`; pixels unchanged after write. |
+| EXIF orientation policy (keep tag in JPEG, else use rotationDegrees; conflicts logged) | implemented | C | **Open question**: real CameraX JPEG behaviour. See OPUS_REVIEW. |
+| Upright geometry for gallery/overlay (all 8 EXIF orientations) | implemented | U, E | Gallery loader agrees with Android `ImageDecoder` for orientations 1–8. |
+| Atomic storage, `.part` recovery, unique `YYYYMMDD_HHMMSS[_NN]` names | implemented | U, E | Crash is simulated by leaving a `.part`; real process kill not tested. |
+| JSON sidecar (schema v1) | implemented | U, E | Round trip exact on emulator. |
+| Overlay copy `_HUD.jpg` (separate file, original untouched) | implemented | E | Dimensions, darkened text region, original bytes unchanged checked. Visual quality has not been looked at by a human. |
+| Overlay presets Original/Minimal/Survey/Detailed + custom editor | implemented | U, C | Layout logic U; editor UI C. |
+| Live HUD (same code path as the record) | implemented | C | Not seen running. |
+| Gallery (search, sort, project filter, multi-select, batch export, delete) | implemented | C | Not seen running. |
+| Detail screen (edit title/notes/project, recalibrate one photo) | implemented | C | |
+| Settings + calibration (quick heading offset, zero elevation) | implemented | C | |
+| Diagnostics screen | implemented | C | |
+| Exports: CSV, KML, GeoJSON text formats | implemented | U | Formats unit tested. |
+| Exports: ZIP (streamed), share sheet, SAF save | implemented | C | **Android wiring never run**, including large ZIPs. |
+| Archive mirror to a chosen SAF folder | implemented | C | Best effort; never run. |
+| Zoom, torch, exposure compensation, tap-to-focus | implemented | C | |
+| App starts and stays up with permissions granted | tested | E | Emulator smoke test (5 s, RESUMED). Says nothing about the preview showing. |
+| Stable release signing | **not done** | — | Signing secrets were not set in GitHub (command denied by the sandbox policy). APK is debug-signed. See `BUILDING.md`. |
+| Windows companion tool | deferred | — | Out of scope for this pass; data is portable (JSON/CSV/KML/GeoJSON/EXIF). |
+| MSL (geoid) altitude | deferred | — | Schema v1 stores Android's `getAltitude()` only. |

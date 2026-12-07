@@ -27,5 +27,10 @@ Without a key the release build falls back to the machine-local debug key (insta
 Never commit keystores or passwords; `.gitignore` excludes `*.jks`, `*.keystore` and `keystore.properties`.
 
 ## CI
-`.github/workflows/build.yml` runs `:core:test`, builds the release APK and uploads it as an artifact. Add repository secrets
-`FSC_KEYSTORE_B64` (base64 of the .jks), `FSC_KEYSTORE_PASSWORD`, `FSC_KEY_ALIAS`, `FSC_KEY_PASSWORD` to get a stably signed APK.
+`.github/workflows/build.yml` has two independent jobs:
+* `build` - `:core:test`, then `:app:assembleRelease`; uploads artifact `FieldSurveyCamera-apk` (`dist/FieldSurveyCamera-v<name>-<code>-release.apk`) and `core-test-reports`.
+* `emulator-tests` - `:app:connectedDebugAndroidTest` on an API 34 emulator; uploads `androidTest-reports`.
+
+Download the APK from the run page (Actions -> the latest run -> Artifacts). Add repository secrets `FSC_KEYSTORE_B64` (base64 of the .jks),
+`FSC_KEYSTORE_PASSWORD`, `FSC_KEY_ALIAS`, `FSC_KEY_PASSWORD` to get a stably signed APK; without them the APK is debug-signed with a runner-specific key.
+Dependency pins (AGP 8.13.2, Kotlin 2.2.21, compileSdk 36, Compose 1.9.0, lifecycle 2.9.1) are in `gradle/libs.versions.toml`; newer Compose/lifecycle need AGP 9.1+ and compileSdk 37.

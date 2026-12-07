@@ -17,8 +17,20 @@ The test discipline was test-first (red, then green), and mutation checks were d
 implementation (sign flips, off-by-one in wraparound, dropped staleness check, etc.) and confirming a test fails.
 Every mutant tried is caught; sources were restored afterwards.
 
+## Instrumented tests (emulator, in CI)
+`app/src/androidTest` holds 15 tests that run in the `emulator-tests` CI job on an API 34 x86_64 Google APIs emulator
+(`./gradlew :app:connectedDebugAndroidTest`; needs a device or emulator, so they are not run in the offline sandbox):
+
+* `ExifWriterTest` (6) - write/re-read orientation, GPS, GPSImgDirection (T/M), date/offset tags; pixels unchanged; ESTIMATED bearing never
+  written; no fix -> no GPS tags; LAST_KNOWN fix keeps its own GPS time stamp.
+* `OrientationOracleTest` (1) - for EXIF orientations 1-8 the gallery loader must match Android's own `ImageDecoder`, using a four-colour-quadrant JPEG.
+* `OverlayRendererTest` (3) - upright full-size output for orientation 6, text region darkened, original bytes untouched; Original preset is a plain copy; text wrap never drops characters.
+* `CaptureStorageTest` (4) - `_02`/`_03` names in one second, finalize leaves no `.part`, a `.part`-only capture is never "complete", repository read-back and recalibration persistence.
+* `MainActivitySmokeTest` (1) - starts with permissions granted and is still RESUMED after 5 s.
+
+Last CI result recorded here: commit `a516933`, 15 run, 0 failed, 0 skipped (CI run 47749371683).
+
 ## What is NOT automated
-Everything in `:app` (CameraX, sensors, location, EXIF read/write, storage, SAF, Compose UI, overlay bitmap drawing) is
-exercised only by building it and by the physical checklist in `DEVICE_CHECKLIST.md`. There are no instrumented tests yet.
-Candidate androidTests (see OPUS_REVIEW.md): EXIF write/read round trip, `.part` recovery, overlay renderer pixel checks
-for each EXIF orientation, storage atomicity.
+Real camera behaviour (timestamps, resolutions, ZSL, Camera2 callbacks), the rotation-vector sensor, GPS, SAF/share/ZIP wiring, and the
+Compose screens' behaviour are exercised only by building them and by the physical checklist in `DEVICE_CHECKLIST.md`.
+The emulator's virtual camera and sensors are not evidence for the S22+.
