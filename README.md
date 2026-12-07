@@ -4,6 +4,8 @@ A personal, fully offline Android camera for field survey work. Every photo is s
 together with a measurement record (position, **camera-axis** bearing, elevation angle, roll, timing and data-quality flags).
 Inspired by the measurement functions of iOS Theodolite; built for a Galaxy S22+ on Android 16 (minSdk 31).
 
+This project is independent: it is not affiliated with or endorsed by the developer of Theodolite, and uses none of its code, assets, name or branding. "Theodolite" appears only to describe what kind of tool this is.
+
 > **Status honesty:** see `docs/FEATURE_STATUS.md` for exactly what has been verified and how. In short: the measurement logic
 > (`:core`) is unit tested; the Android layer (`:app`) is built and smoke/instrumentation-tested on an emulator by CI, and the first build was run
 > on the S22+ by the user. Most camera/sensor behaviour still needs the device checklist.
