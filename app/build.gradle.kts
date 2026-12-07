@@ -36,6 +36,7 @@ android {
         versionCode = appVersionCode
         versionName = appVersionName
         buildConfigField("String", "APP_NAME", "\"Field Survey Camera\"")
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
@@ -100,6 +101,10 @@ dependencies {
     implementation(libs.androidx.camera.view)
 
     testImplementation(libs.junit)
+    androidTestImplementation(libs.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.rules)
+    androidTestImplementation(libs.androidx.test.ext.junit)
 }
 
 // Copies the built APK to dist/ with a versioned name, e.g. FieldSurveyCamera-v0.1.0-1-release.apk
