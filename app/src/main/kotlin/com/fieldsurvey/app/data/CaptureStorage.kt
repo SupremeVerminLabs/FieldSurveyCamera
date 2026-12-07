@@ -75,7 +75,7 @@ class CaptureStorage(context: Context) {
 
     fun deleteCapture(base: String) {
         val n = CaptureNaming.files(base)
-        listOf(n.original, n.overlay, n.sidecar, n.original + ".part", n.sidecar + ".part", n.overlay + ".part", voiceName(base), voiceName(base) + ".part").forEach { file(it).delete() }
+        listOf(n.original, n.overlay, n.sidecar, n.original + ".part", n.sidecar + ".part", n.overlay + ".part", voiceName(base), voiceName(base) + ".part", "${base}_AI.json").forEach { file(it).delete() }
     }
 
     fun freeBytes(): Long = dir.usableSpace

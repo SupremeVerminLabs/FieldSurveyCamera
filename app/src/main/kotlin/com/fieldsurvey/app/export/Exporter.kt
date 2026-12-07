@@ -59,6 +59,7 @@ class Exporter(private val context: Context, private val storage: CaptureStorage
                 fileFor(ExportKind.JSON, r)?.let { addFile(it.name, it) }
                 if (includeOverlays) fileFor(ExportKind.OVERLAY, r)?.let { addFile(it.name, it) }
                 r.user.voiceNoteFile?.let { storage.voice(baseOf(r)).takeIf { f -> f.exists() } }?.let { addFile(it.name, it) }
+                File(storage.dir, "${baseOf(r)}_AI.json").takeIf { it.exists() }?.let { addFile(it.name, it) }
             }
             addBytes("captures.csv", csv(records))
             addBytes("captures.kml", kml(records))

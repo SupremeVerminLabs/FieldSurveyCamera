@@ -67,6 +67,14 @@ fun GalleryScreen(c: AppContainer, onBack: () -> Unit) {
     var selected by remember { mutableStateOf(setOf<String>()) }
     var detailId by remember { mutableStateOf<String?>(null) }
     var showVideos by remember { mutableStateOf(false) }
+    var aiStatus by remember { mutableStateOf<String?>(null) }
+    val aiScope = androidx.compose.runtime.rememberCoroutineScope()
+    val aiImporter = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()) { uris: List<android.net.Uri> ->
+        if (uris.isNotEmpty()) aiScope.launch {
+            val (n, bad) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { c.ai.import(uris) }
+            aiStatus = "Imported $n AI result(s)" + if (bad.isNotEmpty()) ". Skipped: " + bad.take(3).joinToString("; ") else ""
+        }
+    }
     if (showVideos) VideosDialog(c) { showVideos = false }
     var sortMenu by remember { mutableStateOf(false) }
     var projectMenu by remember { mutableStateOf(false) }
@@ -89,6 +97,7 @@ fun GalleryScreen(c: AppContainer, onBack: () -> Unit) {
                 TextButton(onClick = if (selected.isEmpty()) onBack else ({ selected = emptySet() })) { Text(if (selected.isEmpty()) "‹ Camera" else "Clear (${selected.size})") }
                 Text("Gallery", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).padding(start = 4.dp))
                 TextButton({ showVideos = true }) { Text("Videos") }
+                TextButton({ aiImporter.launch(arrayOf("*/*")) }) { Text("Import AI") }
                 Box {
                     TextButton({ sortMenu = true }) { Text(sort.label) }
                     DropdownMenu(sortMenu, { sortMenu = false }) {
@@ -96,7 +105,8 @@ fun GalleryScreen(c: AppContainer, onBack: () -> Unit) {
                     }
                 }
             }
-            OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("Search text, dir:NE, date") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("Search text, tag:shaft, dir:NE, date") }, modifier = Modifier.fillMaxWidth())
+            aiStatus?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary) }
             if (projects.isNotEmpty()) {
                 Box {
                     TextButton({ projectMenu = true }) { Text("Project: ${project ?: "All"}") }

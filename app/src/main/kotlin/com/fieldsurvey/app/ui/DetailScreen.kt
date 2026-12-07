@@ -125,6 +125,7 @@ fun DetailScreen(c: AppContainer, record: CaptureRecord, onBack: () -> Unit) {
             status?.let { Text(it, color = MaterialTheme.colorScheme.secondary, fontSize = 12.sp) }
 
             MeasurePanel(c, record, measureMode, { measureMode = it }, taps, onClear = { taps = emptyList() })
+            AiPanel(c, record) { p -> measureMode = MeasureMode.POINT; taps = listOf(p) }
             TagsAndVoice(c, record, requestMic)
             ViewDiagram(record)
             Text(RecordText.describe(record), fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 14.sp)

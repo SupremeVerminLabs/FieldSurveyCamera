@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
@@ -255,4 +256,27 @@ fun TagsAndVoice(c: AppContainer, record: CaptureRecord, requestMic: (() -> Unit
 private fun Num(label: String, value: String, modifier: Modifier, onChange: (String) -> Unit) {
     OutlinedTextField(value, onChange, label = { Text(label, fontSize = 12.sp) }, singleLine = true, modifier = modifier,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+}
+
+/** Optional AI annotation imported from the PC script. Shown as an annotation only; locating an object uses the measured geometry. */
+@Composable
+fun AiPanel(c: AppContainer, record: CaptureRecord, onLocate: (ImagePoint) -> Unit) {
+    val ai = remember(record.captureId) { c.ai.load(c.repository.baseOf(record)) } ?: return
+    val scope = rememberCoroutineScope()
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("AI analysis (annotation, not a measurement)", style = MaterialTheme.typography.titleSmall)
+        ai.description?.let { Text(it, fontSize = 13.sp) }
+        ai.voiceTranscript?.let { Text("Voice note: “$it”", fontSize = 12.sp) }
+        if (ai.tags.isNotEmpty()) Row {
+            Text("Tags: " + ai.tags.joinToString(", "), fontSize = 12.sp, modifier = Modifier.weight(1f))
+            TextButton({ scope.launch { val cur = c.repository.find(record.captureId) ?: record; c.repository.save(cur.copy(user = cur.user.copy(tags = (cur.user.tags + ai.tags).distinct()))) } }) { Text("Add to photo") }
+        }
+        ai.objects.forEach { o ->
+            Row {
+                Text("${o.label}" + (o.confidence?.let { " (${Math.round(it * 100)}%)" } ?: ""), fontSize = 12.sp, modifier = Modifier.weight(1f).padding(top = 12.dp))
+                TextButton({ onLocate(ImagePoint(o.u, o.v)) }) { Text("Locate") }
+            }
+        }
+        Text("Model ${ai.model ?: "?"}, ${ai.createdUtc ?: ""}", fontSize = 10.sp)
+    }
 }
