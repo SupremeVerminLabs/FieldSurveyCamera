@@ -60,7 +60,7 @@ fun DetailScreen(c: AppContainer, record: CaptureRecord, onBack: () -> Unit) {
     val exports = rememberExportActions(c)
     val base = c.repository.baseOf(record)
 
-    var presetName by remember { mutableStateOf("Original") }
+    var presetName by remember { mutableStateOf(c.settings.current.hudStyle) }
     var presetMenu by remember { mutableStateOf(false) }
     var title by remember(record.captureId) { mutableStateOf(record.user.title ?: "") }
     var notes by remember(record.captureId) { mutableStateOf(record.user.notes ?: "") }
@@ -72,7 +72,7 @@ fun DetailScreen(c: AppContainer, record: CaptureRecord, onBack: () -> Unit) {
     var confirmDelete by remember { mutableStateOf(false) }
     var overlayVersion by remember { mutableStateOf(0) }
 
-    val config = settings.overlayByName(presetName)
+    val config = settings.displayed(settings.overlayByName(presetName))
     val preview by produceState<android.graphics.Bitmap?>(null, record, presetName, overlayVersion) {
         value = withContext(Dispatchers.IO) {
             val f = c.storage.original(base)

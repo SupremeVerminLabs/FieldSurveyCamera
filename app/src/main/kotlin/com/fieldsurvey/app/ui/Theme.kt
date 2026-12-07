@@ -16,5 +16,6 @@ private val Light = lightColorScheme(primary = Color(0xFF5C4B00), secondary = Co
 
 @Composable
 fun FieldSurveyTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) Dark else Light, content = content)
+    // Always dark: the app is used outdoors next to a camera preview, and a light settings page is jarring at night.
+    MaterialTheme(colorScheme = Dark, content = content)
 }

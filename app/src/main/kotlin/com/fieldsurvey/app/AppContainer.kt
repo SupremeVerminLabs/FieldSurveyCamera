@@ -29,6 +29,10 @@ class AppContainer(app: Application) {
     /** Set by MainActivity: the capture rotation derived from how the phone is held (CaptureRotation), read at shutter press. */
     @Volatile var rotationProvider: () -> ScreenRotation = { ScreenRotation.ROT_0 }
 
+    /** Hardware shutter (volume keys) -> camera screen. */
+    val shutterRequests = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    @Volatile var cameraVisible: Boolean = false
+
     val pipeline = CapturePipeline(engine, orientation, location, storage, repository, settings, overlays, archive) { rotationProvider() }
 }
 

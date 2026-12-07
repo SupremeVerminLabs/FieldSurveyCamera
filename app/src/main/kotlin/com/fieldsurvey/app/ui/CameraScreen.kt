@@ -1,23 +1,36 @@
 package com.fieldsurvey.app.ui
 
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.hardware.camera2.CameraMetadata
 import android.os.Handler
 import android.os.Looper
 import androidx.camera.view.PreviewView
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedTextField
@@ -30,35 +43,59 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fieldsurvey.app.AppContainer
+import com.fieldsurvey.app.camera.CameraEngine
+import com.fieldsurvey.app.camera.CameraLens
+import com.fieldsurvey.app.camera.EngineState
+import com.fieldsurvey.app.camera.ProSettings
+import com.fieldsurvey.app.camera.ZoomMode
 import com.fieldsurvey.app.capture.CaptureOutcome
+import com.fieldsurvey.app.settings.AppSettings
+import com.fieldsurvey.app.settings.FlashSetting
+import com.fieldsurvey.app.settings.ReticleStyle
 import com.fieldsurvey.core.BearingStatus
-import com.fieldsurvey.core.CoordFormat
-import com.fieldsurvey.core.CoordMode
-import com.fieldsurvey.core.LocationStatus
+import com.fieldsurvey.core.CaptureRecord
 import com.fieldsurvey.core.NorthReference
+import com.fieldsurvey.core.OverlayLayout
 import com.fieldsurvey.core.ScreenRotation
-import com.fieldsurvey.core.Units
-import com.fieldsurvey.core.Utm
-import com.fieldsurvey.core.AgeFormat
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
+import kotlin.math.ln
+import kotlin.math.pow
+import kotlin.math.roundToInt
+
+private fun flashToCameraX(f: FlashSetting) = when (f) {
+    FlashSetting.OFF -> androidx.camera.core.ImageCapture.FLASH_MODE_OFF
+    FlashSetting.AUTO -> androidx.camera.core.ImageCapture.FLASH_MODE_AUTO
+    FlashSetting.ON -> androidx.camera.core.ImageCapture.FLASH_MODE_ON
+}
+
+private fun bindConfig(s: AppSettings) = CameraEngine.BindConfig(s.jpegQuality, s.fastShutter, s.resolutionByLens, flashToCameraX(s.flash))
 
 @Composable
 fun CameraScreen(
@@ -66,49 +103,127 @@ fun CameraScreen(
     requestPermissions: () -> Unit, onGallery: () -> Unit, onSettings: () -> Unit,
 ) {
     val settings by c.settings.state.collectAsStateWithLifecycle()
+    val st by c.engine.state.collectAsStateWithLifecycle()
+    val freeze by c.engine.freezeFrame.collectAsStateWithLifecycle()
+    val pro by c.engine.pro.collectAsStateWithLifecycle()
+    val lenses by c.engine.lenses.collectAsStateWithLifecycle()
+    val repo by c.repository.state.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val view = LocalView.current
+    val scope = rememberCoroutineScope()
     val previewView = remember { PreviewView(ctx) }
     val main = remember { Handler(Looper.getMainLooper()) }
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
-    var bound by remember { mutableStateOf(false) }
-    var cameraError by remember { mutableStateOf<String?>(null) }
-    var hud by remember { mutableStateOf(HudState.EMPTY) }
-    var frozen by remember { mutableStateOf<HudState?>(null) }
+    var record by remember { mutableStateOf<CaptureRecord?>(null) }
+    var display by remember { mutableStateOf(HudState.EMPTY) }
+    var captureHud by remember { mutableStateOf(HudState.EMPTY) }
+    var frozenLines by remember { mutableStateOf<List<String>?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var countdown by remember { mutableIntStateOf(0) }
+    var shutterFlash by remember { mutableStateOf(false) }
     var showNote by remember { mutableStateOf(false) }
-    var title by remember { mutableStateOf(c.pipeline.pendingTitle ?: "") }
-    var notes by remember { mutableStateOf(c.pipeline.pendingNotes ?: "") }
-    var zoomText by remember { mutableStateOf("1.0×") }
+    var proOpen by remember { mutableStateOf(false) }
+    var zoomSlider by remember { mutableStateOf(false) }
     var torch by remember { mutableStateOf(false) }
     var evIndex by remember { mutableIntStateOf(0) }
+    var focusPoint by remember { mutableStateOf<Offset?>(null) }
     var focusTick by remember { mutableIntStateOf(0) }
+    var title by remember { mutableStateOf(c.pipeline.pendingTitle ?: "") }
+    var notes by remember { mutableStateOf(c.pipeline.pendingNotes ?: "") }
 
     DisposableEffect(settings.keepScreenOn) {
         view.keepScreenOn = settings.keepScreenOn
         onDispose { view.keepScreenOn = false }
     }
+    DisposableEffect(Unit) { c.cameraVisible = true; onDispose { c.cameraVisible = false } }
 
-    // Bind the camera while this screen is visible and permission is held; release it otherwise (gallery/settings).
-    DisposableEffect(cameraGranted, settings.highResolution, settings.jpegQuality) {
+    // Bind while visible and permitted; release when leaving for the gallery/settings.
+    DisposableEffect(cameraGranted) {
         if (cameraGranted) {
-            c.engine.bind(owner, previewView, surfaceRotation(), c.rotationProvider().surfaceRotation, settings.highResolution, settings.jpegQuality,
-                onBound = { bound = true; cameraError = null; evIndex = c.engine.exposureIndex() },
-                onError = { cameraError = it })
+            c.engine.start(owner, previewView, surfaceRotation(), c.rotationProvider().surfaceRotation, bindConfig(c.settings.current)) { message = "Camera: $it" }
         }
-        onDispose { c.engine.unbind(); bound = false; torch = false }
+        onDispose { c.engine.unbind(); torch = false }
     }
+    LaunchedEffect(settings.jpegQuality, settings.fastShutter, settings.resolutionByLens, settings.flash) { c.engine.applyConfig(bindConfig(settings)) }
+    LaunchedEffect(st.bound) { if (st.bound) evIndex = c.engine.exposureIndex() }
 
     LaunchedEffect(Unit) {
         while (true) {
-            hud = HudModel.compute(c, c.rotationProvider())
-            c.engine.zoomRatio()?.let { zoomText = String.format(Locale.ROOT, "%.1f×", it) }
+            record = HudModel.liveRecord(c, c.rotationProvider())
+            captureHud = HudModel.compute(c, c.rotationProvider())
+            display = HudModel.compute(c, ScreenRotation.fromSurfaceRotation(surfaceRotation()))
             delay(100)
         }
     }
     LaunchedEffect(message) { if (message != null) { delay(6000); message = null } }
+    LaunchedEffect(focusTick) { if (focusTick > 0 && !st.focusLocked) { delay(1500); focusPoint = null } }
+
+    fun shootNow() {
+        if (busy || !st.bound) return
+        busy = true; shutterFlash = true
+        main.postDelayed({ shutterFlash = false }, 120)
+        c.pipeline.pendingTitle = title.ifBlank { null }; c.pipeline.pendingNotes = notes.ifBlank { null }
+        c.pipeline.capture(
+            onDone = { outcome ->
+                main.post {
+                    busy = false
+                    message = when (outcome) {
+                        is CaptureOutcome.Saved -> "Saved ${outcome.record.originalFilename}" +
+                            (if (outcome.warnings.isNotEmpty()) "\n⚠ " + outcome.warnings.joinToString("\n⚠ ") else "")
+                        is CaptureOutcome.Failed -> "⚠ ${outcome.message}"
+                    }
+                }
+            },
+            onExtras = { w -> main.post { message = "⚠ " + w.joinToString("\n⚠ ") } },
+        )
+    }
+    fun shutter() {
+        if (busy || countdown > 0 || !st.bound) return
+        val t = settings.timerSeconds
+        if (t <= 0) { shootNow(); return }
+        scope.launch {
+            for (i in t downTo 1) { countdown = i; delay(1000) }
+            countdown = 0
+            shootNow()
+        }
+    }
+    LaunchedEffect(Unit) { c.shutterRequests.collect { shutter() } }
+
+    val thumb by produceState<Bitmap?>(null, repo.records.size) {
+        val last = repo.records.maxByOrNull { it.time.epochMs }
+        value = if (last == null) null else withContext(Dispatchers.IO) {
+            try { ImageLoading.loadUpright(c.storage.original(c.repository.baseOf(last)), last.image.exifOrientation, 160) } catch (e: Exception) { null }
+        }
+    }
+
+    // ---- derived HUD values ------------------------------------------------------------------------------------------
+    val useTrue = settings.northReference == NorthReference.TRUE && display.trueBearing != null
+    val tapeBearing = if (useTrue) display.trueBearing else display.magneticBearing
+    val tapeSuffix = if (tapeBearing == null) "" else if (useTrue) "T" else "M"
+    val tapeWarn = display.bearingStatus != BearingStatus.MEASURED || display.orientationStale
+    val fov = c.engine.fieldOfView()
+    val res = st.resolution?.size
+    val imageAspect = when {
+        res == null -> 3f / 4f
+        landscape -> maxOf(res.width, res.height).toFloat() / minOf(res.width, res.height)
+        else -> minOf(res.width, res.height).toFloat() / maxOf(res.width, res.height)
+    }
+    val hudLines: List<Pair<String, Color>> = run {
+        val out = ArrayList<Pair<String, Color>>()
+        val base = frozenLines ?: (if (settings.showHud && record != null) OverlayLayout.lines(record!!, settings.hudConfig) else emptyList())
+        base.forEach { l ->
+            val warn = listOf("(stale)", "(est.)", "LAST KNOWN", "unavailable", "true unavailable").any { l.contains(it) }
+            out += l to (if (warn) HudColors.Warn else HudColors.Text)
+        }
+        captureHud.accuracy?.takeIf { it.needsCalibration }?.let { out += "Compass ${it.label}: move phone in a figure-8" to HudColors.Warn }
+        if (captureHud.accuracy == null) out += "Orientation sensor: no data" to HudColors.Warn
+        if (record?.location?.latitude == null && settings.showHud) out += (if (locationGranted) "GPS: waiting for fix" else "Location permission off") to HudColors.Warn
+        if (frozenLines != null) out += "HUD FROZEN (photos use live sensors)" to Color(0xFF80D8FF)
+        out
+    }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         if (cameraGranted) {
@@ -116,14 +231,24 @@ fun CameraScreen(
                 factory = { previewView },
                 modifier = Modifier.fillMaxSize()
                     .pointerInput(Unit) {
-                        detectTapGestures { o: Offset -> c.engine.focusAt(previewView, o.x, o.y); focusTick++ }
+                        detectTapGestures(
+                            onTap = { o -> c.engine.focusAt(previewView, o.x, o.y, lock = false); focusPoint = o; focusTick++ },
+                            onLongPress = { o -> c.engine.focusAt(previewView, o.x, o.y, lock = true); focusPoint = o; focusTick++ },
+                        )
                     }
                     .pointerInput(Unit) {
-                        detectTransformGestures { _, _, zoom, _ ->
-                            c.engine.zoomRatio()?.let { c.engine.setZoom((it * zoom).toFloat()) }
-                        }
+                        detectTransformGestures { _, _, zoom, _ -> if (zoom != 1f) c.engine.setZoom(c.engine.state.value.zoom * zoom) }
                     },
             )
+            freeze?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+            PreviewGraphics(
+                imageAspect = imageAspect, longFovDeg = fov?.first,
+                elevation = display.elevation, roll = display.roll,
+                showGrid = settings.showGrid, showHorizon = settings.showHorizon, reticle = settings.reticle,
+                focusPoint = focusPoint, focusLocked = st.focusLocked,
+            )
+            if (shutterFlash) Box(Modifier.fillMaxSize().background(Color(0x55FFFFFF)))
+            if (countdown > 0) Text("$countdown", color = Color.White, fontSize = 96.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center))
         } else {
             Column(Modifier.align(Alignment.Center).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("Camera permission is required to take survey photos.", color = Color.White)
@@ -131,59 +256,76 @@ fun CameraScreen(
             }
         }
 
-        if (settings.showCrosshair && cameraGranted) {
-            Canvas(Modifier.fillMaxSize()) {
-                val cx = size.width / 2f; val cy = size.height / 2f; val r = size.minDimension * 0.04f
-                val col = Color(0xCCFFE066)
-                drawLine(col, Offset(cx - r, cy), Offset(cx - r * 0.25f, cy), 3f); drawLine(col, Offset(cx + r * 0.25f, cy), Offset(cx + r, cy), 3f)
-                drawLine(col, Offset(cx, cy - r), Offset(cx, cy - r * 0.25f), 3f); drawLine(col, Offset(cx, cy + r * 0.25f), Offset(cx, cy + r), 3f)
-            }
-        }
-
-        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(8.dp)) {
-            if (settings.showHud) HudPanel(frozen ?: hud, settings.northReference, settings.coordinateMode, settings.unitSystem, settings.gradeMode, frozen != null)
-            cameraError?.let { Text("Camera error: $it", color = Color(0xFFFF8A80), modifier = Modifier.background(Color(0x99000000)).padding(6.dp)) }
-            if (title.isNotBlank()) Text("Title: $title", color = Color.White, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp).background(Color(0x99000000)).padding(4.dp))
-            message?.let { Text(it, color = Color.White, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp).background(Color(0xCC203020)).padding(6.dp)) }
-
-            Box(Modifier.weight(1f)) {
-                // right-hand tool column
-                Column(Modifier.align(Alignment.CenterEnd), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(zoomText, color = Color.White, modifier = Modifier.background(Color(0x99000000)).padding(6.dp))
-                    if (c.engine.hasFlash) ToolButton(if (torch) "Torch on" else "Torch") { torch = !torch; c.engine.setTorch(torch) }
-                    ToolButton(if (frozen != null) "Unfreeze HUD" else "Freeze HUD") { frozen = if (frozen != null) null else hud }
-                    ToolButton("Title / note") { showNote = true }
-                    c.engine.exposureRange()?.let { range ->
-                        Text("EV ${String.format(Locale.ROOT, "%+.1f", evIndex * (c.engine.exposureStep() ?: 0.0))}", color = Color.White, fontSize = 12.sp,
-                            modifier = Modifier.background(Color(0x99000000)).padding(4.dp))
-                        Slider(
-                            value = evIndex.toFloat(), onValueChange = { evIndex = it.toInt(); c.engine.setExposureIndex(evIndex) },
-                            valueRange = range.first.toFloat()..range.last.toFloat(), modifier = Modifier.size(width = 150.dp, height = 32.dp),
-                        )
+        val top: @Composable () -> Unit = {
+            Column {
+                if (settings.showHeadingTape) {
+                    Box {
+                        HeadingTape(tapeBearing, tapeSuffix, tapeWarn)
+                        Text(bearingReadout(tapeBearing, tapeSuffix), color = if (tapeWarn) HudColors.Warn else HudColors.Accent, fontFamily = FontFamily.Monospace,
+                            fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.align(Alignment.TopCenter).padding(top = 1.dp).background(HudColors.PanelStrong, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp))
                     }
                 }
+                Row(Modifier.fillMaxWidth().padding(6.dp), verticalAlignment = Alignment.Top) {
+                    if (hudLines.isNotEmpty()) HudTextPanel(hudLines, Modifier.weight(1f, fill = false).widthIn(max = 340.dp))
+                    Spacer(Modifier.weight(1f))
+                    StatusChips(st, pro, settings, onLens = { proOpen = true })
+                }
             }
+        }
+        val messages: @Composable () -> Unit = {
+            Column(Modifier.padding(horizontal = 8.dp)) {
+                st.error?.let { Banner("Camera: $it", HudColors.Warn) }
+                if (title.isNotBlank()) Banner("Title: $title", HudColors.Text)
+                message?.let { Banner(it, HudColors.Text) }
+            }
+        }
+        val pro_: @Composable () -> Unit = { if (proOpen) ProPanel(c, c.engine.current, lenses, pro, evIndex, onEv = { evIndex = it; c.engine.setExposureIndex(it) }, onClose = { proOpen = false }) }
+        val zoom: @Composable () -> Unit = { ZoomBar(st, zoomSlider, onToggleSlider = { zoomSlider = !zoomSlider }) { c.engine.setZoom(it) } }
+        val toggles: @Composable (Boolean) -> Unit = { vertical ->
+            QuickToggles(vertical, settings, torch, c.engine.hasFlash, frozenLines != null, proOpen,
+                onFlash = { c.settings.update { s -> s.copy(flash = FlashSetting.values()[(s.flash.ordinal + 1) % FlashSetting.values().size]) } },
+                onTimer = { c.settings.update { s -> s.copy(timerSeconds = when (s.timerSeconds) { 0 -> 3; 3 -> 10; else -> 0 }) } },
+                onGrid = { c.settings.update { s -> s.copy(showGrid = !s.showGrid) } },
+                onTorch = { torch = !torch; c.engine.setTorch(torch) },
+                onFreeze = { frozenLines = if (frozenLines != null) null else hudLines.map { it.first } },
+                onPro = { proOpen = !proOpen },
+                onNote = { showNote = true },
+            )
+        }
+        val shutterButton: @Composable () -> Unit = { ShutterButton(enabled = st.bound && !busy && countdown == 0, busy = busy, onClick = { shutter() }) }
+        val galleryButton: @Composable () -> Unit = { GalleryButton(thumb, onGallery) }
+        val settingsButton: @Composable () -> Unit = { RoundIconButton(onSettings) { GearIcon(Color.White) } }
 
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onGallery) { Text("Gallery", color = Color.White) }
-                Box(
-                    Modifier.size(78.dp).clip(CircleShape).background(if (busy || !bound) Color.Gray else Color.White)
-                        .clickable(enabled = !busy && bound) {
-                            busy = true
-                            c.pipeline.pendingTitle = title; c.pipeline.pendingNotes = notes
-                            c.pipeline.capture { outcome ->
-                                main.post {
-                                    busy = false
-                                    message = when (outcome) {
-                                        is CaptureOutcome.Saved -> "Saved ${outcome.record.originalFilename}" +
-                                            (if (outcome.warnings.isNotEmpty()) "\n⚠ " + outcome.warnings.joinToString("\n⚠ ") else "")
-                                        is CaptureOutcome.Failed -> "⚠ ${outcome.message}"
-                                    }
-                                }
-                            }
-                        },
-                )
-                TextButton(onClick = onSettings) { Text("Settings", color = Color.White) }
+        if (!landscape) {
+            Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+                top()
+                Spacer(Modifier.weight(1f))
+                messages()
+                pro_()
+                zoom()
+                toggles(false)
+                Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    galleryButton(); shutterButton(); settingsButton()
+                }
+            }
+        } else {
+            Row(Modifier.fillMaxSize().safeDrawingPadding()) {
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    top()
+                    Spacer(Modifier.weight(1f))
+                    messages()
+                    Box(Modifier.widthIn(max = 520.dp)) { pro_() }
+                    zoom()
+                }
+                Column(Modifier.width(76.dp).fillMaxHeight().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+                    settingsButton()
+                    toggles(true)
+                    Spacer(Modifier.height(8.dp))
+                    shutterButton()
+                    Spacer(Modifier.height(8.dp))
+                    galleryButton()
+                }
             }
         }
     }
@@ -199,59 +341,194 @@ fun CameraScreen(
                     Text("Stays set until you change it. Project name is in Settings.", fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
                 }
             },
-            confirmButton = { TextButton({ c.pipeline.pendingTitle = title; c.pipeline.pendingNotes = notes; showNote = false }) { Text("OK") } },
+            confirmButton = { TextButton({ c.pipeline.pendingTitle = title.ifBlank { null }; c.pipeline.pendingNotes = notes.ifBlank { null }; showNote = false }) { Text("OK") } },
             dismissButton = { TextButton({ title = ""; notes = ""; c.pipeline.pendingTitle = null; c.pipeline.pendingNotes = null; showNote = false }) { Text("Clear") } },
         )
     }
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
 @Composable
-private fun ToolButton(label: String, onClick: () -> Unit) {
-    Text(label, color = Color.White, fontSize = 13.sp,
-        modifier = Modifier.clip(CircleShape).background(Color(0x99000000)).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp))
+private fun HudTextPanel(lines: List<Pair<String, Color>>, modifier: Modifier = Modifier) {
+    Column(modifier.background(HudColors.Panel, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 5.dp)) {
+        lines.forEach { (t, col) -> Text(t, color = col, fontSize = 13.sp, lineHeight = 16.sp, fontFamily = FontFamily.Monospace) }
+    }
 }
 
 @Composable
-private fun HudPanel(h: HudState, north: NorthReference, coord: CoordMode, units: com.fieldsurvey.core.UnitSystem, grade: com.fieldsurvey.core.GradeMode, frozen: Boolean) {
-    val lines = ArrayList<Pair<String, Color>>()
-    val white = Color.White; val warn = Color(0xFFFFB74D)
+private fun Banner(text: String, color: Color) {
+    Text(text, color = color, fontSize = 13.sp, modifier = Modifier.padding(vertical = 3.dp).background(HudColors.PanelStrong, RoundedCornerShape(6.dp)).padding(8.dp))
+}
 
-    // Bearing: shown for the chosen north reference; falls back (and says so) when true north is unavailable.
-    val useTrue = north == NorthReference.TRUE && h.trueBearing != null
-    val value = if (north == NorthReference.TRUE) (h.trueBearing ?: h.magneticBearing) else h.magneticBearing
-    val ref = when {
-        value == null -> ""
-        north == NorthReference.TRUE && useTrue -> "T"
-        north == NorthReference.TRUE -> "M (true unavailable: no GPS position)"
-        else -> "M"
+@Composable
+private fun Chip(text: String, active: Boolean = false, warn: Boolean = false, onClick: (() -> Unit)? = null) {
+    val fg = when { warn -> HudColors.Warn; active -> Color.Black; else -> Color.White }
+    val bg = when { active -> HudColors.Accent; else -> HudColors.Panel }
+    Text(text, color = fg, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+        modifier = Modifier.padding(2.dp).clip(RoundedCornerShape(14.dp)).background(bg)
+            .let { if (onClick != null) it.clickable(onClick = onClick) else it }
+            .padding(horizontal = 10.dp, vertical = 6.dp))
+}
+
+@Composable
+private fun StatusChips(st: EngineState, pro: ProSettings, s: AppSettings, onLens: () -> Unit) {
+    Column(horizontalAlignment = Alignment.End) {
+        val size = st.resolution?.let { String.format(Locale.ROOT, "%.0f MP", it.size.megapixels) } ?: ""
+        Chip("${st.lensLabel.ifBlank { "camera" }} $size".trim(), onClick = onLens)
+        if (!pro.isAuto) Chip("PRO", warn = true, onClick = onLens)
+        if (st.focusLocked) Chip("AE/AF-L", warn = true)
+        if (s.timerSeconds > 0) Chip("${s.timerSeconds}s timer")
+        if (st.mode == ZoomMode.MANUAL_LENS) Chip("lens locked", warn = true, onClick = onLens)
     }
-    val statusFlag = when (h.bearingStatus) { BearingStatus.ESTIMATED -> " est."; BearingStatus.UNAVAILABLE -> " n/a"; else -> "" } + if (h.orientationStale) " STALE" else ""
-    lines += "BRG ${Units.formatBearing(value)} ${HudModel.cardinal(value)} $ref$statusFlag".trim() to (if (h.bearingStatus != BearingStatus.MEASURED || h.orientationStale) warn else white)
-    lines += "ELEV ${Units.formatElevation(h.elevation, grade)}   ROLL ${Units.formatElevation(h.roll, com.fieldsurvey.core.GradeMode.DEGREES)}" to white
+}
 
-    val loc = h.location
-    val fix = loc.fix
-    when {
-        fix == null -> lines += "GPS: no fix" to warn
-        else -> {
-            val coords = when (coord) {
-                CoordMode.DECIMAL -> CoordFormat.decimal(fix.latitude, fix.longitude)
-                CoordMode.DMS -> CoordFormat.dmsPair(fix.latitude, fix.longitude)
-                CoordMode.UTM -> Utm.fromLatLon(fix.latitude, fix.longitude)?.format() ?: CoordFormat.decimal(fix.latitude, fix.longitude)
+@Composable
+private fun ZoomBar(st: EngineState, sliderOpen: Boolean, onToggleSlider: () -> Unit, onZoom: (Double) -> Unit) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (sliderOpen && st.maxZoom > st.minZoom) {
+            // logarithmic so 0.6x-1x and 10x-30x get comparable travel
+            val lo = ln(st.minZoom); val hi = ln(st.maxZoom)
+            Slider(((ln(st.zoom) - lo) / (hi - lo)).toFloat().coerceIn(0f, 1f), { t -> onZoom(Math.exp(lo + t * (hi - lo))) },
+                modifier = Modifier.padding(horizontal = 32.dp).fillMaxWidth())
+        }
+        Row(Modifier.background(HudColors.Panel, RoundedCornerShape(20.dp)).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            st.chips.forEach { chip ->
+                val active = kotlin.math.abs(st.zoom - chip.zoom) < 0.05
+                Text(chip.label, color = if (active) Color.Black else Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(3.dp).size(40.dp).clip(CircleShape).background(if (active) HudColors.Accent else Color.Transparent)
+                        .clickable { onZoom(chip.zoom) }.padding(top = 10.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             }
-            if (loc.status == LocationStatus.LAST_KNOWN) lines += "LAST KNOWN (${AgeFormat.short(loc.ageMs ?: 0L)} old) $coords" to warn
-            else lines += coords to white
-            lines += "ALT ${Units.formatLength(fix.altitudeM, units)}   ±${Units.formatLength(fix.horizontalAccuracyM, units)}" to white
+            Text(String.format(Locale.ROOT, "%.1f×", st.zoom), color = HudColors.Accent, fontSize = 13.sp, fontFamily = FontFamily.Monospace,
+                modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onToggleSlider).padding(horizontal = 10.dp, vertical = 10.dp))
         }
     }
-    lines += (if (h.declination != null) "DECL ${String.format(Locale.ROOT, "%+.1f°", h.declination)}" else "DECL n/a (needs a position)") to white
-    h.accuracy?.let { a ->
-        lines += ("Compass: ${a.label}" + if (a.needsCalibration) " — wave phone in a figure-8" else "") to (if (a.needsCalibration) warn else white)
-    } ?: run { lines += "Orientation sensor: no data" to warn }
-    if (h.calibrated) lines += "Calibration offsets applied" to Color(0xFF9BD6A8)
-    if (frozen) lines += "HUD FROZEN — photos still record live sensors" to Color(0xFF80D8FF)
+}
 
-    Column(Modifier.background(Color(0x99000000)).padding(6.dp)) {
-        lines.forEach { (t, col) -> Text(t, color = col, fontSize = 13.sp, fontFamily = FontFamily.Monospace) }
+@Composable
+private fun QuickToggles(
+    vertical: Boolean, s: AppSettings, torch: Boolean, hasFlash: Boolean, frozen: Boolean, proOpen: Boolean,
+    onFlash: () -> Unit, onTimer: () -> Unit, onGrid: () -> Unit, onTorch: () -> Unit, onFreeze: () -> Unit, onPro: () -> Unit, onNote: () -> Unit,
+) {
+    val items: @Composable () -> Unit = {
+        Chip("PRO", active = proOpen, onClick = onPro)
+        if (hasFlash) Chip("Flash ${s.flash.label.lowercase()}", active = s.flash != FlashSetting.OFF, onClick = onFlash)
+        if (hasFlash) Chip("Torch", active = torch, onClick = onTorch)
+        Chip(if (s.timerSeconds == 0) "Timer" else "${s.timerSeconds}s", active = s.timerSeconds > 0, onClick = onTimer)
+        Chip("Grid", active = s.showGrid, onClick = onGrid)
+        Chip("Freeze", active = frozen, onClick = onFreeze)
+        Chip("Note", onClick = onNote)
+    }
+    if (vertical) Column(horizontalAlignment = Alignment.CenterHorizontally) { items() }
+    else Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.Center) { items() }
+}
+
+@Composable
+private fun ShutterButton(enabled: Boolean, busy: Boolean, onClick: () -> Unit) {
+    Box(Modifier.size(78.dp).border(4.dp, Color.White, CircleShape).padding(7.dp).clip(CircleShape)
+        .background(if (!enabled) Color(0xFF8A8A8A) else Color.White).clickable(enabled = enabled, onClick = onClick), contentAlignment = Alignment.Center) {
+        if (busy) Text("…", color = Color.Black, fontSize = 22.sp)
+    }
+}
+
+@Composable
+private fun GalleryButton(thumb: Bitmap?, onClick: () -> Unit) {
+    Box(Modifier.size(54.dp).clip(RoundedCornerShape(10.dp)).border(2.dp, Color.White, RoundedCornerShape(10.dp)).background(HudColors.Panel).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center) {
+        if (thumb != null) Image(thumb.asImageBitmap(), "Gallery", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        else GalleryIcon(Color.White)
+    }
+}
+
+@Composable
+private fun RoundIconButton(onClick: () -> Unit, content: @Composable () -> Unit) {
+    Box(Modifier.size(54.dp).clip(CircleShape).background(HudColors.Panel).clickable(onClick = onClick), contentAlignment = Alignment.Center) { content() }
+}
+
+// ---- pro panel ---------------------------------------------------------------------------------------------------------
+private enum class ProTab(val label: String) { LENS("Lens"), ISO("ISO"), SHUTTER("Shutter"), FOCUS("Focus"), WB("WB"), EV("EV") }
+
+private fun logSlider(v: Double, lo: Double, hi: Double) = ((ln(v) - ln(lo)) / (ln(hi) - ln(lo))).toFloat().coerceIn(0f, 1f)
+private fun fromLog(t: Float, lo: Double, hi: Double) = lo * (hi / lo).pow(t.toDouble())
+
+fun shutterLabel(ns: Long?): String = when {
+    ns == null -> "—"
+    ns >= 500_000_000L -> String.format(Locale.ROOT, "%.1f s", ns / 1e9)
+    else -> "1/${(1e9 / ns).roundToInt()}"
+}
+fun focusLabel(d: Float?): String = when { d == null -> "auto"; d <= 0.001f -> "∞"; else -> String.format(Locale.ROOT, "%.2f m", 1f / d) }
+
+@Composable
+private fun ProPanel(
+    c: AppContainer, lens: CameraLens?, lenses: List<CameraLens>, pro: ProSettings, evIndex: Int,
+    onEv: (Int) -> Unit, onClose: () -> Unit,
+) {
+    var tab by remember { mutableStateOf(ProTab.LENS) }
+    val last = c.engine.lastResult
+    Column(Modifier.fillMaxWidth().padding(8.dp).background(HudColors.PanelStrong, RoundedCornerShape(10.dp)).padding(8.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+            ProTab.values().forEach { t -> Chip(t.label, active = tab == t) { tab = t } }
+            Chip("Reset all") { c.engine.setPro(ProSettings()) }
+            Chip("Close", onClick = onClose)
+        }
+        val manualOk = lens?.manualSensor == true
+        when (tab) {
+            ProTab.LENS -> {
+                Text("Auto hands over between lenses as you zoom. Picking a lens locks it (digital zoom only).", color = Color.LightGray, fontSize = 11.sp)
+                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                    Chip("Auto", active = c.engine.lockedLensId == null) { c.engine.lockLens(null) }
+                    lenses.forEach { l -> Chip("${l.label} ${String.format(Locale.ROOT, "%.0f", l.spec.equivalentFocalMm)}mm", active = c.engine.lockedLensId == l.id) { c.engine.lockLens(l.id) } }
+                }
+            }
+            ProTab.ISO -> if (!manualOk) Unsupported() else {
+                val r = lens!!.isoRange ?: 50..3200
+                ValueRow("ISO ${pro.iso ?: "auto (${last?.iso ?: "—"})"}") { c.engine.setPro(pro.copy(iso = null)) }
+                Slider(logSlider((pro.iso ?: last?.iso ?: 100).toDouble(), r.first.toDouble(), r.last.toDouble()),
+                    { t -> c.engine.setPro(pro.copy(iso = fromLog(t, r.first.toDouble(), r.last.toDouble()).roundToInt())) })
+            }
+            ProTab.SHUTTER -> if (!manualOk) Unsupported() else {
+                val r = lens!!.exposureRangeNs ?: 100_000L..500_000_000L
+                val hi = minOf(r.last, 2_000_000_000L).toDouble(); val lo = r.first.toDouble().coerceAtLeast(10_000.0)
+                ValueRow("Shutter ${if (pro.exposureNs != null) shutterLabel(pro.exposureNs) else "auto (${shutterLabel(last?.exposureTimeNs)})"}") { c.engine.setPro(pro.copy(exposureNs = null)) }
+                Slider(logSlider((pro.exposureNs ?: last?.exposureTimeNs ?: 10_000_000L).toDouble(), lo, hi),
+                    { t -> c.engine.setPro(pro.copy(exposureNs = fromLog(t, lo, hi).toLong())) })
+            }
+            ProTab.FOCUS -> {
+                val min = lens?.minFocusDiopters ?: 0f
+                if (min <= 0f) Text("This camera has fixed focus.", color = Color.LightGray, fontSize = 12.sp) else {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Focus ${focusLabel(pro.focusDiopters)}", color = Color.White, modifier = Modifier.weight(1f))
+                        Chip("∞", active = pro.focusDiopters == 0f) { c.engine.setPro(pro.copy(focusDiopters = 0f)) }
+                        Chip("Auto", active = pro.focusDiopters == null) { c.engine.setPro(pro.copy(focusDiopters = null)) }
+                    }
+                    // left = near, right = infinity (like the stock Pro mode)
+                    Slider(1f - ((pro.focusDiopters ?: last?.focusDistanceDiopters ?: 0f) / min).coerceIn(0f, 1f),
+                        { t -> c.engine.setPro(pro.copy(focusDiopters = (1f - t) * min)) })
+                }
+            }
+            ProTab.WB -> Row(Modifier.horizontalScroll(rememberScrollState())) {
+                (lens?.awbModes ?: listOf(CameraMetadata.CONTROL_AWB_MODE_AUTO)).filter { it != CameraMetadata.CONTROL_AWB_MODE_OFF }.forEach { m ->
+                    Chip(CameraEngine.awbName(m), active = pro.awbMode == m) { c.engine.setPro(pro.copy(awbMode = m)) }
+                }
+            }
+            ProTab.EV -> {
+                val range = c.engine.exposureRange()
+                if (range == null) Text("Exposure compensation not supported.", color = Color.LightGray, fontSize = 12.sp)
+                else if (pro.manualExposure) Text("EV is ignored while ISO/shutter are manual.", color = Color.LightGray, fontSize = 12.sp)
+                else {
+                    ValueRow("EV ${String.format(Locale.ROOT, "%+.1f", evIndex * (c.engine.exposureStep() ?: 0.0))}") { onEv(0) }
+                    Slider(evIndex.toFloat(), { onEv(it.roundToInt()) }, valueRange = range.first.toFloat()..range.last.toFloat())
+                }
+            }
+        }
+    }
+}
+
+@Composable private fun Unsupported() = Text("This camera does not allow manual ISO/shutter (no MANUAL_SENSOR capability).", color = Color.LightGray, fontSize = 12.sp)
+
+@Composable
+private fun ValueRow(label: String, onAuto: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = Color.White, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
+        Chip("Auto", onClick = onAuto)
     }
 }

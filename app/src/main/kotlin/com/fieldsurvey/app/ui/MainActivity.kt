@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.hardware.display.DisplayManager
 import android.os.Bundle
+import android.view.KeyEvent
 import android.view.OrientationEventListener
 import android.view.Surface
 import androidx.activity.ComponentActivity
@@ -53,7 +54,9 @@ class MainActivity : ComponentActivity() {
         captureRotation = ScreenRotation.fromSurfaceRotation(surfaceRotation())
         container.rotationProvider = { captureRotation }
         setContent {
-            FieldSurveyTheme { AppRoot(container, surfaceRotation = { surfaceRotation() }) }
+            // "screen" extra lets instrumented tests open a screen directly (used for CI screenshots).
+            val start = Screen.values().firstOrNull { it.name == intent?.getStringExtra("screen") } ?: Screen.CAMERA
+            FieldSurveyTheme { AppRoot(container, surfaceRotation = { surfaceRotation() }, start) }
         }
     }
 
@@ -74,15 +77,25 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun hasPermission(p: String) = ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
+
+    // Volume keys act as a shutter on the camera screen (like the stock camera), if enabled in Settings.
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if ((keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == KeyEvent.KEYCODE_VOLUME_UP) &&
+            container.cameraVisible && container.settings.current.volumeKeyShutter) {
+            if (event?.repeatCount == 0) container.shutterRequests.tryEmit(Unit)
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
 }
 
 @Composable
-private fun AppRoot(c: AppContainer, surfaceRotation: () -> Int) {
+private fun AppRoot(c: AppContainer, surfaceRotation: () -> Int, start: Screen) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     fun granted(p: String) = ContextCompat.checkSelfPermission(ctx, p) == PackageManager.PERMISSION_GRANTED
     var cameraGranted by remember { mutableStateOf(granted(Manifest.permission.CAMERA)) }
     var locationGranted by remember { mutableStateOf(granted(Manifest.permission.ACCESS_FINE_LOCATION)) }
-    var screen by remember { mutableStateOf(Screen.CAMERA) }
+    var screen by remember { mutableStateOf(start) }
 
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
         cameraGranted = r[Manifest.permission.CAMERA] == true || granted(Manifest.permission.CAMERA)

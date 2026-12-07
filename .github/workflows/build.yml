@@ -93,7 +93,36 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: ./gradlew :app:connectedDebugAndroidTest --no-daemon --stacktrace
+          script: |
+            ./gradlew :app:connectedDebugAndroidTest --no-daemon --stacktrace
+            mkdir -p shots
+            for f in $(adb shell ls /data/local/tmp/ | tr -d '\r' | grep '^fsc_'); do adb pull /data/local/tmp/$f shots/; done
+
+      # Small JPEG copies of the screenshots, printed into the log (base64) so they can be reviewed without artifact access.
+      - name: Screenshots
+        if: always()
+        run: |
+          ls -l shots || exit 0
+          pip install --quiet pillow || exit 0
+          python3 - <<'PY'
+          import base64, glob, io, os
+          from PIL import Image
+          for f in sorted(glob.glob("shots/*.png")):
+              im = Image.open(f).convert("RGB")
+              im.thumbnail((540, 540))
+              buf = io.BytesIO(); im.save(buf, "JPEG", quality=70)
+              b = base64.b64encode(buf.getvalue()).decode()
+              print("===SHOT %s===" % os.path.basename(f))
+              for i in range(0, len(b), 2000): print(b[i:i+2000])
+              print("===END===")
+          PY
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: shots
+          if-no-files-found: ignore
 
       - uses: actions/upload-artifact@v4
         if: always()

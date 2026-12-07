@@ -93,6 +93,19 @@ data class CameraSection(
     val cameraId: String?, val lensFacing: String?, val physicalCameraId: String?,
     val focalLengthMm: Double?, val zoomRatio: Double?, val sensorOrientationDeg: Int?,
     val exposureTimeS: Double?, val iso: Int?, val fNumber: Double?,
+    /** "ultra-wide" / "main" / "telephoto" / "logical" as chosen in the app; null in older records. */
+    val lensLabel: String? = null,
+    val equivalentFocalMm: Double? = null,
+    /** "auto" or "manual" (ISO/shutter set by the user). */
+    val exposureMode: String? = null,
+    /** "auto", "locked" or "manual". */
+    val focusMode: String? = null,
+    /** Requested focus distance in diopters (0 = infinity) when focus is manual. */
+    val focusDistanceDiopters: Double? = null,
+    val whiteBalance: String? = null,
+    val flashMode: String? = null,
+    /** CameraX capture mode used: "minimize_latency" or "maximize_quality". */
+    val captureMode: String? = null,
 )
 
 data class ImageSection(

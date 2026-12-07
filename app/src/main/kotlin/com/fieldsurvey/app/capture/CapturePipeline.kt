@@ -57,7 +57,13 @@ class CapturePipeline(
     @Volatile var pendingTitle: String? = null
     @Volatile var pendingNotes: String? = null
 
-    fun capture(onDone: (CaptureOutcome) -> Unit) {
+    private val extrasExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+    /**
+     * [onDone] fires as soon as the original JPEG and its JSON record are safely on disk (the shutter can be released then).
+     * Optional derived work (HUD copy, archive copy) runs afterwards in the background; its warnings arrive via [onExtras].
+     */
+    fun capture(onDone: (CaptureOutcome) -> Unit, onExtras: (List<String>) -> Unit = {}) {
         // One rotation value is used for BOTH the image orientation and the record's roll reference, so they cannot disagree.
         val rotationAtPress = displayRotation()
         engine.setCaptureRotation(rotationAtPress.surfaceRotation)
@@ -69,6 +75,10 @@ class CapturePipeline(
                     CaptureOutcome.Failed("Unexpected error after capture: ${e.message}")
                 }
                 onDone(outcome)
+                if (outcome is CaptureOutcome.Saved) extrasExecutor.execute {
+                    val w = try { extras(outcome.record) } catch (e: Throwable) { listOf("Background step failed: ${e.message}") }
+                    if (w.isNotEmpty()) onExtras(w)
+                }
             },
             onFailure = { msg -> DiagnosticLog.add("Capture error: $msg"); onDone(CaptureOutcome.Failed(msg)) },
         )
@@ -80,7 +90,9 @@ class CapturePipeline(
         if (storage.freeBytes() < frame.jpeg.size * 3L) return CaptureOutcome.Failed("Not enough free storage to save the photo safely")
 
         // ---- 1. Camera result for THIS frame (exposure etc.), matched by sensor timestamp; null if it never arrives ------
+        val t0 = android.os.SystemClock.elapsedRealtimeNanos()
         val camResult = frame.cameraTimestampNs?.let { engine.awaitResult(it) }
+        val tMeta = android.os.SystemClock.elapsedRealtimeNanos()
 
         // ---- 2. Which instant do we sample the orientation at? Recorded with its reason, never claimed as exact -------
         val timing = CaptureTimingPolicy.decide(
@@ -125,6 +137,10 @@ class CapturePipeline(
             cameraId = frame.cameraId, lensFacing = "BACK", physicalCameraId = camResult?.physicalCameraId,
             focalLengthMm = camResult?.focalLengthMm, zoomRatio = frame.zoomRatio, sensorOrientationDeg = frame.sensorOrientationDeg,
             exposureTimeS = camResult?.exposureTimeNs?.let { it / 1e9 }, iso = camResult?.iso, fNumber = camResult?.fNumber,
+            lensLabel = frame.settings.lensLabel, equivalentFocalMm = frame.settings.equivalentFocalMm,
+            exposureMode = frame.settings.exposureMode, focusMode = frame.settings.focusMode,
+            focusDistanceDiopters = frame.settings.focusDistanceDiopters, whiteBalance = frame.settings.whiteBalance,
+            flashMode = frame.settings.flashMode, captureMode = frame.settings.captureMode,
         )
         var record = CaptureRecordFactory.assemble(
             AssemblyInput(
@@ -164,18 +180,26 @@ class CapturePipeline(
             return CaptureOutcome.Failed("Photo saved but its measurement record could not be written: ${e.message}")
         }
         repository.add(record)
+        val tDone = android.os.SystemClock.elapsedRealtimeNanos()
+        DiagnosticLog.add("Saved $base (${frame.widthPx}x${frame.heightPx}, ${record.image.sizeBytes} bytes, location=${record.validity.location}, bearing=${record.validity.bearing}); " +
+            "timing: press->frame ${(frame.callbackElapsedNs - frame.pressElapsedNs) / 1_000_000} ms, metadata wait ${(tMeta - t0) / 1_000_000} ms, " +
+            "save ${(tDone - tMeta) / 1_000_000} ms, camera result ${if (camResult != null) "matched" else "not matched"}")
+        return CaptureOutcome.Saved(record, warnings)
+    }
 
-        // ---- 10. Optional derived copies -----------------------------------------------------------------------------------
-        val overlay = cfg.overlayByName(cfg.autoOverlayPreset)
-        if (!overlay.isOriginal) {
-            val r = overlays.render(base, record, overlay)
-            if (r is OverlayOutcome.Failed) warnings += "Overlay copy failed: ${r.message}"
+    /** Derived copies, after the shutter is released. Never touch the original or its record. */
+    private fun extras(record: CaptureRecord): List<String> {
+        val cfg = settings.current
+        val warnings = ArrayList<String>()
+        val base = repository.baseOf(record)
+        if (cfg.saveHudCopy && !cfg.hudConfig.isOriginal) {
+            val r = overlays.render(base, record, cfg.hudConfig)
+            if (r is OverlayOutcome.Failed) warnings += "HUD copy failed: ${r.message}"
         }
         if (cfg.archiveTreeUri.isNotBlank()) {
-            val failed = archive.copy(cfg.archiveTreeUri, listOf(storage.original(base), storage.sidecar(base)) + (if (storage.overlay(base).exists()) listOf(storage.overlay(base)) else emptyList()))
-            if (failed != null) warnings += "Archive copy failed: $failed"
+            val files = listOf(storage.original(base), storage.sidecar(base)) + (if (storage.overlay(base).exists()) listOf(storage.overlay(base)) else emptyList())
+            archive.copy(cfg.archiveTreeUri, files)?.let { warnings += "Archive copy failed: $it" }
         }
-        DiagnosticLog.add("Saved $base (${frame.widthPx}x${frame.heightPx}, ${record.image.sizeBytes} bytes, location=${record.validity.location}, bearing=${record.validity.bearing})")
-        return CaptureOutcome.Saved(record, warnings)
+        return warnings
     }
 }

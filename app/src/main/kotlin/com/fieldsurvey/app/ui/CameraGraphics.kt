@@ -1,0 +1,222 @@
+package com.fieldsurvey.app.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.fieldsurvey.app.settings.ReticleStyle
+import com.fieldsurvey.core.Angles
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
+
+/** Colours shared by the camera HUD. */
+object HudColors {
+    val Text = Color(0xFFF2F5F2)
+    val Accent = Color(0xFFFFD54F)        // reticle / bearing marker (amber, readable on sky and terrain)
+    val Warn = Color(0xFFFFA040)
+    val Good = Color(0xFF8BE0A0)
+    val Horizon = Color(0xCC6EE7FF)
+    val Panel = Color(0x8C000000)
+    val PanelStrong = Color(0xCC0B0F0B)
+    val Shadow = Color(0xAA000000)
+}
+
+/**
+ * Where the camera image sits inside the preview view (PreviewView FIT_CENTER, never cropped).
+ * [imageAspect] = upright width / height of the camera frame as displayed.
+ */
+fun contentRect(viewW: Float, viewH: Float, imageAspect: Float): Rect {
+    val viewAspect = viewW / viewH
+    return if (viewAspect > imageAspect) {
+        val w = viewH * imageAspect; Rect((viewW - w) / 2f, 0f, (viewW + w) / 2f, viewH)
+    } else {
+        val h = viewW / imageAspect; Rect(0f, (viewH - h) / 2f, viewW, (viewH + h) / 2f)
+    }
+}
+
+private fun DrawScope.text(s: String, x: Float, y: Float, sizePx: Float, color: Color, center: Boolean = true, bold: Boolean = false) {
+    val p = android.graphics.Paint().apply {
+        isAntiAlias = true; textSize = sizePx; this.color = android.graphics.Color.argb((color.alpha * 255).toInt(), (color.red * 255).toInt(), (color.green * 255).toInt(), (color.blue * 255).toInt())
+        textAlign = if (center) android.graphics.Paint.Align.CENTER else android.graphics.Paint.Align.LEFT
+        typeface = android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, if (bold) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+        setShadowLayer(sizePx * 0.18f, 0f, 0f, android.graphics.Color.BLACK)
+    }
+    drawContext.canvas.nativeCanvas.drawText(s, x, y, p)
+}
+
+/**
+ * Theodolite-style compass tape: ticks every 5°, numbers every 30°, cardinal letters every 45°, a fixed centre marker and a boxed
+ * numeric readout. [bearing] null = no heading (shows "---").
+ */
+@Composable
+fun HeadingTape(bearing: Double?, suffix: String, warn: Boolean, modifier: Modifier = Modifier, height: Dp = 46.dp) {
+    Canvas(modifier.fillMaxWidth().height(height)) {
+        val w = size.width; val h = size.height
+        drawRect(HudColors.Panel)
+        val col = if (warn) HudColors.Warn else HudColors.Text
+        val spanDeg = 90.0
+        val pxPerDeg = (w / spanDeg).toFloat()
+        val cx = w / 2f
+        if (bearing != null) {
+            val start = floor((bearing - spanDeg / 2) / 5.0).toInt() * 5
+            var d = start
+            while (d <= bearing + spanDeg / 2 + 5) {
+                val x = cx + ((d - bearing) * pxPerDeg).toFloat()
+                val norm = Math.floorMod(d, 360)
+                val major = norm % 45 == 0; val mid = norm % 15 == 0
+                val tick = when { major -> h * 0.42f; mid -> h * 0.3f; else -> h * 0.18f }
+                drawLine(col.copy(alpha = 0.9f), Offset(x, h), Offset(x, h - tick), strokeWidth = if (major) 3f else 2f)
+                if (major) {
+                    val label = when (norm) { 0 -> "N"; 45 -> "NE"; 90 -> "E"; 135 -> "SE"; 180 -> "S"; 225 -> "SW"; 270 -> "W"; else -> "NW" }
+                    text(label, x, h * 0.42f, h * 0.34f, if (norm == 0) HudColors.Accent else col, bold = true)
+                } else if (norm % 30 == 0) {
+                    text(norm.toString(), x, h * 0.40f, h * 0.27f, col.copy(alpha = 0.85f))
+                }
+                d += 5
+            }
+        }
+        // centre marker
+        val tri = Path().apply { moveTo(cx - h * 0.16f, h); lineTo(cx + h * 0.16f, h); lineTo(cx, h * 0.72f); close() }
+        drawPath(tri, HudColors.Accent)
+        drawLine(HudColors.Accent, Offset(cx, 0f), Offset(cx, h * 0.12f), strokeWidth = 3f)
+    }
+}
+
+/** Numeric bearing box shown in the middle of the tape. */
+fun bearingReadout(bearing: Double?, suffix: String): String =
+    if (bearing == null) "---°" else String.format(Locale.ROOT, "%05.1f° %s", Angles.normalize360(bearing), suffix).trim()
+
+/**
+ * Live overlay drawn over the preview: thirds grid, artificial horizon with a pitch ladder, reticle and focus marker.
+ * [pxPerDeg] converts angles to screen pixels for the displayed camera frame (null hides angle-scaled graphics).
+ * [elevation]/[roll] must be relative to the DISPLAY orientation so the horizon lines up with what is on screen.
+ */
+@Composable
+fun PreviewGraphics(
+    imageAspect: Float,
+    longFovDeg: Double?,
+    elevation: Double?, roll: Double?,
+    showGrid: Boolean, showHorizon: Boolean, reticle: ReticleStyle,
+    focusPoint: Offset?, focusLocked: Boolean,
+) {
+    Canvas(Modifier.fillMaxSize()) {
+        val r = contentRect(size.width, size.height, imageAspect)
+        val cx = r.center.x; val cy = r.center.y
+        val pxPerDeg = longFovDeg?.let { (max(r.width, r.height) / it).toFloat() }
+
+        if (showGrid) {
+            val g = Color(0x66FFFFFF)
+            for (i in 1..2) {
+                val x = r.left + r.width * i / 3f; val y = r.top + r.height * i / 3f
+                drawLine(g, Offset(x, r.top), Offset(x, r.bottom), 1.5f)
+                drawLine(g, Offset(r.left, y), Offset(r.right, y), 1.5f)
+            }
+        }
+
+        if (showHorizon && elevation != null && roll != null && pxPerDeg != null) {
+            translate(cx, cy) {
+                rotate(-roll.toFloat(), pivot = Offset.Zero) {
+                    val y0 = (elevation * pxPerDeg).toFloat()        // camera up => horizon moves down the screen
+                    val half = max(size.width, size.height)
+                    val level = abs(roll) < 0.5 && abs(elevation) < 0.5
+                    val hc = if (level) HudColors.Good else HudColors.Horizon
+                    drawLine(hc, Offset(-half, y0), Offset(-r.width * 0.08f, y0), 2.5f)
+                    drawLine(hc, Offset(r.width * 0.08f, y0), Offset(half, y0), 2.5f)
+                    // pitch ladder every 5°, labelled every 10°
+                    var a = -30
+                    while (a <= 30) {
+                        if (a != 0) {
+                            val y = y0 - a * pxPerDeg
+                            if (abs(y) < r.height / 2f) {
+                                val len = if (a % 10 == 0) r.width * 0.10f else r.width * 0.05f
+                                drawLine(hc.copy(alpha = 0.7f), Offset(-len, y), Offset(len, y), 1.5f)
+                                if (a % 10 == 0) text(String.format(Locale.ROOT, "%+d", a), len + 18f, y + 8f, 24f, hc, center = false)
+                            }
+                        }
+                        a += 5
+                    }
+                }
+            }
+        }
+
+        val rc = HudColors.Accent
+        when (reticle) {
+            ReticleStyle.SIMPLE -> {
+                val s = min(r.width, r.height) * 0.045f; val gap = s * 0.3f
+                listOf(Offset(1f, 0f), Offset(-1f, 0f), Offset(0f, 1f), Offset(0f, -1f)).forEach { d ->
+                    drawLine(Color.Black.copy(alpha = 0.6f), Offset(cx + d.x * gap, cy + d.y * gap), Offset(cx + d.x * s, cy + d.y * s), 5f)
+                    drawLine(rc, Offset(cx + d.x * gap, cy + d.y * gap), Offset(cx + d.x * s, cy + d.y * s), 2.5f)
+                }
+                drawCircle(rc, 2.5f, Offset(cx, cy))
+            }
+            ReticleStyle.WIRE -> {
+                val gap = 10f
+                drawLine(rc.copy(alpha = 0.8f), Offset(r.left, cy), Offset(cx - gap, cy), 1.5f)
+                drawLine(rc.copy(alpha = 0.8f), Offset(cx + gap, cy), Offset(r.right, cy), 1.5f)
+                drawLine(rc.copy(alpha = 0.8f), Offset(cx, r.top), Offset(cx, cy - gap), 1.5f)
+                drawLine(rc.copy(alpha = 0.8f), Offset(cx, cy + gap), Offset(cx, r.bottom), 1.5f)
+            }
+            ReticleStyle.RINGS -> {
+                drawLine(rc, Offset(cx - 14f, cy), Offset(cx + 14f, cy), 2f)
+                drawLine(rc, Offset(cx, cy - 14f), Offset(cx, cy + 14f), 2f)
+                if (pxPerDeg != null) {
+                    for (deg in listOf(1, 2, 5, 10)) {
+                        val rad = deg * pxPerDeg
+                        if (rad > 12f && rad < min(r.width, r.height) / 2f) {
+                            drawCircle(rc.copy(alpha = 0.75f), rad, Offset(cx, cy), style = Stroke(1.5f))
+                            text("${deg}°", cx + rad * 0.72f + 4f, cy - rad * 0.72f - 4f, 22f, rc, center = false)
+                        }
+                    }
+                }
+            }
+            ReticleStyle.NONE -> Unit
+        }
+
+        focusPoint?.let { p ->
+            val s = 46f
+            val c = if (focusLocked) HudColors.Warn else Color.White
+            drawRect(c, Offset(p.x - s, p.y - s), Size(2 * s, 2 * s), style = Stroke(2.5f))
+            if (focusLocked) text("AE/AF LOCK", p.x, p.y - s - 12f, 26f, c, bold = true)
+        }
+    }
+}
+
+// ---- tiny drawn icons (avoid a large icon dependency) ------------------------------------------------------------------
+@Composable
+fun GearIcon(color: Color, size: Dp = 26.dp) {
+    Canvas(Modifier.size(size)) {
+        val c = center; val r = this.size.minDimension / 2f
+        for (i in 0 until 8) rotate(i * 45f, c) { drawRect(color, Offset(c.x - r * 0.13f, c.y - r), Size(r * 0.26f, r * 0.4f)) }
+        drawCircle(color, r * 0.72f, c)
+        drawCircle(Color.Black, r * 0.32f, c)
+    }
+}
+
+@Composable
+fun GalleryIcon(color: Color, size: Dp = 26.dp) {
+    Canvas(Modifier.size(size)) {
+        val w = this.size.width; val h = this.size.height
+        drawRoundRect(color, Offset(0f, h * 0.12f), Size(w, h * 0.76f), androidx.compose.ui.geometry.CornerRadius(4f), style = Stroke(3f))
+        val m = Path().apply { moveTo(w * 0.1f, h * 0.8f); lineTo(w * 0.4f, h * 0.42f); lineTo(w * 0.6f, h * 0.64f); lineTo(w * 0.72f, h * 0.5f); lineTo(w * 0.9f, h * 0.8f); close() }
+        drawPath(m, color)
+        drawCircle(color, w * 0.07f, Offset(w * 0.75f, h * 0.3f))
+    }
+}

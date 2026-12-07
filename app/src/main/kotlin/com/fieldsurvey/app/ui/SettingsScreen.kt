@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -41,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fieldsurvey.app.AppContainer
+import com.fieldsurvey.app.settings.ReticleStyle
 import com.fieldsurvey.core.Angles
 import com.fieldsurvey.core.CalibrationOffsets
 import com.fieldsurvey.core.CoordMode
@@ -87,6 +89,8 @@ private fun SettingsTab(c: AppContainer) {
     var project by remember(s.project) { mutableStateOf(s.project) }
     var editor by remember { mutableStateOf<OverlayConfig?>(null) }
     var note by remember { mutableStateOf<String?>(null) }
+    val lenses by c.engine.lenses.collectAsStateWithLifecycle()
+    var sizePicker by remember { mutableStateOf<com.fieldsurvey.app.camera.CameraLens?>(null) }
 
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
         if (uri != null) {
@@ -99,12 +103,29 @@ private fun SettingsTab(c: AppContainer) {
 
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Header("Capture")
-        SwitchRow("Maximum resolution (disables zero-shutter-lag)", s.highResolution) { v -> c.settings.update { it.copy(highResolution = v) } }
+        Text("Resolution per lens (native sensor modes first; 'crop' sizes cut the sensor's field of view)", fontSize = 13.sp)
+        if (lenses.isEmpty()) Text("Open the camera screen once to list the lenses.", fontSize = 12.sp)
+        lenses.forEach { l ->
+            val chosen = com.fieldsurvey.core.ResolutionCatalog.choose(l.sizes, s.resolutionByLens[l.id])
+            CycleRow("${l.label} (id ${l.id})", chosen?.label ?: "auto") { sizePicker = l }
+        }
+        SwitchRow("Fast shutter (minimise latency). Off = maximum-quality processing, slower", s.fastShutter) { v -> c.settings.update { it.copy(fastShutter = v) } }
         Text("JPEG quality ${s.jpegQuality}", fontSize = 13.sp)
         Slider(s.jpegQuality.toFloat(), { v -> c.settings.update { it.copy(jpegQuality = v.toInt()) } }, valueRange = 80f..100f)
+        SwitchRow("Volume keys take a photo", s.volumeKeyShutter) { v -> c.settings.update { it.copy(volumeKeyShutter = v) } }
         SwitchRow("Keep screen on in camera", s.keepScreenOn) { v -> c.settings.update { it.copy(keepScreenOn = v) } }
-        SwitchRow("Show live HUD", s.showHud) { v -> c.settings.update { it.copy(showHud = v) } }
-        SwitchRow("Show crosshair", s.showCrosshair) { v -> c.settings.update { it.copy(showCrosshair = v) } }
+
+        Header("HUD")
+        Text("HUD style: drives the live text, the photo preview and saved HUD copies", fontSize = 13.sp)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            s.allOverlays.forEach { o -> TextButton({ c.settings.update { it.copy(hudStyle = o.name) } }) { Text(o.name, color = if (o.name == s.hudStyle) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) } }
+        }
+        SwitchRow("Show HUD text on the camera screen", s.showHud) { v -> c.settings.update { it.copy(showHud = v) } }
+        SwitchRow("Save a _HUD.jpg copy after each photo (background)", s.saveHudCopy) { v -> c.settings.update { it.copy(saveHudCopy = v) } }
+        SwitchRow("Compass heading tape", s.showHeadingTape) { v -> c.settings.update { it.copy(showHeadingTape = v) } }
+        SwitchRow("Artificial horizon / pitch ladder", s.showHorizon) { v -> c.settings.update { it.copy(showHorizon = v) } }
+        SwitchRow("Thirds grid", s.showGrid) { v -> c.settings.update { it.copy(showGrid = v) } }
+        CycleRow("Reticle", s.reticle.label) { c.settings.update { it.copy(reticle = ReticleStyle.values()[(it.reticle.ordinal + 1) % ReticleStyle.values().size]) } }
         OutlinedTextField(project, { project = it }, label = { Text("Project name for new captures") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         TextButton({ c.settings.update { it.copy(project = project.trim()) } }) { Text("Save project name") }
 
@@ -155,18 +176,14 @@ private fun SettingsTab(c: AppContainer) {
             }
         }) { Text("Zero elevation at current attitude") }
 
-        Header("Overlays")
-        Text("Auto-render after capture: ${s.autoOverlayPreset}", fontSize = 13.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            s.allOverlays.forEach { o -> TextButton({ c.settings.update { it.copy(autoOverlayPreset = o.name) } }) { Text(o.name, color = if (o.name == s.autoOverlayPreset) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) } }
-        }
-        Text("Overlays are always a separate _HUD.jpg; the original is never modified.", fontSize = 11.sp)
+        Header("Custom HUD styles")
+        Text("HUD copies are always a separate _HUD.jpg; the original is never modified.", fontSize = 11.sp)
         TextButton({ editor = OverlayPresets.SURVEY.copy(name = "My overlay") }) { Text("New custom overlay…") }
         s.customOverlays.forEach { o ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(o.name, Modifier.weight(1f))
                 TextButton({ editor = o }) { Text("Edit") }
-                TextButton({ c.settings.update { st -> st.copy(customOverlays = st.customOverlays.filter { it.name != o.name }, autoOverlayPreset = if (st.autoOverlayPreset == o.name) "Original" else st.autoOverlayPreset) } }) { Text("Delete") }
+                TextButton({ c.settings.update { st -> st.copy(customOverlays = st.customOverlays.filter { it.name != o.name }, hudStyle = if (st.hudStyle == o.name) "Survey" else st.hudStyle) } }) { Text("Delete") }
             }
         }
 
@@ -178,6 +195,26 @@ private fun SettingsTab(c: AppContainer) {
         }
         Text("App-private photos are deleted if the app is uninstalled. Use an archive folder or export to keep them.", fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
         note?.let { Text(it, color = MaterialTheme.colorScheme.secondary, fontSize = 12.sp) }
+    }
+
+    sizePicker?.let { l ->
+        AlertDialog(
+            onDismissRequest = { sizePicker = null },
+            title = { Text("${l.label}: resolution") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    val current = com.fieldsurvey.core.ResolutionCatalog.choose(l.sizes, s.resolutionByLens[l.id])
+                    l.sizes.forEach { o ->
+                        TextButton({ c.settings.update { it.copy(resolutionByLens = it.resolutionByLens + (l.id to o.size.toString())) }; sizePicker = null }) {
+                            Text(o.label, color = if (o == current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
+                        }
+                    }
+                    if (l.sizes.isEmpty()) Text("This camera reported no JPEG sizes.")
+                }
+            },
+            confirmButton = { TextButton({ c.settings.update { it.copy(resolutionByLens = it.resolutionByLens - l.id) }; sizePicker = null }) { Text("Default (native)") } },
+            dismissButton = { TextButton({ sizePicker = null }) { Text("Cancel") } },
+        )
     }
 
     editor?.let { start -> OverlayEditorDialog(start, onDismiss = { editor = null }) { saved ->

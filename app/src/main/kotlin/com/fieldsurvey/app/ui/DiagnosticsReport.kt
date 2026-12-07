@@ -50,7 +50,11 @@ object DiagnosticsReport {
 
         appendLine("== Camera ==")
         val e = c.engine
-        appendLine("Bound: ${e.isBound}  id=${e.cameraId ?: "—"}  sensorOrientation=${e.sensorOrientationDeg ?: "—"}  timestampSource=${e.timestampSourceLabel}  highResRequested=${e.highResRequested}")
+        val es = e.state.value
+        appendLine("Bound: ${e.isBound}  id=${e.cameraId ?: "—"} (${es.lensLabel})  sensorOrientation=${e.sensorOrientationDeg ?: "—"}  timestampSource=${e.timestampSourceLabel}")
+        appendLine("Resolution: ${es.resolution?.label ?: "auto"}   zoom ${String.format(Locale.ROOT, "%.2f", es.zoom)}× (range ${String.format(Locale.ROOT, "%.2f", es.minZoom)}–${String.format(Locale.ROOT, "%.2f", es.maxZoom)})")
+        e.lastResult?.let { r -> appendLine("Live: ISO ${r.iso ?: "—"}  shutter ${shutterLabel(r.exposureTimeNs)}  focus ${focusLabel(r.focusDistanceDiopters)}  physical camera ${r.physicalCameraId ?: "—"}") }
+        appendLine(e.describeLenses())
         appendLine(TimestampCompat.assess(e.timestampSourceRealtime, null, SystemClock.elapsedRealtimeNanos()).message)
         appendLine(cameraCharacteristics(ctx))
         appendLine()

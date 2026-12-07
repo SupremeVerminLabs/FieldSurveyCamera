@@ -14,13 +14,30 @@ import com.fieldsurvey.core.UnitSystem
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
+enum class ReticleStyle(val label: String) { SIMPLE("Simple cross"), WIRE("Full-screen wire"), RINGS("Degree rings"), NONE("None") }
+enum class FlashSetting(val label: String) { OFF("Off"), AUTO("Auto"), ON("On") }
+enum class TargetMethod(val label: String) { GROUND("Ground plane (camera height)"), KNOWN_ELEVATION("Known target elevation"), TERRAIN("Terrain tiles") }
+
 /** Everything the user can change that is not part of a capture. Plain SharedPreferences; each value has a safe default. */
 data class AppSettings(
-    val highResolution: Boolean = true,
     val jpegQuality: Int = 100,
+    /** CameraX MINIMIZE_LATENCY (fast) vs MAXIMIZE_QUALITY (multi-frame processing, slower shutter). */
+    val fastShutter: Boolean = true,
+    /** Chosen JPEG size per camera id ("WxH"); missing = the camera's native default mode. */
+    val resolutionByLens: Map<String, String> = emptyMap(),
     val keepScreenOn: Boolean = true,
     val showHud: Boolean = true,
-    val showCrosshair: Boolean = true,
+    /** Name of the OverlayConfig that drives the live HUD text, the gallery preview default and saved HUD copies. */
+    val hudStyle: String = "Survey",
+    /** Write a `_HUD.jpg` in [hudStyle] after each capture (in the background; the original is never touched). */
+    val saveHudCopy: Boolean = false,
+    val reticle: ReticleStyle = ReticleStyle.SIMPLE,
+    val showHeadingTape: Boolean = true,
+    val showHorizon: Boolean = true,
+    val showGrid: Boolean = false,
+    val timerSeconds: Int = 0,
+    val volumeKeyShutter: Boolean = true,
+    val flash: FlashSetting = FlashSetting.OFF,
     val northReference: NorthReference = NorthReference.TRUE,
     val coordinateMode: CoordMode = CoordMode.DECIMAL,
     val unitSystem: UnitSystem = UnitSystem.METRIC,
@@ -28,12 +45,23 @@ data class AppSettings(
     /** Calibration applied to NEW captures. Raw values are always stored too, so this can be revised per photo later. */
     val calibration: CalibrationOffsets = CalibrationOffsets.NONE,
     val project: String = "",
-    val autoOverlayPreset: String = "Original",     // name of an OverlayConfig to render automatically after capture; "Original" = none
     val archiveTreeUri: String = "",                // SAF tree for the optional archive copy; empty = disabled
     val customOverlays: List<OverlayConfig> = emptyList(),
+    // ---- crosshair target estimation (off by default; post-processing unless live is switched on) ----
+    val targetEstimation: Boolean = false,
+    val liveTargetEstimate: Boolean = false,
+    val targetMethod: TargetMethod = TargetMethod.GROUND,
+    val cameraHeightM: Double = 1.5,
+    val knownTargetElevationM: Double? = null,
 ) {
     val allOverlays: List<OverlayConfig> get() = OverlayPresets.ALL + customOverlays
     fun overlayByName(name: String): OverlayConfig = allOverlays.firstOrNull { it.name == name } ?: OverlayPresets.ORIGINAL
+    /** The HUD style with the user's display preferences applied to the built-in presets (custom overlays keep their own). */
+    val hudConfig: OverlayConfig get() = displayed(overlayByName(hudStyle))
+
+    fun displayed(o: OverlayConfig): OverlayConfig =
+        if (OverlayPresets.ALL.any { it.name == o.name }) o.copy(northReference = northReference, coordinateMode = coordinateMode, unitSystem = unitSystem, gradeMode = gradeMode)
+        else o
 }
 
 class SettingsStore(context: Context) {
@@ -42,6 +70,7 @@ class SettingsStore(context: Context) {
     val state: StateFlow<AppSettings> = _state
     val current: AppSettings get() = _state.value
 
+    @Synchronized
     fun update(transform: (AppSettings) -> AppSettings) {
         val next = transform(_state.value)
         save(next)
@@ -56,12 +85,24 @@ class SettingsStore(context: Context) {
         val custom = prefs.getString("custom_overlays", null)?.let {
             try { OverlayConfigJson.decodeList(it) } catch (e: InvalidRecordException) { emptyList() }
         } ?: emptyList()
+        // Migration from 0.1.0: "auto_overlay" (render a HUD copy after capture) becomes HUD style + saveHudCopy.
+        val legacyAuto = prefs.getString("auto_overlay", null)?.takeIf { it != "Original" }
         return AppSettings(
-            highResolution = prefs.getBoolean("high_res", d.highResolution),
             jpegQuality = prefs.getInt("jpeg_quality", d.jpegQuality),
+            fastShutter = prefs.getBoolean("fast_shutter", d.fastShutter),
+            resolutionByLens = decodeMap(prefs.getString("resolution_by_lens", "") ?: ""),
             keepScreenOn = prefs.getBoolean("keep_screen_on", d.keepScreenOn),
             showHud = prefs.getBoolean("show_hud", d.showHud),
-            showCrosshair = prefs.getBoolean("show_crosshair", d.showCrosshair),
+            hudStyle = prefs.getString("hud_style", null) ?: legacyAuto ?: d.hudStyle,
+            saveHudCopy = prefs.getBoolean("save_hud_copy", legacyAuto != null),
+            reticle = if (prefs.contains("reticle")) enumOf("reticle", d.reticle)
+                else if (prefs.getBoolean("show_crosshair", true)) ReticleStyle.SIMPLE else ReticleStyle.NONE,
+            showHeadingTape = prefs.getBoolean("heading_tape", d.showHeadingTape),
+            showHorizon = prefs.getBoolean("horizon", d.showHorizon),
+            showGrid = prefs.getBoolean("grid", d.showGrid),
+            timerSeconds = prefs.getInt("timer_s", d.timerSeconds),
+            volumeKeyShutter = prefs.getBoolean("volume_shutter", d.volumeKeyShutter),
+            flash = enumOf("flash", d.flash),
             northReference = enumOf("north_ref", d.northReference),
             coordinateMode = enumOf("coord_mode", d.coordinateMode),
             unitSystem = enumOf("unit_system", d.unitSystem),
@@ -70,23 +111,38 @@ class SettingsStore(context: Context) {
                 prefs.getFloat("cal_heading", 0f).toDouble(), prefs.getFloat("cal_elevation", 0f).toDouble(), prefs.getFloat("cal_roll", 0f).toDouble(),
             ),
             project = prefs.getString("project", d.project) ?: "",
-            autoOverlayPreset = prefs.getString("auto_overlay", d.autoOverlayPreset) ?: d.autoOverlayPreset,
             archiveTreeUri = prefs.getString("archive_uri", "") ?: "",
             customOverlays = custom,
+            targetEstimation = prefs.getBoolean("target_estimation", d.targetEstimation),
+            liveTargetEstimate = prefs.getBoolean("live_target", d.liveTargetEstimate),
+            targetMethod = enumOf("target_method", d.targetMethod),
+            cameraHeightM = prefs.getFloat("camera_height_m", d.cameraHeightM.toFloat()).toDouble(),
+            knownTargetElevationM = if (prefs.contains("known_target_elev_m")) prefs.getFloat("known_target_elev_m", 0f).toDouble() else null,
         )
     }
 
     private fun save(s: AppSettings) {
-        prefs.edit()
-            .putBoolean("high_res", s.highResolution).putInt("jpeg_quality", s.jpegQuality)
-            .putBoolean("keep_screen_on", s.keepScreenOn).putBoolean("show_hud", s.showHud).putBoolean("show_crosshair", s.showCrosshair)
-            .putString("north_ref", s.northReference.name).putString("coord_mode", s.coordinateMode.name)
-            .putString("unit_system", s.unitSystem.name).putString("grade_mode", s.gradeMode.name)
+        prefs.edit().apply {
+            putInt("jpeg_quality", s.jpegQuality).putBoolean("fast_shutter", s.fastShutter)
+            putString("resolution_by_lens", s.resolutionByLens.entries.joinToString(";") { "${it.key}=${it.value}" })
+            putBoolean("keep_screen_on", s.keepScreenOn).putBoolean("show_hud", s.showHud)
+            putString("hud_style", s.hudStyle).putBoolean("save_hud_copy", s.saveHudCopy).remove("auto_overlay")
+            putString("reticle", s.reticle.name).putBoolean("heading_tape", s.showHeadingTape).putBoolean("horizon", s.showHorizon)
+            putBoolean("grid", s.showGrid).putInt("timer_s", s.timerSeconds).putBoolean("volume_shutter", s.volumeKeyShutter)
+            putString("flash", s.flash.name)
+            putString("north_ref", s.northReference.name).putString("coord_mode", s.coordinateMode.name)
+            putString("unit_system", s.unitSystem.name).putString("grade_mode", s.gradeMode.name)
             // Offsets are stored as floats: 0.001 deg resolution is far finer than any sensor here.
-            .putFloat("cal_heading", s.calibration.headingDeg.toFloat()).putFloat("cal_elevation", s.calibration.elevationDeg.toFloat())
-            .putFloat("cal_roll", s.calibration.rollDeg.toFloat())
-            .putString("project", s.project).putString("auto_overlay", s.autoOverlayPreset).putString("archive_uri", s.archiveTreeUri)
-            .putString("custom_overlays", OverlayConfigJson.encodeList(s.customOverlays))
-            .apply()
+            putFloat("cal_heading", s.calibration.headingDeg.toFloat()).putFloat("cal_elevation", s.calibration.elevationDeg.toFloat())
+            putFloat("cal_roll", s.calibration.rollDeg.toFloat())
+            putString("project", s.project).putString("archive_uri", s.archiveTreeUri)
+            putString("custom_overlays", OverlayConfigJson.encodeList(s.customOverlays))
+            putBoolean("target_estimation", s.targetEstimation).putBoolean("live_target", s.liveTargetEstimate)
+            putString("target_method", s.targetMethod.name).putFloat("camera_height_m", s.cameraHeightM.toFloat())
+            if (s.knownTargetElevationM != null) putFloat("known_target_elev_m", s.knownTargetElevationM.toFloat()) else remove("known_target_elev_m")
+        }.apply()
     }
+
+    private fun decodeMap(s: String): Map<String, String> =
+        s.split(';').mapNotNull { e -> e.split('=').takeIf { it.size == 2 && it[0].isNotBlank() }?.let { it[0] to it[1] } }.toMap()
 }

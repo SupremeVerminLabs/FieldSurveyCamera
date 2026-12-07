@@ -2,20 +2,27 @@ package com.fieldsurvey.app.camera
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageFormat
-import android.graphics.PointF
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.hardware.camera2.CameraMetadata
 import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.TotalCaptureResult
 import android.os.SystemClock
+import android.util.Size
+import androidx.annotation.OptIn
+import androidx.camera.camera2.interop.Camera2CameraControl
 import androidx.camera.camera2.interop.Camera2CameraInfo
 import androidx.camera.camera2.interop.Camera2Interop
-import androidx.annotation.OptIn
+import androidx.camera.camera2.interop.CaptureRequestOptions
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
+import androidx.camera.core.AspectRatio
 import androidx.camera.core.Camera
+import androidx.camera.core.CameraInfo
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageCapture
@@ -23,6 +30,7 @@ import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.core.resolutionselector.AspectRatioStrategy
+import androidx.camera.core.resolutionselector.ResolutionFilter
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -30,14 +38,31 @@ import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
 import com.fieldsurvey.app.data.DiagnosticLog
+import com.fieldsurvey.core.LensMath
+import com.fieldsurvey.core.LensSpec
+import com.fieldsurvey.core.PixelSize
+import com.fieldsurvey.core.ResolutionCatalog
+import com.fieldsurvey.core.SizeOption
+import com.fieldsurvey.core.ZoomChips
+import com.fieldsurvey.core.ZoomPlanner
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import java.util.ArrayDeque
+import java.util.Locale
 import java.util.concurrent.Executors
+import kotlin.math.abs
 
 /** Per-capture sensor/lens values taken from the Camera2 capture result whose SENSOR_TIMESTAMP matches the delivered image. */
 data class CaptureResultInfo(
     val sensorTimestampNs: Long,
     val exposureTimeNs: Long?, val iso: Int?, val fNumber: Double?, val focalLengthMm: Double?,
-    val physicalCameraId: String?,
+    val physicalCameraId: String?, val focusDistanceDiopters: Float?,
+)
+
+/** Camera settings in force for one capture (written into the record). */
+data class FrameCameraSettings(
+    val lensLabel: String, val equivalentFocalMm: Double?, val exposureMode: String, val focusMode: String,
+    val focusDistanceDiopters: Double?, val whiteBalance: String, val flashMode: String, val captureMode: String,
 )
 
 /** A still frame exactly as delivered by the camera pipeline: JPEG bytes are NOT re-encoded, resized or cropped. */
@@ -51,75 +76,129 @@ class CapturedFrame(
     val cropRectIsFullFrame: Boolean,
     val requestedResolution: String,
     val sensorOrientationDeg: Int?,
+    val settings: FrameCameraSettings,
+)
+
+/** One rear camera CameraX can open, with the facts the UI and records need. */
+class CameraLens(
+    val id: String,
+    val spec: LensSpec,
+    val logicalMulti: Boolean,
+    val physicalIds: List<String>,
+    val physicalEquivMm: List<Double>,
+    val sizes: List<SizeOption>,
+    val manualSensor: Boolean,
+    val isoRange: IntRange?,
+    val exposureRangeNs: LongRange?,
+    /** LENS_INFO_MINIMUM_FOCUS_DISTANCE in diopters; 0 = fixed focus. */
+    val minFocusDiopters: Float,
+    val awbModes: List<Int>,
+    val hasFlash: Boolean,
+    val timestampSource: Int?,
+    val sensorOrientation: Int?,
+    val info: CameraInfo,
+) {
+    var label: String = "camera $id"
+}
+
+enum class ZoomMode { LOGICAL, SWITCHED, MANUAL_LENS }
+
+data class ZoomChip(val label: String, val zoom: Double)
+
+/** Manual ("pro") controls. null = automatic. */
+data class ProSettings(
+    val iso: Int? = null,
+    val exposureNs: Long? = null,
+    /** Diopters (1/m); 0 = infinity. */
+    val focusDiopters: Float? = null,
+    val awbMode: Int = CameraMetadata.CONTROL_AWB_MODE_AUTO,
+) {
+    val manualExposure: Boolean get() = iso != null || exposureNs != null
+    val isAuto: Boolean get() = !manualExposure && focusDiopters == null && awbMode == CameraMetadata.CONTROL_AWB_MODE_AUTO
+}
+
+data class EngineState(
+    val bound: Boolean = false,
+    val mode: ZoomMode = ZoomMode.LOGICAL,
+    val lensId: String? = null,
+    val lensLabel: String = "",
+    val zoom: Double = 1.0,
+    val minZoom: Double = 1.0,
+    val maxZoom: Double = 1.0,
+    val chips: List<ZoomChip> = emptyList(),
+    val focusLocked: Boolean = false,
+    val resolution: SizeOption? = null,
+    val error: String? = null,
 )
 
 class CameraEngine(private val context: Context) {
     private val mainExecutor = ContextCompat.getMainExecutor(context)
     private val captureExecutor = Executors.newSingleThreadExecutor()
+    private val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
 
     private var provider: ProcessCameraProvider? = null
     private var camera: Camera? = null
     private var imageCapture: ImageCapture? = null
     private var preview: Preview? = null
     private var previewView: PreviewView? = null
+    private var owner: LifecycleOwner? = null
+    private var observedView: PreviewView? = null
+    private var previewRotation = 0
+    private var captureRotation = 0
 
     private val results = ArrayDeque<CaptureResultInfo>()
+    @Volatile private var resultMisses = 0
+
+    private val _lenses = MutableStateFlow<List<CameraLens>>(emptyList())
+    val lenses: StateFlow<List<CameraLens>> = _lenses
+    private val _state = MutableStateFlow(EngineState())
+    val state: StateFlow<EngineState> = _state
+    /** Last preview frame shown while a lens switch rebinds the camera (null otherwise). */
+    private val _freezeFrame = MutableStateFlow<Bitmap?>(null)
+    val freezeFrame: StateFlow<Bitmap?> = _freezeFrame
+    private val _pro = MutableStateFlow(ProSettings())
+    val pro: StateFlow<ProSettings> = _pro
+    @Volatile var lastResult: CaptureResultInfo? = null; private set
+
+    // Bind parameters (set by the screen)
+    private var jpegQuality = 100
+    private var fastShutter = true
+    private var resolutionByLens: Map<String, String> = emptyMap()
+    private var flashMode = ImageCapture.FLASH_MODE_OFF
+    private var manualLensId: String? = null
+    private var planner: ZoomPlanner? = null
+    private var mainLens: CameraLens? = null
+    private var currentLens: CameraLens? = null
+    private var pendingDigital: Double = 1.0
 
     @Volatile var cameraId: String? = null; private set
     @Volatile var timestampSourceRealtime: Boolean = false; private set
     @Volatile var timestampSourceLabel: String = "unknown"; private set
     @Volatile var sensorOrientationDeg: Int? = null; private set
-    @Volatile var boundResolutionNote: String = "not bound"; private set
-    @Volatile var highResRequested: Boolean = true; private set
 
     val isBound: Boolean get() = camera != null
 
     // ---------------------------------------------------------------------------------------------------------------
-    @OptIn(ExperimentalCamera2Interop::class)
-    fun bind(owner: LifecycleOwner, view: PreviewView, previewRotation: Int, captureRotation: Int, highRes: Boolean, jpegQuality: Int, onBound: () -> Unit, onError: (String) -> Unit) {
+    data class BindConfig(val jpegQuality: Int, val fastShutter: Boolean, val resolutionByLens: Map<String, String>, val flashMode: Int)
+
+    fun start(owner: LifecycleOwner, view: PreviewView, previewRotation: Int, captureRotation: Int, config: BindConfig, onError: (String) -> Unit) {
+        this.owner = owner; this.previewView = view; this.previewRotation = previewRotation; this.captureRotation = captureRotation
+        jpegQuality = config.jpegQuality; fastShutter = config.fastShutter; resolutionByLens = config.resolutionByLens; flashMode = config.flashMode
+        view.scaleType = PreviewView.ScaleType.FIT_CENTER          // never crop the on-screen view of the frame
+        if (observedView !== view) {
+            observedView = view
+            view.previewStreamState.observe(owner) { s -> if (s == PreviewView.StreamState.STREAMING) _freezeFrame.value = null }
+        }
+        if (provider != null) { bindCurrent(onError); return }
         val future = ProcessCameraProvider.getInstance(context)
         future.addListener({
             try {
-                val p = future.get()
-                provider = p
-                previewView = view
-                highResRequested = highRes
-
-                val resolution = ResolutionSelector.Builder()
-                    .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
-                    .setResolutionStrategy(ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY)
-                    .apply {
-                        // Also disables zero-shutter-lag, which keeps the frame timestamp tied to the shutter press.
-                        if (highRes) setAllowedResolutionMode(ResolutionSelector.PREFER_HIGHER_RESOLUTION_OVER_CAPTURE_RATE)
-                    }
-                    .build()
-
-                val captureBuilder = ImageCapture.Builder()
-                    .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
-                    .setResolutionSelector(resolution)
-                    .setJpegQuality(jpegQuality.coerceIn(80, 100))
-                    .setTargetRotation(captureRotation)
-                Camera2Interop.Extender(captureBuilder).setSessionCaptureCallback(resultCallback)
-                val capture = captureBuilder.build()
-
-                val prev = Preview.Builder()
-                    .setResolutionSelector(
-                        ResolutionSelector.Builder().setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY).build()
-                    )
-                    .setTargetRotation(previewRotation)
-                    .build()
-                prev.setSurfaceProvider(view.surfaceProvider)
-                view.scaleType = PreviewView.ScaleType.FIT_CENTER          // never crop the on-screen view of the frame
-
-                p.unbindAll()
-                // DEFAULT_BACK_CAMERA = the main rear camera. Ultra-wide / telephoto selection is intentionally not offered (see docs).
-                val cam = p.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, prev, capture)
-                camera = cam; imageCapture = capture; preview = prev
-                readCameraFacts(cam)
-                DiagnosticLog.add("Camera bound: id=$cameraId, timestampSource=$timestampSourceLabel, highRes=$highRes")
-                onBound()
+                provider = future.get()
+                discover()
+                bindCurrent(onError)
             } catch (e: Exception) {
-                DiagnosticLog.add("Camera bind failed: ${e.message}")
+                DiagnosticLog.add("Camera start failed: ${e.message}")
+                _state.value = _state.value.copy(error = e.message ?: e.javaClass.simpleName)
                 onError(e.message ?: e.javaClass.simpleName)
             }
         }, mainExecutor)
@@ -128,38 +207,254 @@ class CameraEngine(private val context: Context) {
     fun unbind() {
         provider?.unbindAll()
         camera = null; imageCapture = null; preview = null
+        _state.value = _state.value.copy(bound = false)
+    }
+
+    private fun discover() {
+        val p = provider ?: return
+        val infos = p.availableCameraInfos.filter { it.lensFacing == CameraSelector.LENS_FACING_BACK }
+        val list = infos.mapNotNull { info -> try { describe(info) } catch (e: Exception) { DiagnosticLog.add("Lens describe failed: ${e.message}"); null } }
+        // CameraX's own default back camera is the "main" lens.
+        val defaultInfo = try { CameraSelector.DEFAULT_BACK_CAMERA.filter(infos).firstOrNull() } catch (e: Exception) { null }
+        val main = list.firstOrNull { it.info == defaultInfo } ?: list.firstOrNull()
+        mainLens = main
+        if (main != null) {
+            for (l in list) {
+                val r = l.spec.equivalentFocalMm / main.spec.equivalentFocalMm
+                l.label = when {
+                    l.id == main.id && main.spec.minZoomRatio < 0.95 -> "main (multi-lens)"
+                    l.id == main.id -> "main"
+                    r < 0.85 -> "ultra-wide"
+                    r > 1.5 -> "telephoto"
+                    else -> "camera ${l.id}"
+                }
+            }
+            // Separate lenses usable for switched zoom: distinct focal lengths, real photo cameras (>= 2 MP).
+            val distinct = list.filter { it.sizes.any { s -> s.size.megapixels >= 2.0 } }
+                .distinctBy { Math.round(it.spec.equivalentFocalMm / 2.0) }
+            planner = if (main.spec.minZoomRatio < 0.95 || distinct.size < 2) null
+                else ZoomPlanner(distinct.map { it.spec }, main.spec)
+        }
+        _lenses.value = list
+        DiagnosticLog.add("Cameras: " + list.joinToString { "${it.id}:${it.label} ${String.format(Locale.ROOT, "%.0f", it.spec.equivalentFocalMm)}mm zoom ${it.spec.minZoomRatio}-${it.spec.maxZoomRatio}" +
+            (if (it.logicalMulti) " logical${it.physicalIds}" else "") })
     }
 
     @OptIn(ExperimentalCamera2Interop::class)
-    private fun readCameraFacts(cam: Camera) {
-        val c2 = Camera2CameraInfo.from(cam.cameraInfo)
-        cameraId = c2.cameraId
-        sensorOrientationDeg = c2.getCameraCharacteristic(CameraCharacteristics.SENSOR_ORIENTATION)
-        val src = c2.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE)
-        timestampSourceRealtime = src == CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME
-        timestampSourceLabel = when (src) {
-            CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME -> "REALTIME"
-            CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE_UNKNOWN -> "UNKNOWN"
-            null -> "not reported"
-            else -> "other($src)"
+    private fun describe(info: CameraInfo): CameraLens {
+        val c2 = Camera2CameraInfo.from(info)
+        val id = c2.cameraId
+        val focal = c2.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.firstOrNull()?.toDouble() ?: 4.0
+        val phys = c2.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
+        val zoomRange = c2.getCameraCharacteristic(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE)
+        val maxDigital = c2.getCameraCharacteristic(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM)?.toDouble() ?: 1.0
+        val caps = c2.getCameraCharacteristic(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)?.toList() ?: emptyList()
+        val logical = CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_LOGICAL_MULTI_CAMERA in caps
+        val physicalIds = if (logical) try { cameraManager.getCameraCharacteristics(id).physicalCameraIds.toList() } catch (e: Exception) { emptyList() } else emptyList()
+        val physicalEquiv = physicalIds.mapNotNull { pid ->
+            try {
+                val pc = cameraManager.getCameraCharacteristics(pid)
+                val f = pc.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.firstOrNull()?.toDouble()
+                val s = pc.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
+                if (f != null && s != null) LensMath.equivalentFocalMm(f, s.width.toDouble(), s.height.toDouble()) else null
+            } catch (e: Exception) { null }
+        }
+        val map = c2.getCameraCharacteristic(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+        val normal = map?.getOutputSizes(ImageFormat.JPEG)?.map { PixelSize(it.width, it.height) } ?: emptyList()
+        val high = map?.getHighResolutionOutputSizes(ImageFormat.JPEG)?.map { PixelSize(it.width, it.height) } ?: emptyList()
+        val active = c2.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)?.let { PixelSize(it.width(), it.height()) }
+        val activeMax = c2.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE_MAXIMUM_RESOLUTION)?.let { PixelSize(it.width(), it.height()) }
+        val iso = c2.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)
+        val exp = c2.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)
+        return CameraLens(
+            id = id,
+            spec = LensSpec(id, focal, phys?.width?.toDouble() ?: 6.4, phys?.height?.toDouble() ?: 4.8,
+                minZoomRatio = zoomRange?.lower?.toDouble() ?: 1.0, maxZoomRatio = zoomRange?.upper?.toDouble() ?: maxDigital),
+            logicalMulti = logical, physicalIds = physicalIds, physicalEquivMm = physicalEquiv,
+            sizes = ResolutionCatalog.build(active, activeMax, normal, high),
+            manualSensor = CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR in caps,
+            isoRange = iso?.let { it.lower..it.upper }, exposureRangeNs = exp?.let { it.lower..it.upper },
+            minFocusDiopters = c2.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE) ?: 0f,
+            awbModes = c2.getCameraCharacteristic(CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES)?.toList() ?: listOf(CameraMetadata.CONTROL_AWB_MODE_AUTO),
+            hasFlash = c2.getCameraCharacteristic(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true,
+            timestampSource = c2.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE),
+            sensorOrientation = c2.getCameraCharacteristic(CameraCharacteristics.SENSOR_ORIENTATION),
+            info = info,
+        )
+    }
+
+    private fun modeNow(): ZoomMode = when {
+        manualLensId != null -> ZoomMode.MANUAL_LENS
+        planner != null -> ZoomMode.SWITCHED
+        else -> ZoomMode.LOGICAL
+    }
+
+    private fun bindCurrent(onError: (String) -> Unit = {}) {
+        val lens = when (modeNow()) {
+            ZoomMode.MANUAL_LENS -> _lenses.value.firstOrNull { it.id == manualLensId } ?: mainLens
+            ZoomMode.SWITCHED -> currentLens ?: mainLens
+            ZoomMode.LOGICAL -> mainLens
+        }
+        if (lens == null) { onError("No rear camera found"); _state.value = _state.value.copy(error = "No rear camera found"); return }
+        bindLens(lens, onError)
+    }
+
+    private fun is16x9(s: SizeOption?) = s != null && abs(s.size.width.toDouble() / s.size.height - 16.0 / 9) < 0.02
+
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun bindLens(lens: CameraLens, onError: (String) -> Unit = {}) {
+        val p = provider ?: return
+        val o = owner ?: return
+        val view = previewView ?: return
+        try {
+            val chosen = ResolutionCatalog.choose(lens.sizes, resolutionByLens[lens.id])
+            val selectorBuilder = ResolutionSelector.Builder()
+            if (chosen != null) {
+                val want = Size(chosen.size.width, chosen.size.height)
+                val ratio = if (is16x9(chosen)) AspectRatio.RATIO_16_9 else AspectRatio.RATIO_4_3
+                selectorBuilder
+                    .setAspectRatioStrategy(AspectRatioStrategy(ratio, AspectRatioStrategy.FALLBACK_RULE_AUTO))
+                    .setResolutionStrategy(ResolutionStrategy(want, ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER))
+                    .setResolutionFilter(ResolutionFilter { supported, _ -> supported.sortedBy { if (it == want) 0 else 1 } })
+                if (chosen.highResolution) selectorBuilder.setAllowedResolutionMode(ResolutionSelector.PREFER_HIGHER_RESOLUTION_OVER_CAPTURE_RATE)
+            } else {
+                selectorBuilder.setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+                    .setResolutionStrategy(ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY)
+            }
+            val captureBuilder = ImageCapture.Builder()
+                .setCaptureMode(if (fastShutter) ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY else ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+                .setResolutionSelector(selectorBuilder.build())
+                .setJpegQuality(jpegQuality.coerceIn(50, 100))
+                .setTargetRotation(captureRotation)
+                .setFlashMode(flashMode)
+            Camera2Interop.Extender(captureBuilder).setSessionCaptureCallback(resultCallback)
+            val capture = captureBuilder.build()
+
+            val prev = Preview.Builder()
+                .setResolutionSelector(ResolutionSelector.Builder().setAspectRatioStrategy(
+                    if (is16x9(chosen)) AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY else AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY).build())
+                .setTargetRotation(previewRotation)
+                .build()
+            prev.setSurfaceProvider(view.surfaceProvider)
+
+            p.unbindAll()
+            val cam = p.bindToLifecycle(o, lens.info.cameraSelector, prev, capture)
+            camera = cam; imageCapture = capture; preview = prev; currentLens = lens
+            cameraId = lens.id
+            sensorOrientationDeg = lens.sensorOrientation
+            timestampSourceRealtime = lens.timestampSource == CameraMetadata.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME
+            timestampSourceLabel = when (lens.timestampSource) {
+                CameraMetadata.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME -> "REALTIME"
+                CameraMetadata.SENSOR_INFO_TIMESTAMP_SOURCE_UNKNOWN -> "UNKNOWN"
+                null -> "not reported"
+                else -> "other(${lens.timestampSource})"
+            }
+            applyPro()
+            cam.cameraControl.setZoomRatio(pendingDigital.coerceIn(lens.spec.minZoomRatio, lens.spec.maxZoomRatio.coerceAtLeast(1.0)).toFloat())
+            publishState(lens, chosen)
+            DiagnosticLog.add("Camera bound: id=${lens.id} (${lens.label}), size=${chosen?.label ?: "auto"}, timestampSource=$timestampSourceLabel, mode=${modeNow()}")
+        } catch (e: Exception) {
+            DiagnosticLog.add("Camera bind failed: ${e.message}")
+            _freezeFrame.value = null
+            _state.value = _state.value.copy(bound = false, error = e.message ?: e.javaClass.simpleName)
+            onError(e.message ?: e.javaClass.simpleName)
         }
     }
 
-    /** Preview follows the DISPLAY rotation (so the on-screen image is upright). */
-    fun setPreviewRotation(surfaceRotation: Int) { preview?.targetRotation = surfaceRotation }
+    private fun publishState(lens: CameraLens, size: SizeOption?) {
+        val main = mainLens ?: lens
+        val mode = modeNow()
+        val minZ: Double; val maxZ: Double; val chips: List<ZoomChip>
+        when (mode) {
+            ZoomMode.SWITCHED -> {
+                val pl = planner!!
+                minZ = pl.minZoom; maxZ = pl.maxZoom
+                chips = pl.stops.map { (_, base) -> ZoomChip(chipLabel(base), base) }
+            }
+            ZoomMode.LOGICAL -> {
+                minZ = lens.spec.minZoomRatio; maxZ = lens.spec.maxZoomRatio.coerceAtLeast(1.0)
+                // The logical camera at 1x is its main physical lens: the physical lens closest to the logical camera's own focal length.
+                val mainEquiv = lens.physicalEquivMm.minByOrNull { abs(it - lens.spec.equivalentFocalMm) }
+                chips = ZoomChips.forLogical(minZ, maxZ, mainEquiv, lens.physicalEquivMm).map { ZoomChip(chipLabel(it), it) }
+            }
+            ZoomMode.MANUAL_LENS -> {
+                val base = lens.spec.equivalentFocalMm / main.spec.equivalentFocalMm
+                minZ = base * lens.spec.minZoomRatio; maxZ = base * lens.spec.maxZoomRatio.coerceAtLeast(1.0)
+                chips = listOf(ZoomChip(chipLabel(base), base))
+            }
+        }
+        _state.value = _state.value.copy(bound = true, mode = mode, lensId = lens.id, lensLabel = lens.label, minZoom = minZ, maxZoom = maxZ,
+            chips = chips, resolution = size, error = null, focusLocked = false, zoom = effectiveZoom(lens, pendingDigital))
+    }
 
-    /** Stills follow how the phone is physically HELD; set immediately before each capture by the pipeline. */
-    fun setCaptureRotation(surfaceRotation: Int) { imageCapture?.targetRotation = surfaceRotation }
+    private fun chipLabel(z: Double): String = when {
+        z < 0.95 -> String.format(Locale.ROOT, "%.1f", z)
+        abs(z - Math.round(z)) < 0.05 -> "${Math.round(z)}×"
+        else -> String.format(Locale.ROOT, "%.1f×", z)
+    }
+
+    private fun effectiveZoom(lens: CameraLens, digital: Double): Double = when (modeNow()) {
+        ZoomMode.LOGICAL -> digital
+        else -> (lens.spec.equivalentFocalMm / (mainLens ?: lens).spec.equivalentFocalMm) * digital
+    }
+
+    // ---- zoom / lens ----------------------------------------------------------------------------------------------
+    /** Sets the effective zoom (1.0 = main lens 1x). Hands over between lenses automatically unless a lens is locked. */
+    fun setZoom(requested: Double) {
+        val cam = camera ?: return
+        val lens = currentLens ?: return
+        val st = _state.value
+        val z = requested.coerceIn(st.minZoom, st.maxZoom)
+        when (modeNow()) {
+            ZoomMode.LOGICAL -> { cam.cameraControl.setZoomRatio(z.toFloat()); pendingDigital = z; _state.value = st.copy(zoom = z) }
+            ZoomMode.MANUAL_LENS -> {
+                val base = effectiveZoom(lens, 1.0)
+                val d = (z / base).coerceIn(lens.spec.minZoomRatio, lens.spec.maxZoomRatio.coerceAtLeast(1.0))
+                cam.cameraControl.setZoomRatio(d.toFloat()); pendingDigital = d; _state.value = st.copy(zoom = base * d)
+            }
+            ZoomMode.SWITCHED -> {
+                val t = planner!!.plan(z, lens.spec)
+                pendingDigital = t.digitalRatio
+                if (t.lens.cameraId != lens.id) {
+                    val next = _lenses.value.firstOrNull { it.id == t.lens.cameraId } ?: return
+                    switchTo(next)
+                } else {
+                    cam.cameraControl.setZoomRatio(t.digitalRatio.toFloat()); _state.value = st.copy(zoom = t.effectiveZoom)
+                }
+            }
+        }
+    }
+
+    private fun switchTo(lens: CameraLens) {
+        _freezeFrame.value = try { previewView?.bitmap } catch (e: Exception) { null }
+        bindLens(lens)
+    }
+
+    /** null = automatic lens handover; an id = use only that camera (manual lens choice). */
+    fun lockLens(id: String?) {
+        manualLensId = id
+        pendingDigital = 1.0
+        currentLens = null
+        _freezeFrame.value = try { previewView?.bitmap } catch (e: Exception) { null }
+        bindCurrent()
+    }
+    val lockedLensId: String? get() = manualLensId
+
+    fun applyConfig(config: BindConfig) {
+        val needsRebind = config.jpegQuality != jpegQuality || config.fastShutter != fastShutter || config.resolutionByLens != resolutionByLens
+        jpegQuality = config.jpegQuality; fastShutter = config.fastShutter; resolutionByLens = config.resolutionByLens
+        if (config.flashMode != flashMode) { flashMode = config.flashMode; imageCapture?.flashMode = flashMode }
+        if (needsRebind && camera != null) bindCurrent()
+    }
+
+    fun setPreviewRotation(surfaceRotation: Int) { previewRotation = surfaceRotation; preview?.targetRotation = surfaceRotation }
+    fun setCaptureRotation(surfaceRotation: Int) { captureRotation = surfaceRotation; imageCapture?.targetRotation = surfaceRotation }
 
     // ---- controls -------------------------------------------------------------------------------------------------
-    fun zoomRatio(): Double? = camera?.cameraInfo?.zoomState?.value?.zoomRatio?.toDouble()
-    fun minZoom(): Float = camera?.cameraInfo?.zoomState?.value?.minZoomRatio ?: 1f
-    fun maxZoom(): Float = camera?.cameraInfo?.zoomState?.value?.maxZoomRatio ?: 1f
-    fun setZoom(ratio: Float) { camera?.cameraControl?.setZoomRatio(ratio.coerceIn(minZoom(), maxZoom())) }
     fun setTorch(on: Boolean) { camera?.cameraControl?.enableTorch(on) }
-    val hasFlash: Boolean get() = camera?.cameraInfo?.hasFlashUnit() == true
+    val hasFlash: Boolean get() = currentLens?.hasFlash == true
+    val current: CameraLens? get() = currentLens
 
-    /** Returns the supported exposure-compensation index range, e.g. -12..12, or null if not adjustable. */
     fun exposureRange(): IntRange? {
         val st = camera?.cameraInfo?.exposureState ?: return null
         return if (st.isExposureCompensationSupported) st.exposureCompensationRange.lower..st.exposureCompensationRange.upper else null
@@ -168,9 +463,67 @@ class CameraEngine(private val context: Context) {
     fun setExposureIndex(i: Int) { camera?.cameraControl?.setExposureCompensationIndex(i) }
     fun exposureStep(): Double? = camera?.cameraInfo?.exposureState?.exposureCompensationStep?.toDouble()
 
-    fun focusAt(view: PreviewView, x: Float, y: Float) {
+    /** Tap: focus + meter at a point, auto-cancels. Long-press ([lock]): AF/AE lock until the next tap. */
+    fun focusAt(view: PreviewView, x: Float, y: Float, lock: Boolean) {
         val point = view.meteringPointFactory.createPoint(x, y)
-        camera?.cameraControl?.startFocusAndMetering(FocusMeteringAction.Builder(point).build())
+        val flags = if (_pro.value.focusDiopters != null) FocusMeteringAction.FLAG_AE else FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE
+        val b = FocusMeteringAction.Builder(point, flags)
+        if (lock) b.disableAutoCancel()
+        camera?.cameraControl?.startFocusAndMetering(b.build())
+        _state.value = _state.value.copy(focusLocked = lock)
+    }
+
+    fun setPro(p: ProSettings) { _pro.value = p; applyPro() }
+
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun applyPro() {
+        val cam = camera ?: return
+        val p = _pro.value
+        val lens = currentLens
+        val b = CaptureRequestOptions.Builder()
+        if (p.manualExposure && lens?.manualSensor == true) {
+            val last = lastResult
+            val iso = (p.iso ?: last?.iso ?: 100).let { v -> lens.isoRange?.let { v.coerceIn(it) } ?: v }
+            val exp = (p.exposureNs ?: last?.exposureTimeNs ?: 10_000_000L).let { v -> lens.exposureRangeNs?.let { v.coerceIn(it) } ?: v }
+            b.setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_OFF)
+            b.setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY, iso)
+            b.setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, exp)
+        }
+        if (p.focusDiopters != null && lens != null && lens.minFocusDiopters > 0f) {
+            b.setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_OFF)
+            b.setCaptureRequestOption(CaptureRequest.LENS_FOCUS_DISTANCE, p.focusDiopters.coerceIn(0f, lens.minFocusDiopters))
+        }
+        if (p.awbMode != CameraMetadata.CONTROL_AWB_MODE_AUTO) b.setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, p.awbMode)
+        Camera2CameraControl.from(cam.cameraControl).setCaptureRequestOptions(b.build())
+    }
+
+    fun frameSettings(): FrameCameraSettings {
+        val p = _pro.value
+        val lens = currentLens
+        val manualExp = p.manualExposure && lens?.manualSensor == true
+        val manualFocus = p.focusDiopters != null && (lens?.minFocusDiopters ?: 0f) > 0f
+        val digital = camera?.cameraInfo?.zoomState?.value?.zoomRatio?.toDouble() ?: 1.0
+        val equiv = lens?.let { l -> l.spec.equivalentFocalMm * digital }
+        return FrameCameraSettings(
+            lensLabel = lens?.label ?: "unknown",
+            equivalentFocalMm = equiv,
+            exposureMode = if (manualExp) "manual" else "auto",
+            focusMode = when { manualFocus -> "manual"; _state.value.focusLocked -> "locked"; else -> "auto" },
+            focusDistanceDiopters = if (manualFocus) p.focusDiopters?.toDouble() else null,
+            whiteBalance = awbName(p.awbMode),
+            flashMode = when (flashMode) { ImageCapture.FLASH_MODE_ON -> "on"; ImageCapture.FLASH_MODE_AUTO -> "auto"; else -> "off" },
+            captureMode = if (fastShutter) "minimize_latency" else "maximize_quality",
+        )
+    }
+
+    /** Approximate field of view (degrees) of the full frame across its LONG and SHORT side at the current zoom (for HUD graphics). */
+    fun fieldOfView(): Pair<Double, Double>? {
+        val lens = currentLens ?: return null
+        val digital = camera?.cameraInfo?.zoomState?.value?.zoomRatio?.toDouble() ?: 1.0
+        val f = lens.spec.focalLengthMm * digital
+        val long = maxOf(lens.spec.sensorWidthMm, lens.spec.sensorHeightMm)
+        val short = minOf(lens.spec.sensorWidthMm, lens.spec.sensorHeightMm)
+        return LensMath.fovDeg(f, long) to LensMath.fovDeg(f, short)
     }
 
     // ---- capture --------------------------------------------------------------------------------------------------
@@ -183,7 +536,9 @@ class CameraEngine(private val context: Context) {
         val capture = imageCapture ?: return onFailure("Camera is not ready")
         val pressNs = SystemClock.elapsedRealtimeNanos()
         val pressWallMs = System.currentTimeMillis()
-        val zoomAtPress = zoomRatio()
+        val zoomAtPress = camera?.cameraInfo?.zoomState?.value?.zoomRatio?.toDouble()
+        val settings = frameSettings()
+        val sizeLabel = _state.value.resolution?.size?.toString() ?: "auto"
         capture.takePicture(captureExecutor, object : ImageCapture.OnImageCapturedCallback() {
             override fun onCaptureSuccess(image: ImageProxy) {
                 val callbackNs = SystemClock.elapsedRealtimeNanos()
@@ -209,8 +564,9 @@ class CameraEngine(private val context: Context) {
                         cameraTimestampRealtime = timestampSourceRealtime,
                         cameraId = cameraId, zoomRatio = zoomAtPress,
                         cropRectIsFullFrame = fullFrame,
-                        requestedResolution = if (highResRequested) "max" else "default",
+                        requestedResolution = sizeLabel,
                         sensorOrientationDeg = sensorOrientationDeg,
+                        settings = settings,
                     )
                 } catch (e: Exception) {
                     onFailure("Capture processing failed: ${e.message}")
@@ -237,7 +593,9 @@ class CameraEngine(private val context: Context) {
                 fNumber = result.get(CaptureResult.LENS_APERTURE)?.toDouble(),
                 focalLengthMm = result.get(CaptureResult.LENS_FOCAL_LENGTH)?.toDouble(),
                 physicalCameraId = result.get(CaptureResult.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID),
+                focusDistanceDiopters = result.get(CaptureResult.LENS_FOCUS_DISTANCE),
             )
+            lastResult = info
             synchronized(results) {
                 results.addLast(info)
                 while (results.size > 240) results.removeFirst()
@@ -245,17 +603,51 @@ class CameraEngine(private val context: Context) {
         }
     }
 
-    /** Waits (briefly) for the Camera2 result that belongs to the image with this exact sensor timestamp. Null if none arrives. */
-    fun awaitResult(sensorTimestampNs: Long, timeoutMs: Long = 400): CaptureResultInfo? {
+    /**
+     * The Camera2 result that belongs to the image with this exact sensor timestamp, or null. Waits up to 250 ms, but after
+     * two captures in a row without a match it only checks what has already arrived, so a device whose still results never
+     * reach the session callback does not slow every shot down.
+     */
+    fun awaitResult(sensorTimestampNs: Long): CaptureResultInfo? {
+        val timeoutMs = if (resultMisses >= 2) 0L else 250L
         val deadline = SystemClock.elapsedRealtime() + timeoutMs
         while (true) {
-            synchronized(results) { results.lastOrNull { it.sensorTimestampNs == sensorTimestampNs } }?.let { return it }
-            if (SystemClock.elapsedRealtime() >= deadline) return null
-            Thread.sleep(10)
+            synchronized(results) { results.lastOrNull { it.sensorTimestampNs == sensorTimestampNs } }?.let { resultMisses = 0; return it }
+            if (SystemClock.elapsedRealtime() >= deadline) { resultMisses++; return null }
+            Thread.sleep(5)
+        }
+    }
+
+    /** Multi-line description of every rear camera (diagnostics). */
+    fun describeLenses(): String = buildString {
+        val main = mainLens
+        appendLine("Zoom mode: ${modeNow()}  (LOGICAL = the phone switches lenses itself; SWITCHED = this app rebinds lenses)")
+        for (l in _lenses.value) {
+            append("id ${l.id} ${l.label}: f=${String.format(Locale.ROOT, "%.2f", l.spec.focalLengthMm)} mm, ${String.format(Locale.ROOT, "%.1f", l.spec.equivalentFocalMm)} mm equiv")
+            main?.let { append(" (${String.format(Locale.ROOT, "%.2f", l.spec.equivalentFocalMm / it.spec.equivalentFocalMm)}× main)") }
+            appendLine(", zoom ${l.spec.minZoomRatio}–${l.spec.maxZoomRatio}${if (l.logicalMulti) ", logical multi-camera of ${l.physicalIds}" else ""}")
+            if (l.physicalEquivMm.isNotEmpty()) appendLine("   physical lenses: " + l.physicalEquivMm.joinToString { String.format(Locale.ROOT, "%.0f mm", it) })
+            appendLine("   manualSensor=${l.manualSensor} ISO=${l.isoRange} exposure=${l.exposureRangeNs?.let { "${it.first / 1000} µs–${it.last / 1_000_000} ms" }} minFocus=${l.minFocusDiopters} D flash=${l.hasFlash}")
+            appendLine("   JPEG sizes: " + l.sizes.take(8).joinToString("; ") { it.label } + if (l.sizes.size > 8) "; … (${l.sizes.size} total)" else "")
         }
     }
 
     fun shutdown() {
         unbind(); captureExecutor.shutdown()
+    }
+
+    companion object {
+        fun awbName(mode: Int): String = when (mode) {
+            CameraMetadata.CONTROL_AWB_MODE_AUTO -> "auto"
+            CameraMetadata.CONTROL_AWB_MODE_DAYLIGHT -> "daylight"
+            CameraMetadata.CONTROL_AWB_MODE_CLOUDY_DAYLIGHT -> "cloudy"
+            CameraMetadata.CONTROL_AWB_MODE_SHADE -> "shade"
+            CameraMetadata.CONTROL_AWB_MODE_INCANDESCENT -> "incandescent"
+            CameraMetadata.CONTROL_AWB_MODE_FLUORESCENT -> "fluorescent"
+            CameraMetadata.CONTROL_AWB_MODE_WARM_FLUORESCENT -> "warm fluorescent"
+            CameraMetadata.CONTROL_AWB_MODE_TWILIGHT -> "twilight"
+            CameraMetadata.CONTROL_AWB_MODE_OFF -> "off"
+            else -> "mode $mode"
+        }
     }
 }
