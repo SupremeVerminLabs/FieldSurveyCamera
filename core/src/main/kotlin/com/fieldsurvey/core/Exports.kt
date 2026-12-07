@@ -40,6 +40,8 @@ object CsvExport {
         "magnetic_bearing_raw_deg", "true_bearing_raw_deg", "magnetic_bearing_corrected_deg", "true_bearing_corrected_deg", "bearing_status", "declination_deg",
         "elevation_raw_deg", "elevation_corrected_deg", "roll_raw_deg", "roll_corrected_deg",
         "compass_accuracy", "sync_method", "timing_uncertainty_ms", "camera_id", "width_px", "height_px", "project", "title", "notes",
+        // optional crosshair target ESTIMATE (empty when none was computed)
+        "target_method", "target_latitude", "target_longitude", "target_altitude_msl_m", "target_range_m", "target_uncertainty_m",
     )
 
     private fun esc(s: String?): String {
@@ -58,6 +60,8 @@ object CsvExport {
                 plain(o.elevationRawDeg), plain(o.elevationCorrectedDeg), plain(o.rollRawDeg), plain(o.rollCorrectedDeg),
                 o.sensorAccuracyLabel, r.timing.syncMethod, plain(o.timingUncertaintyMs), r.camera.cameraId, r.image.widthPx.toString(), r.image.heightPx.toString(),
                 r.user.project, r.user.title, r.user.notes,
+                r.target?.method?.name?.lowercase(), plain(r.target?.latitude), plain(r.target?.longitude), plain(r.target?.altitudeMslM),
+                plain(r.target?.horizontalRangeM), plain(r.target?.uncertaintyM),
             )
             check(cols.size == COLUMNS.size)
             sb.append(cols.joinToString(",") { esc(it) }).append("\r\n")
@@ -82,7 +86,7 @@ object KmlExport {
     private fun data(name: String, v: String?) = if (v == null) "" else "<Data name=\"$name\"><value>${esc(v)}</value></Data>"
 
     fun build(records: List<CaptureRecord>, opt: KmlOptions = KmlOptions()): String {
-        val points = StringBuilder(); val lines = StringBuilder()
+        val points = StringBuilder(); val lines = StringBuilder(); val targets = StringBuilder()
         for (r in records) {
             val lat = r.location.latitude ?: continue; val lon = r.location.longitude ?: continue
             val o = r.orientation
@@ -101,6 +105,15 @@ object KmlExport {
             points.append(data("title", r.user.title)).append(data("notes", r.user.notes)).append(data("project", r.user.project))
             points.append("</ExtendedData><Point><altitudeMode>clampToGround</altitudeMode><coordinates>$coord</coordinates></Point></Placemark>\n")
 
+            r.target?.let { t ->
+                targets.append("<Placemark><name>${esc(name)} (ESTIMATED target)</name>")
+                targets.append("<description>${esc("ESTIMATED position of what the crosshair pointed at (${t.method.name.lowercase().replace('_', ' ')}), ±${plain(Math.round(t.uncertaintyM).toDouble())} m, ${plain(Math.round(t.horizontalRangeM).toDouble())} m from the camera. ${t.note}")}</description>")
+                targets.append("<ExtendedData>").append(data("capture_id", r.captureId)).append(data("method", t.method.name.lowercase()))
+                    .append(data("uncertainty_m", plain(t.uncertaintyM))).append(data("range_m", plain(t.horizontalRangeM))).append(data("altitude_msl_m", plain(t.altitudeMslM)))
+                targets.append("</ExtendedData><Point><altitudeMode>clampToGround</altitudeMode><coordinates>${plain(t.longitude)},${plain(t.latitude)}</coordinates></Point></Placemark>\n")
+                targets.append("<Placemark><name>${esc(name)} (sight line to estimated target)</name><LineString><tessellate>1</tessellate><altitudeMode>clampToGround</altitudeMode>")
+                targets.append("<coordinates>${plain(lon)},${plain(lat)} ${plain(t.longitude)},${plain(t.latitude)}</coordinates></LineString></Placemark>\n")
+            }
             val trueB = o.trueBearingCorrectedDeg
             if (opt.includeDirection && trueB != null) {
                 val (lat2, lon2) = Geo.destination(lat, lon, trueB, opt.directionLengthM)
@@ -115,6 +128,7 @@ object KmlExport {
             append("<description>Photographer locations as recorded by the device. Not the location of the photographed objects.</description>\n")
             append("<Folder><name>Photographer locations</name>\n").append(points).append("</Folder>\n")
             if (lines.isNotEmpty()) append("<Folder><name>View direction indicators (orientation only)</name>\n").append(lines).append("</Folder>\n")
+            if (targets.isNotEmpty()) append("<Folder><name>Estimated targets (not measured)</name>\n").append(targets).append("</Folder>\n")
             append("</Document></kml>\n")
         }
     }
@@ -141,7 +155,10 @@ object GeoJsonExport {
                 "elevation_angle_deg" to n(o.elevationCorrectedDeg), "roll_deg" to n(o.rollCorrectedDeg),
                 "gps_altitude_m" to n(r.location.altitudeM), "gps_horizontal_accuracy_m" to n(r.location.horizontalAccuracyM),
                 "location_status" to s(r.location.status), "location_fix_age_ms" to (r.location.fixAgeMs?.let { JsonPrimitive(it) } ?: JsonNull),
-                "title" to s(r.user.title), "notes" to s(r.user.notes), "project" to s(r.user.project)))
+                "title" to s(r.user.title), "notes" to s(r.user.notes), "project" to s(r.user.project),
+                "target_method" to s(r.target?.method?.name?.lowercase()), "target_latitude" to n(r.target?.latitude), "target_longitude" to n(r.target?.longitude),
+                "target_altitude_msl_m" to n(r.target?.altitudeMslM), "target_range_m" to n(r.target?.horizontalRangeM), "target_uncertainty_m" to n(r.target?.uncertaintyM),
+                "target_status" to s(r.target?.let { "estimated" })))
             val trueB = o.trueBearingCorrectedDeg
             if (opt.includeDirection && lat != null && lon != null && trueB != null) {
                 val (lat2, lon2) = Geo.destination(lat, lon, trueB, opt.directionLengthM)

@@ -44,6 +44,11 @@ object RecordText {
             appendLine("CAMERA    ${c.lensLabel ?: "lens " + (c.cameraId ?: Units.NONE)} (id ${c.cameraId ?: Units.NONE}, physical ${c.physicalCameraId ?: Units.NONE})  focal ${d(c.focalLengthMm, "%.2f")} mm (${d(c.equivalentFocalMm, "%.0f")} mm equiv)  zoom ${d(c.zoomRatio)}×  f/${d(c.fNumber, "%.1f")}  ISO ${c.iso ?: Units.NONE}")
             appendLine("  exposure ${c.exposureMode ?: Units.NONE}  focus ${c.focusMode ?: Units.NONE}${c.focusDistanceDiopters?.let { " at " + (if (it <= 0.0) "infinity" else String.format(Locale.ROOT, "%.2f m", 1.0 / it)) } ?: ""}  WB ${c.whiteBalance ?: Units.NONE}  flash ${c.flashMode ?: Units.NONE}  mode ${c.captureMode ?: Units.NONE}")
             appendLine("IMAGE     ${i.widthPx}×${i.heightPx} stored, EXIF orientation ${i.exifOrientation}, ${i.uprightWidthPx}×${i.uprightHeightPx} upright, ${i.sizeBytes?.let { "${it / 1024} KiB" } ?: Units.NONE}, resolution mode ${i.requestedResolution ?: Units.NONE}")
+            r.target?.let { t ->
+                appendLine("TARGET    ESTIMATED (${t.method.name.lowercase().replace('_', ' ')}), not measured")
+                appendLine("  lat/lon   ${d(t.latitude, "%.6f")}, ${d(t.longitude, "%.6f")}   ±${d(t.uncertaintyM, "%.0f")} m   range ${d(t.horizontalRangeM, "%.0f")} m   alt ${d(t.altitudeMslM, "%.0f")} m MSL")
+                appendLine("  ${t.note}${t.computedUtcIso?.let { "   computed $it" } ?: ""}")
+            }
             appendLine("APP       ${r.app.name} ${r.app.version} (build ${r.app.build})   schema v${r.schemaVersion}")
             appendLine()
             appendLine("PROJECT ${r.user.project ?: Units.NONE}   TITLE ${r.user.title ?: Units.NONE}")

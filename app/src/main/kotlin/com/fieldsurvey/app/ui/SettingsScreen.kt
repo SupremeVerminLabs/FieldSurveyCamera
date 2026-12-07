@@ -54,6 +54,7 @@ import com.fieldsurvey.core.OverlayPresets
 import com.fieldsurvey.core.UnitSystem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
@@ -91,6 +92,17 @@ private fun SettingsTab(c: AppContainer) {
     var note by remember { mutableStateOf<String?>(null) }
     val lenses by c.engine.lenses.collectAsStateWithLifecycle()
     var sizePicker by remember { mutableStateOf<com.fieldsurvey.app.camera.CameraLens?>(null) }
+    var camHeight by remember { mutableStateOf(String.format(Locale.ROOT, "%.2f", s.cameraHeightM)) }
+    var targetElev by remember { mutableStateOf(s.knownTargetElevationM?.let { String.format(Locale.ROOT, "%.0f", it) } ?: "") }
+    var tiles by remember { mutableStateOf(c.targets.tileNames()) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val importTiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
+        if (uris.isNotEmpty()) scope.launch {
+            val (ok, bad) = withContext(Dispatchers.IO) { c.targets.import(uris) }
+            tiles = c.targets.tileNames()
+            note = "Imported ${ok.size} tile(s)" + if (bad.isNotEmpty()) ". Problems: " + bad.joinToString("; ") else ""
+        }
+    }
 
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
         if (uri != null) {
@@ -185,6 +197,28 @@ private fun SettingsTab(c: AppContainer) {
                 TextButton({ editor = o }) { Text("Edit") }
                 TextButton({ c.settings.update { st -> st.copy(customOverlays = st.customOverlays.filter { it.name != o.name }, hudStyle = if (st.hudStyle == o.name) "Survey" else st.hudStyle) } }) { Text("Delete") }
             }
+        }
+
+        Header("Crosshair coordinates (estimates)")
+        Text("Estimates the position of what the crosshair points at. Off by default; when on, it is computed per photo in the gallery " +
+            "(post-processing) unless you also switch on the live HUD estimate.", fontSize = 11.sp)
+        SwitchRow("Enable crosshair coordinates", s.targetEstimation) { v -> c.settings.update { it.copy(targetEstimation = v, liveTargetEstimate = if (!v) false else it.liveTargetEstimate) } }
+        if (s.targetEstimation) {
+            SwitchRow("Also estimate live on the camera HUD", s.liveTargetEstimate) { v -> c.settings.update { it.copy(liveTargetEstimate = v) } }
+            CycleRow("Method", s.targetMethod.label) { c.settings.update { it.copy(targetMethod = com.fieldsurvey.app.settings.TargetMethod.values()[(it.targetMethod.ordinal + 1) % com.fieldsurvey.app.settings.TargetMethod.values().size]) } }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Num("Camera height (m)", camHeight, Modifier.weight(1f)) { camHeight = it; it.toDoubleOrNull()?.takeIf { h -> h > 0 }?.let { h -> c.settings.update { st -> st.copy(cameraHeightM = h) } } }
+                Num("Target elev. (m MSL)", targetElev, Modifier.weight(1f)) { targetElev = it; c.settings.update { st -> st.copy(knownTargetElevationM = it.toDoubleOrNull()) } }
+            }
+            Text("Ground plane: close-up shots aimed down at nearby ground. Known elevation: distant feature whose height you know (topo map). " +
+                "Terrain: traces the crosshair to imported SRTM terrain. Triangulate two photos from the gallery detail screen.", fontSize = 11.sp)
+            Text("Terrain tiles: ${tiles.size} imported${if (tiles.isNotEmpty()) " (" + tiles.take(6).joinToString() + (if (tiles.size > 6) ", …" else "") + ")" else ""}", fontSize = 12.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button({ importTiles.launch(arrayOf("*/*")) }) { Text("Import .hgt / .zip") }
+                if (tiles.isNotEmpty()) TextButton({ c.targets.deleteAll(); tiles = c.targets.tileNames() }) { Text("Delete all tiles") }
+            }
+            Text("Get 1 arc-second SRTM / NASADEM tiles named like N38W121.hgt (zipped is fine) for your area from e.g. USGS EarthExplorer, " +
+                "OpenTopography or viewfinderpanoramas.org, copy them to the phone, then import. Heights are metres above sea level.", fontSize = 11.sp)
         }
 
         Header("Archive copy (optional)")

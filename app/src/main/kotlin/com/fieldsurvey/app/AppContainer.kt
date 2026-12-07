@@ -25,6 +25,7 @@ class AppContainer(app: Application) {
     val appLabel = "${BuildConfig.APP_NAME} ${BuildConfig.VERSION_NAME}"
     val overlays = OverlayService(storage, appLabel)
     val exporter = Exporter(app, storage)
+    val targets = com.fieldsurvey.app.target.TargetService(app)
 
     /** Set by MainActivity: the capture rotation derived from how the phone is held (CaptureRotation), read at shutter press. */
     @Volatile var rotationProvider: () -> ScreenRotation = { ScreenRotation.ROT_0 }

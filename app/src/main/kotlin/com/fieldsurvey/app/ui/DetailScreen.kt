@@ -149,6 +149,9 @@ fun DetailScreen(c: AppContainer, record: CaptureRecord, onBack: () -> Unit) {
                 }) { Text("Revert to capture-time") }
             }
 
+            if (settings.targetEstimation) TargetPanel(c, record)
+            else Text("Crosshair coordinates are off (Settings › Crosshair coordinates).", fontSize = 11.sp)
+
             Text("Export this capture", style = MaterialTheme.typography.titleSmall)
             val one = listOf(record)
             ExportRow("Original JPEG", ExportKind.ORIGINAL, one, exports)

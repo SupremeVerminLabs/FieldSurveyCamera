@@ -24,6 +24,8 @@ data class CaptureRecord(
     val image: ImageSection,
     val validity: ValiditySection,
     val user: UserSection,
+    /** Optional crosshair target ESTIMATE, computed after capture from the measured values; never a measurement itself. */
+    val target: TargetEstimate? = null,
 ) {
     companion object { const val SCHEMA_VERSION = 1 }
 
@@ -31,6 +33,8 @@ data class CaptureRecord(
     fun recalibrated(offsets: CalibrationOffsets): CaptureRecord = copy(
         orientation = orientation.withCorrections(offsets),
         calibration = calibration.copy(offsets = offsets, modifiedAfterCapture = offsets != calibration.offsetsAtCapture),
+        // a target estimate was computed from the previous corrected angles; it would silently be wrong now
+        target = if (offsets == calibration.offsets) target else null,
     )
 
     fun withUser(user: UserSection) = copy(user = user)

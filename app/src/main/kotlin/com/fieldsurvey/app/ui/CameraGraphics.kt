@@ -140,15 +140,16 @@ fun PreviewGraphics(
                     val hc = if (level) HudColors.Good else HudColors.Horizon
                     drawLine(hc, Offset(-half, y0), Offset(-r.width * 0.08f, y0), 2.5f)
                     drawLine(hc, Offset(r.width * 0.08f, y0), Offset(half, y0), 2.5f)
-                    // pitch ladder every 5°, labelled every 10°
-                    var a = -30
-                    while (a <= 30) {
+                    // pitch ladder every 5° (short ticks), labelled every 10°, only near the centre to keep the view clear
+                    val labelPx = min(r.width, r.height) * 0.032f
+                    var a = -20
+                    while (a <= 20) {
                         if (a != 0) {
                             val y = y0 - a * pxPerDeg
-                            if (abs(y) < r.height / 2f) {
-                                val len = if (a % 10 == 0) r.width * 0.10f else r.width * 0.05f
-                                drawLine(hc.copy(alpha = 0.7f), Offset(-len, y), Offset(len, y), 1.5f)
-                                if (a % 10 == 0) text(String.format(Locale.ROOT, "%+d", a), len + 18f, y + 8f, 24f, hc, center = false)
+                            if (abs(y) < r.height * 0.42f) {
+                                val len = if (a % 10 == 0) r.width * 0.06f else r.width * 0.03f
+                                drawLine(hc.copy(alpha = 0.6f), Offset(-len, y), Offset(len, y), 1.5f)
+                                if (a % 10 == 0) text(String.format(Locale.ROOT, "%+d", a), len + labelPx * 0.4f, y + labelPx * 0.35f, labelPx, hc.copy(alpha = 0.85f), center = false)
                             }
                         }
                         a += 5

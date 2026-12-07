@@ -159,6 +159,22 @@ fun CameraScreen(
         }
     }
     LaunchedEffect(message) { if (message != null) { delay(6000); message = null } }
+    // Live crosshair estimate: only when the user switched it on; computed off the main thread twice a second.
+    var liveTarget by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(settings.targetEstimation, settings.liveTargetEstimate, settings.targetMethod) {
+        liveTarget = null
+        if (!settings.targetEstimation || !settings.liveTargetEstimate) return@LaunchedEffect
+        while (true) {
+            val r = record
+            liveTarget = if (r == null) null else withContext(Dispatchers.Default) {
+                when (val t = c.targets.estimate(r, settings.targetMethod, settings.cameraHeightM, settings.knownTargetElevationM)) {
+                    is com.fieldsurvey.core.TargetResult.Ok -> "Target≈ ${com.fieldsurvey.core.CoordFormat.decimal(t.estimate.latitude, t.estimate.longitude, 5)} ±${Math.round(t.estimate.uncertaintyM)} m (${Math.round(t.estimate.horizontalRangeM)} m)"
+                    is com.fieldsurvey.core.TargetResult.NotApplicable -> "Target: ${t.reason}"
+                }
+            }
+            delay(500)
+        }
+    }
     LaunchedEffect(focusTick) { if (focusTick > 0 && !st.focusLocked) { delay(1500); focusPoint = null } }
 
     fun shootNow() {
@@ -221,6 +237,7 @@ fun CameraScreen(
         captureHud.accuracy?.takeIf { it.needsCalibration }?.let { out += "Compass ${it.label}: move phone in a figure-8" to HudColors.Warn }
         if (captureHud.accuracy == null) out += "Orientation sensor: no data" to HudColors.Warn
         if (record?.location?.latitude == null && settings.showHud) out += (if (locationGranted) "GPS: waiting for fix" else "Location permission off") to HudColors.Warn
+        liveTarget?.let { out += it to (if (it.startsWith("Target≈")) HudColors.Accent else HudColors.Warn) }
         if (frozenLines != null) out += "HUD FROZEN (photos use live sensors)" to Color(0xFF80D8FF)
         out
     }
@@ -266,9 +283,8 @@ fun CameraScreen(
                             modifier = Modifier.align(Alignment.TopCenter).padding(top = 1.dp).background(HudColors.PanelStrong, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp))
                     }
                 }
-                Row(Modifier.fillMaxWidth().padding(6.dp), verticalAlignment = Alignment.Top) {
-                    if (hudLines.isNotEmpty()) HudTextPanel(hudLines, Modifier.weight(1f, fill = false).widthIn(max = 340.dp))
-                    Spacer(Modifier.weight(1f))
+                Row(Modifier.fillMaxWidth().padding(6.dp), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.SpaceBetween) {
+                    if (hudLines.isNotEmpty()) HudTextPanel(hudLines, Modifier.weight(1f, fill = false).widthIn(max = 420.dp)) else Spacer(Modifier.width(1.dp))
                     StatusChips(st, pro, settings, onLens = { proOpen = true })
                 }
             }
@@ -315,15 +331,14 @@ fun CameraScreen(
                     top()
                     Spacer(Modifier.weight(1f))
                     messages()
-                    Box(Modifier.widthIn(max = 520.dp)) { pro_() }
+                    Box(Modifier.widthIn(max = 560.dp)) { pro_() }
                     zoom()
+                    toggles(false)
                 }
-                Column(Modifier.width(76.dp).fillMaxHeight().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.width(96.dp).fillMaxHeight().padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.SpaceBetween) {
                     settingsButton()
-                    toggles(true)
-                    Spacer(Modifier.height(8.dp))
                     shutterButton()
-                    Spacer(Modifier.height(8.dp))
                     galleryButton()
                 }
             }
@@ -351,7 +366,7 @@ fun CameraScreen(
 @Composable
 private fun HudTextPanel(lines: List<Pair<String, Color>>, modifier: Modifier = Modifier) {
     Column(modifier.background(HudColors.Panel, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 5.dp)) {
-        lines.forEach { (t, col) -> Text(t, color = col, fontSize = 13.sp, lineHeight = 16.sp, fontFamily = FontFamily.Monospace) }
+        lines.forEach { (t, col) -> Text(t, color = col, fontSize = 12.sp, lineHeight = 15.sp, fontFamily = FontFamily.Monospace, softWrap = true) }
     }
 }
 

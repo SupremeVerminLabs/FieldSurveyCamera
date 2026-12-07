@@ -82,9 +82,9 @@ fun GalleryScreen(c: AppContainer, onBack: () -> Unit) {
 
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = if (selected.isEmpty()) onBack else ({ selected = emptySet() })) { Text(if (selected.isEmpty()) "Back" else "Clear (${selected.size})") }
-                OutlinedTextField(query, { query = it }, singleLine = true, label = { Text("Search (text, dir:NE, date)") }, modifier = Modifier.weight(1f))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = if (selected.isEmpty()) onBack else ({ selected = emptySet() })) { Text(if (selected.isEmpty()) "‹ Camera" else "Clear (${selected.size})") }
+                Text("Gallery", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).padding(start = 4.dp))
                 Box {
                     TextButton({ sortMenu = true }) { Text(sort.label) }
                     DropdownMenu(sortMenu, { sortMenu = false }) {
@@ -92,6 +92,7 @@ fun GalleryScreen(c: AppContainer, onBack: () -> Unit) {
                     }
                 }
             }
+            OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("Search text, dir:NE, date") }, modifier = Modifier.fillMaxWidth())
             if (projects.isNotEmpty()) {
                 Box {
                     TextButton({ projectMenu = true }) { Text("Project: ${project ?: "All"}") }
@@ -123,6 +124,8 @@ fun GalleryScreen(c: AppContainer, onBack: () -> Unit) {
                 (snap.scan?.imagesWithoutSidecar?.takeIf { it.isNotEmpty() }?.let { " — ${it.size} image(s) without a record" } ?: ""),
                 fontSize = 12.sp, modifier = Modifier.padding(vertical = 4.dp))
 
+            if (snap.records.isEmpty()) Text("No photos yet. Captures appear here with their bearing and GPS status; long-press to select several for export.",
+                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), modifier = Modifier.padding(vertical = 16.dp))
             LazyVerticalGrid(columns = GridCells.Adaptive(150.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxSize()) {
                 items(shown, key = { it.captureId }) { r ->
                     val isSel = r.captureId in selected

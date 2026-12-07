@@ -78,6 +78,9 @@ object CaptureJson {
         "validity" to obj("location" to lc(r.validity.location), "bearing" to lc(r.validity.bearing), "elevation" to lc(r.validity.elevation),
             "roll" to lc(r.validity.roll), "true_bearing" to lc(r.validity.trueBearing)),
         "user" to obj("title" to s(r.user.title), "notes" to s(r.user.notes), "project" to s(r.user.project)),
+        "target_estimate" to (r.target?.let { t -> obj("method" to s(t.method.name.lowercase()), "latitude" to d(t.latitude), "longitude" to d(t.longitude),
+            "altitude_msl_m" to d(t.altitudeMslM), "slant_range_m" to d(t.slantRangeM), "horizontal_range_m" to d(t.horizontalRangeM),
+            "uncertainty_m" to d(t.uncertaintyM), "note" to s(t.note), "computed_utc_iso" to s(t.computedUtcIso), "status" to s("estimated")) } ?: JsonNull),
     )
 
     private fun offsets(o: CalibrationOffsets) = obj("heading" to d(o.headingDeg), "elevation" to d(o.elevationDeg), "roll" to d(o.rollDeg))
@@ -130,6 +133,13 @@ object CaptureJson {
                 validity = ValiditySection(v.up("location") ?: "UNAVAILABLE", v.up("bearing") ?: "UNAVAILABLE", v.up("elevation") ?: "UNAVAILABLE",
                     v.up("roll") ?: "UNAVAILABLE", v.up("true_bearing") ?: "UNAVAILABLE"),
                 user = UserSection(u.str("title"), u.str("notes"), u.str("project")),
+                target = (j["target_estimate"] as? JsonObject)?.let { t ->
+                    val m = TargetMethodId.values().firstOrNull { it.name.equals(t.str("method"), ignoreCase = true) }
+                    val la = t.dbl("latitude"); val lo = t.dbl("longitude")
+                    if (m == null || la == null || lo == null) null
+                    else TargetEstimate(m, la, lo, t.dbl("altitude_msl_m"), t.dbl("slant_range_m") ?: 0.0, t.dbl("horizontal_range_m") ?: 0.0,
+                        t.dbl("uncertainty_m") ?: 0.0, t.str("note") ?: "", t.str("computed_utc_iso"))
+                },
             )
         } catch (e: RuntimeException) {
             throw InvalidRecordException("Malformed record: ${e.message}", e)
