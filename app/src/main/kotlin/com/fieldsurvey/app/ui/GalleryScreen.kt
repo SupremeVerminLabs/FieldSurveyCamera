@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -130,10 +131,14 @@ fun GalleryScreen(c: AppContainer, onBack: () -> Unit, onRepeat: (CaptureRecord)
             if (selected.isNotEmpty()) {
                 val chosen = snap.records.filter { it.captureId in selected }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    // "Select all" = everything the current search/project filter shows; "Deselect all" once all of them are picked
+                    val shownIds = shown.map { it.captureId }.toSet()
+                    val allShown = shownIds.isNotEmpty() && selected.containsAll(shownIds)
+                    TextButton({ selected = if (allShown) selected - shownIds else selected + shownIds }, modifier = Modifier.testTag("select_all")) { Text(if (allShown) "Deselect all" else "Select all") }
                     Box {
                         TextButton({ exportMenu = true }) { Text("Export ${chosen.size}…") }
                         DropdownMenu(exportMenu, { exportMenu = false }) {
-                            listOf(ExportKind.ZIP, ExportKind.KMZ, ExportKind.CSV, ExportKind.KML, ExportKind.GEOJSON).forEach { k ->
+                            listOf(ExportKind.ZIP, ExportKind.KMZ, ExportKind.CSV, ExportKind.GEOJSON).forEach { k ->
                                 DropdownMenuItem(text = { Text("Save ${k.label}…") }, onClick = { exportMenu = false; exports.saveAs(k, chosen, true) })
                             }
                             DropdownMenuItem(text = { Text("Share ZIP bundle") }, onClick = { exportMenu = false; exports.share(ExportKind.ZIP, chosen, true) })
@@ -157,7 +162,7 @@ fun GalleryScreen(c: AppContainer, onBack: () -> Unit, onRepeat: (CaptureRecord)
                     Column(
                         Modifier.fillMaxWidth()
                             .background(if (isSel) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f) else Color.Transparent)
-                            .pointerInput(r.captureId, selected.isEmpty()) {
+                            .pointerInput(r.captureId, isSel, selected.isEmpty()) {   // isSel is a key: the tap handler must see the CURRENT selection state
                                 detectTapGestures(
                                     onTap = { if (selected.isEmpty()) detailId = r.captureId else selected = if (isSel) selected - r.captureId else selected + r.captureId },
                                     onLongPress = { selected = if (isSel) selected - r.captureId else selected + r.captureId },

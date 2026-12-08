@@ -133,6 +133,8 @@ fun PreviewGraphics(
     screenFov: Pair<Double, Double>?,
     elevation: Double?, roll: Double?,
     showGrid: Boolean, showHorizon: Boolean, reticle: ReticleStyle,
+    /** Pitch ladder reaches ±[ladderRangeDeg] (marks every 5°, labels every 10°). */
+    ladderRangeDeg: Int = 20,
     focusPoint: Offset?, focusLocked: Boolean,
     pins: List<ArPin> = emptyList(), night: Boolean = false,
 ) {
@@ -164,8 +166,8 @@ fun PreviewGraphics(
             }
             // pitch ladder every 5° (short ticks), labelled every 10°: each mark where a pin at that elevation would be
             val labelPx = min(r.width, r.height) * 0.032f
-            var a = -20
-            while (a <= 20) {
+            var a = -ladderRangeDeg
+            while (a <= ladderRangeDeg) {
                 if (a != 0) {
                     val m = ScreenMapping.pitchMark(0.0, elevation, roll, hF, vF, a.toDouble())
                     if (m != null && abs(m.second) < 0.84) {

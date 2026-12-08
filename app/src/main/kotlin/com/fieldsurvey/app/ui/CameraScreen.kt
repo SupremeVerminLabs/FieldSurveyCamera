@@ -411,6 +411,7 @@ fun CameraScreen(
                 imageAspect = imageAspect, screenFov = fov?.let { com.fieldsurvey.core.ScreenMapping.screenFov(it.first, it.second, landscape) },
                 elevation = display.elevation, roll = display.roll,
                 showGrid = settings.showGrid, showHorizon = settings.showHorizon, reticle = settings.reticle,
+                ladderRangeDeg = if (settings.wideElevationLadder) 90 else 20,
                 focusPoint = focusPoint, focusLocked = st.focusLocked,
                 pins = pins + listOfNotNull(refPin), night = settings.nightMode,
             )
@@ -641,8 +642,6 @@ private fun Chip(text: String, active: Boolean = false, warn: Boolean = false, o
 @Composable
 private fun StatusChips(st: EngineState, pro: ProSettings, s: AppSettings, onLens: () -> Unit) {
     Column(horizontalAlignment = Alignment.End) {
-        val size = st.resolution?.let { String.format(Locale.ROOT, "%.0f MP", it.size.megapixels) } ?: ""
-        Chip("${st.lensLabel.ifBlank { "camera" }} $size".trim(), onClick = onLens)
         if (!pro.isAuto) Chip("PRO", warn = true, onClick = onLens)
         if (st.focusLocked) Chip("AE/AF-L", warn = true)
         if (s.timerSeconds > 0) Chip("${s.timerSeconds}s timer")

@@ -49,7 +49,7 @@ Later commits: check the newest run, not this line.
 | Stable release signing | **not done** | — | Signing secrets were not set in GitHub (command denied by the sandbox policy). APK is debug-signed. See `BUILDING.md`. |
 | Windows companion tool | deferred | — | Out of scope for this pass; data is portable (JSON/CSV/KML/GeoJSON/EXIF). |
 | MSL (geoid) altitude | implemented | U, E, C | Stored separately from ellipsoid height; EXIF altitude written only from MSL (E). Platform conversion (`AltitudeConverter`, API 34+) is C only. |
-| Heading tape, artificial horizon/pitch ladder, reticles (simple/wire/degree rings), grid | implemented | E | Rendered in emulator screenshots; angular scale depends on the lens FOV reported by Camera2 (unverified on S22+). |
+| Heading tape, artificial horizon/pitch ladder, reticles (simple/wire/degree rings), grid | implemented | E | Rendered in emulator screenshots; angular scale depends on the lens FOV reported by Camera2 (unverified on S22+). Pitch ladder spans ±90° by default (Settings → HUD toggle for ±20°). |
 | Lens handover while zooming (logical multi-camera zoom, or app-side lens switching with frozen frame) | implemented | U, C | Zoom planning/hysteresis unit tested. Which mode the S22+ uses, and smoothness, need the device (Diagnostics lists every lens). |
 | Lens chips / manual lens lock | implemented | C | |
 | Pro controls: ISO, shutter, manual focus (∞ lock), white balance, EV | implemented | C | Via Camera2 request options; needs MANUAL_SENSOR. Device behaviour untested. |

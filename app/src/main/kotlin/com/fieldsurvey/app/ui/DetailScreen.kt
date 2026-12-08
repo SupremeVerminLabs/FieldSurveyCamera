@@ -194,7 +194,6 @@ fun DetailScreen(c: AppContainer, record: CaptureRecord, onBack: () -> Unit, onR
             if (c.storage.overlay(base).exists()) ExportRow("HUD copy", ExportKind.OVERLAY, one, exports)
             ExportRow("JSON record", ExportKind.JSON, one, exports)
             ExportRow("CSV (1 row)", ExportKind.CSV, one, exports)
-            ExportRow("KML", ExportKind.KML, one, exports)
             ExportRow("GeoJSON", ExportKind.GEOJSON, one, exports)
             ExportRow("ZIP bundle", ExportKind.ZIP, one, exports)
             ExportRow("Google Earth KMZ (photo in 3D)", ExportKind.KMZ, one, exports)

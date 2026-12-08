@@ -29,19 +29,21 @@ data class AppSettings(
     val keepScreenOn: Boolean = true,
     val showHud: Boolean = true,
     /** Name of the OverlayConfig that drives the live HUD text, the gallery preview default and saved HUD copies. */
-    val hudStyle: String = "Survey",
+    val hudStyle: String = "Detailed",
     /** Write a `_HUD.jpg` in [hudStyle] after each capture (in the background; the original is never touched). */
     val saveHudCopy: Boolean = false,
     val reticle: ReticleStyle = ReticleStyle.SIMPLE,
     val showHeadingTape: Boolean = true,
     val showHorizon: Boolean = true,
     val showGrid: Boolean = false,
+    /** Pitch ladder on the live horizon: true = marks out to ±90°, false = ±20°. */
+    val wideElevationLadder: Boolean = true,
     val timerSeconds: Int = 0,
     val volumeKeyShutter: Boolean = true,
     val flash: FlashSetting = FlashSetting.OFF,
     val northReference: NorthReference = NorthReference.TRUE,
     val coordinateMode: CoordMode = CoordMode.DECIMAL,
-    val unitSystem: UnitSystem = UnitSystem.METRIC,
+    val unitSystem: UnitSystem = UnitSystem.IMPERIAL,
     val gradeMode: GradeMode = GradeMode.DEGREES,
     /** Calibration applied to NEW captures. Raw values are always stored too, so this can be revised per photo later. */
     val calibration: CalibrationOffsets = CalibrationOffsets.NONE,
@@ -110,6 +112,7 @@ class SettingsStore(context: Context) {
             showHeadingTape = prefs.getBoolean("heading_tape", d.showHeadingTape),
             showHorizon = prefs.getBoolean("horizon", d.showHorizon),
             showGrid = prefs.getBoolean("grid", d.showGrid),
+            wideElevationLadder = prefs.getBoolean("wide_elevation_ladder", d.wideElevationLadder),
             timerSeconds = prefs.getInt("timer_s", d.timerSeconds),
             volumeKeyShutter = prefs.getBoolean("volume_shutter", d.volumeKeyShutter),
             flash = enumOf("flash", d.flash),
@@ -143,7 +146,7 @@ class SettingsStore(context: Context) {
             putBoolean("keep_screen_on", s.keepScreenOn).putBoolean("show_hud", s.showHud)
             putString("hud_style", s.hudStyle).putBoolean("save_hud_copy", s.saveHudCopy).remove("auto_overlay")
             putString("reticle", s.reticle.name).putBoolean("heading_tape", s.showHeadingTape).putBoolean("horizon", s.showHorizon)
-            putBoolean("grid", s.showGrid).putInt("timer_s", s.timerSeconds).putBoolean("volume_shutter", s.volumeKeyShutter)
+            putBoolean("grid", s.showGrid).putBoolean("wide_elevation_ladder", s.wideElevationLadder).putInt("timer_s", s.timerSeconds).putBoolean("volume_shutter", s.volumeKeyShutter)
             putString("flash", s.flash.name)
             putString("north_ref", s.northReference.name).putString("coord_mode", s.coordinateMode.name)
             putString("unit_system", s.unitSystem.name).putString("grade_mode", s.gradeMode.name)

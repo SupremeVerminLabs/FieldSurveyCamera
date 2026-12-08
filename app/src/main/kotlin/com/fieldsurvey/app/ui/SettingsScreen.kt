@@ -154,6 +154,7 @@ private fun SettingsTab(c: AppContainer, onTest: () -> Unit) {
             SwitchRow("Night mode (red, dim)", s.nightMode) { v -> c.settings.update { it.copy(nightMode = v) } }
             SwitchRow("Compass heading tape", s.showHeadingTape) { v -> c.settings.update { it.copy(showHeadingTape = v) } }
             SwitchRow("Artificial horizon / pitch ladder", s.showHorizon) { v -> c.settings.update { it.copy(showHorizon = v) } }
+            SwitchRow("Wide elevation ladder (marks to ±90°; off = ±20°)", s.wideElevationLadder) { v -> c.settings.update { it.copy(wideElevationLadder = v) } }
             SwitchRow("Thirds grid", s.showGrid) { v -> c.settings.update { it.copy(showGrid = v) } }
             CheckRow("Camera settings display (one line on the camera screen)", s.cameraSettingsDisplay) { v -> c.settings.update { it.copy(cameraSettingsDisplay = v) } }
             if (s.cameraSettingsDisplay) Column(Modifier.padding(start = 24.dp)) {
@@ -166,6 +167,18 @@ private fun SettingsTab(c: AppContainer, onTest: () -> Unit) {
             CycleRow("Reticle", s.reticle.label) { c.settings.update { it.copy(reticle = ReticleStyle.values()[(it.reticle.ordinal + 1) % ReticleStyle.values().size]) } }
             OutlinedTextField(project, { project = it }, label = { Text("Project name for new captures") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             TextButton({ c.settings.update { it.copy(project = project.trim()) } }) { Text("Save project name") }
+
+        }
+        Section("Custom HUD styles", defaultOpen = false) {
+            Text("HUD copies are always a separate _HUD.jpg; the original is never modified.", fontSize = 11.sp)
+            TextButton({ editor = OverlayPresets.SURVEY.copy(name = "My overlay") }) { Text("New custom overlay…") }
+            s.customOverlays.forEach { o ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(o.name, Modifier.weight(1f))
+                    TextButton({ editor = o }) { Text("Edit") }
+                    TextButton({ c.settings.update { st -> st.copy(customOverlays = st.customOverlays.filter { it.name != o.name }, hudStyle = if (st.hudStyle == o.name) "Survey" else st.hudStyle) } }) { Text("Delete") }
+                }
+            }
 
         }
         Section("Display", defaultOpen = false) {
@@ -216,18 +229,6 @@ private fun SettingsTab(c: AppContainer, onTest: () -> Unit) {
                     note = "Elevation offset set so the current reading is 0°. Do this with the camera aimed at a true horizon/level target."
                 }
             }) { Text("Zero elevation at current attitude") }
-
-        }
-        Section("Custom HUD styles", defaultOpen = false) {
-            Text("HUD copies are always a separate _HUD.jpg; the original is never modified.", fontSize = 11.sp)
-            TextButton({ editor = OverlayPresets.SURVEY.copy(name = "My overlay") }) { Text("New custom overlay…") }
-            s.customOverlays.forEach { o ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(o.name, Modifier.weight(1f))
-                    TextButton({ editor = o }) { Text("Edit") }
-                    TextButton({ c.settings.update { st -> st.copy(customOverlays = st.customOverlays.filter { it.name != o.name }, hudStyle = if (st.hudStyle == o.name) "Survey" else st.hudStyle) } }) { Text("Delete") }
-                }
-            }
 
         }
         Section("Crosshair coordinates", defaultOpen = false) {
