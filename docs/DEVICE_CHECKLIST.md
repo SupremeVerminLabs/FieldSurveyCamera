@@ -133,3 +133,17 @@ Easiest way to run this whole checklist: Settings › Guided hardware test (or c
 - [ ] Export GPX and open in QGIS / Google Earth; positions and waypoints match.
 - [ ] Battery drain over 1 hour on Standard.
 
+## R. Offline map and terrain
+- [ ] Camera → More → Map opens; blue dot at your position with accuracy disc and heading wedge.
+- [ ] Airplane mode (location on): map, layers and terrain still work.
+- [ ] Follow / Heading up / N buttons behave; dragging the map stops following.
+- [ ] Offline data → import a USGS 3DEP 1 m GeoTIFF: details (resolution, CRS, heights) look right; hillshade lines up with known features.
+- [ ] Import an MBTiles imagery file and a Google Earth KMZ project: positions match Google Earth.
+- [ ] Import an unsupported file (e.g. State Plane GeoTIFF): refused with a clear reason, nothing shown.
+- [ ] Each terrain style draws; light sliders change hillshade; panning stays usable.
+- [ ] Centre elevation names its source; profile between two points looks plausible.
+- [ ] Photos show at capture spots with cones in the right direction; tap → Open photo.
+- [ ] Measure a known distance.
+- [ ] Record a track while on the map; the red line follows you.
+- [ ] Crosshair terrain estimate inside LiDAR coverage uses it (Settings → Crosshair coordinates).
+
