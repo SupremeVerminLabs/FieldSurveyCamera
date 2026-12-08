@@ -24,6 +24,20 @@ object MapStyle {
         for (st in cfg.layers) {
             val id = st.id; val op = st.opacity.toDouble()
             when {
+                id == "base:usa" -> {
+                    // built-in basic map (Natural Earth, public domain): land, states, lakes, cities. Names are drawn by the app.
+                    sources.put("s-base", JSONObject().put("type", "geojson").put("data", "${LocalTileServer.BASE}/base/usa.geojson"))
+                    fun k(vararg kinds: String) = JSONArray(listOf("match", JSONArray(listOf("get", "kind")), JSONArray(kinds.toList()), true, false))
+                    val land = if (night) "#2A0A0A" else "#2E353D"; val state = if (night) "#3A0E0E" else "#353D46"
+                    val line = if (night) "#7A2020" else "#7D8A99"; val water = if (night) "#100000" else "#1A2A3A"
+                    layers.put(JSONObject().put("id", "base-land").put("type", "fill").put("source", "s-base").put("filter", k("country", "usa")).put("layout", vis(st.visible)).put("paint", JSONObject().put("fill-color", land).put("fill-opacity", op)))
+                    layers.put(JSONObject().put("id", "base-state").put("type", "fill").put("source", "s-base").put("filter", k("state")).put("layout", vis(st.visible)).put("paint", JSONObject().put("fill-color", state).put("fill-opacity", op)))
+                    layers.put(JSONObject().put("id", "base-lake").put("type", "fill").put("source", "s-base").put("filter", k("lake")).put("layout", vis(st.visible)).put("paint", JSONObject().put("fill-color", water).put("fill-opacity", op)))
+                    layers.put(JSONObject().put("id", "base-state-l").put("type", "line").put("source", "s-base").put("filter", k("state")).put("layout", vis(st.visible)).put("paint", JSONObject().put("line-color", line).put("line-width", 1).put("line-opacity", op)))
+                    layers.put(JSONObject().put("id", "base-country-l").put("type", "line").put("source", "s-base").put("filter", k("country", "usa")).put("layout", vis(st.visible)).put("paint", JSONObject().put("line-color", line).put("line-width", 2).put("line-opacity", op)))
+                    layers.put(JSONObject().put("id", "base-city").put("type", "circle").put("source", "s-base").put("filter", k("city")).put("minzoom", 4.5).put("layout", vis(st.visible))
+                        .put("paint", JSONObject().put("circle-color", if (night) "#FF5252" else "#ECEFF1").put("circle-radius", 3).put("circle-opacity", op)))
+                }
                 id.startsWith("img:") -> {
                     val d = datasets.firstOrNull { it.id == id.substring(4) && it.enabled } ?: continue
                     val src = JSONObject().put("type", "raster").put("tiles", JSONArray().put("${LocalTileServer.BASE}/mbt/${d.id}/{z}/{x}/{y}")).put("tileSize", 256)

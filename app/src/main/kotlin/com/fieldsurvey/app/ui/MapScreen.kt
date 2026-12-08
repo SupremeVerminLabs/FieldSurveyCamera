@@ -67,7 +67,7 @@ import kotlin.math.pow
 private enum class FollowMode(val label: String) { FREE("Free"), FOLLOW("Follow"), HEADING("Heading up") }
 private enum class MapTool { NONE, MEASURE, PROFILE }
 private data class Selection(val kind: String, val id: String, val name: String, val lat: Double, val lon: Double)
-private data class Label(val text: String, val lat: Double, val lon: Double, val colour: Int)
+private data class Label(val text: String, val lat: Double, val lon: Double, val colour: Int, val minZoom: Double = 13.0, val maxZoom: Double = 99.0)
 
 /** Distances in the user's unit system (m/km or ft/mi). */
 internal fun fmtLen(m: Double, u: UnitSystem): String = if (u == UnitSystem.METRIC) {
@@ -256,7 +256,8 @@ fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenP
         delay(1500)
         if (initialCameraDone) return@LaunchedEffect
         val pts = photos.map { it.lat to it.lon } + markerPts.map { it.lat to it.lon } + datasets.mapNotNull { d -> d.bounds?.let { listOf(it[0] to it[1], it[2] to it[3]) } }.flatten()
-        if (pts.isNotEmpty()) { zoomTo(m, pts, density); initialCameraDone = true }
+        if (pts.isNotEmpty()) zoomTo(m, pts, density) else m.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(39.5, -98.35), 3.0))   // whole USA
+        initialCameraDone = true
     }
 
     // ---- elevation and slope at the map centre (background) ----
@@ -274,11 +275,27 @@ fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenP
         }
     }
 
+    // built-in map names: states at country scale, cities (largest first) once zoomed in
+    val baseLabels by produceState(emptyList<Label>()) {
+        value = withContext(Dispatchers.IO) { runCatching {
+            val fs = org.json.JSONObject(ctx.assets.open("basemap/usa.geojson").bufferedReader().readText()).getJSONArray("features")
+            val out = ArrayList<Label>()
+            for (i in 0 until fs.length()) { val p = fs.getJSONObject(i).getJSONObject("properties")
+                when (p.getString("kind")) {
+                    "state" -> out += Label(p.getString("name"), p.getDouble("lat"), p.getDouble("lon"), 0xFFB0BEC5.toInt(), 3.5, 8.0)
+                    "city" -> { val g = fs.getJSONObject(i).getJSONObject("geometry").getJSONArray("coordinates"); val pop = p.optInt("pop")
+                        out += Label(p.getString("name"), g.getDouble(1), g.getDouble(0), 0xFFECEFF1.toInt(), if (pop > 1_000_000) 5.0 else if (pop > 300_000) 6.0 else 7.0) }
+                } }
+            out.sortedBy { it.minZoom }
+        }.getOrDefault(emptyList()) }
+    }
+    val baseOn = cfg.layers.any { it.id == "base:usa" && it.visible }
+
     // ---- labels drawn by the app (no online glyphs) ----
-    val labels = remember(markerPts, photos, datasets, layersOpen) {
+    val labels = remember(markerPts, photos, datasets, layersOpen, baseLabels, baseOn) {
         val vec = datasets.filter { it.kind == DatasetKind.VECTOR && it.enabled && cfg.layers.any { l -> l.id == "vec:${it.id}" && l.visible } }
             .flatMap { d -> c.datasets.names(d.id).filter { it.isPoint }.map { Label(it.name, it.lat, it.lon, 0xFF00E5FF.toInt()) } }
-        markerPts.map { Label(it.name, it.lat, it.lon, 0xFFFF8A80.toInt()) } + vec
+        markerPts.map { Label(it.name, it.lat, it.lon, 0xFFFF8A80.toInt()) } + vec + (if (baseOn) baseLabels else emptyList())
     }
 
     Box(Modifier.fillMaxSize().background(Color(0xFF1E2328))) {
@@ -289,11 +306,12 @@ fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenP
             if (camTick < 0) return@Canvas          // reading camTick redraws the labels whenever the camera moves
             val m = map ?: return@Canvas
             val z = m.cameraPosition.zoom
-            if (z >= 13) {
+            run {
                 val paint = Paint().apply { textSize = 12 * density; isAntiAlias = true; setShadowLayer(3f, 0f, 0f, android.graphics.Color.BLACK) }
                 var drawn = 0
                 for (l in labels) {
                     if (drawn > 80) break
+                    if (z < l.minZoom || z > l.maxZoom) continue
                     val p = m.projection.toScreenLocation(LatLng(l.lat, l.lon))
                     if (p.x < 0 || p.y < 0 || p.x > size.width || p.y > size.height) continue
                     paint.color = l.colour

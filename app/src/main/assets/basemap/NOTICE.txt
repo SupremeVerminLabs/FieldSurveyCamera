@@ -1,0 +1,1 @@
+usa.geojson: derived from Natural Earth 1:50m states/countries/lakes and 1:10m populated places (public domain, naturalearthdata.com). Coordinates rounded to ~100 m; cities over 75k people plus state capitals.

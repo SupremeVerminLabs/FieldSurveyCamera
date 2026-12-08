@@ -54,6 +54,7 @@ class LocalTileServer(private val context: Context, private val store: DatasetSt
                     val style = TerrainStyle.valueOf(s[1]); val (z, x, y) = zxy(s, 3)
                     if (chain.call().isCanceled()) respond(chain, 404, null) else terrainTile(style, s[2], z, x, y)?.let { respond(chain, 200, it) } ?: respond(chain, 404, null)
                 }
+                "base" -> if (s.getOrNull(1) == "usa.geojson") respond(chain, 200, context.assets.open("basemap/usa.geojson").use { it.readBytes() }, "application/json") else respond(chain, 404, null)
                 "img" -> store.imageFile(s[1], s[2])?.let { f -> respond(chain, 200, f.readBytes(), if (f.name.endsWith("png")) "image/png" else if (f.name.endsWith("webp")) "image/webp" else "image/jpeg") } ?: respond(chain, 404, null)
                 else -> respond(chain, 404, null)
             }
