@@ -108,7 +108,7 @@ private fun bindConfig(s: AppSettings) = CameraEngine.BindConfig(s.jpegQuality, 
 @Composable
 fun CameraScreen(
     c: AppContainer, cameraGranted: Boolean, locationGranted: Boolean, surfaceRotation: () -> Int,
-    requestPermissions: () -> Unit, onGallery: () -> Unit, onSettings: () -> Unit, onMarkers: () -> Unit = {}, onTest: () -> Unit = {}, onTracks: () -> Unit = {},
+    requestPermissions: () -> Unit, onGallery: () -> Unit, onSettings: () -> Unit, onMarkers: () -> Unit = {}, onTest: () -> Unit = {}, onTracks: () -> Unit = {}, onMap: () -> Unit = {},
 ) {
     val settings by c.settings.state.collectAsStateWithLifecycle()
     val st by c.engine.state.collectAsStateWithLifecycle()
@@ -548,7 +548,7 @@ fun CameraScreen(
                         }
                     }
                 },
-                onTest = onTest, onTracks = onTracks,
+                onTest = onTest, onTracks = onTracks, onMap = onMap,
             )
         }
         val shutterButton: @Composable () -> Unit = { ShutterButton(enabled = st.bound && !busy && countdown == 0, busy = busy, video = videoMode, recording = recordingVideo, onClick = { shutter() }) }
@@ -691,7 +691,7 @@ private fun QuickToggles(
     orbitActive: Boolean, onOrbit: () -> Unit, onPins: () -> Unit, onNight: () -> Unit,
     videoMode: Boolean, onVideo: () -> Unit,
     onFlash: () -> Unit, onTimer: () -> Unit, onGrid: () -> Unit, onTorch: () -> Unit, onFreeze: () -> Unit, onPro: () -> Unit, onNote: () -> Unit,
-    moreOpen: Boolean, onMore: () -> Unit, markerActive: Boolean, calibrating: Boolean, onCalibrate: () -> Unit, onTest: () -> Unit, onTracks: () -> Unit = {},
+    moreOpen: Boolean, onMore: () -> Unit, markerActive: Boolean, calibrating: Boolean, onCalibrate: () -> Unit, onTest: () -> Unit, onTracks: () -> Unit = {}, onMap: () -> Unit = {},
 ) {
     // The four chips used on nearly every shot stay on the main row; the rest sit under "More". "More" lights up when something
     // hidden is switched on, so a hidden torch or timer is never a surprise.
@@ -714,6 +714,7 @@ private fun QuickToggles(
         Chip("Freeze", active = frozen, onClick = onFreeze)
         Chip("Note", onClick = onNote)
         if (markerActive) Chip(if (calibrating) "Calibrating…" else "Calibrate", active = calibrating, onClick = onCalibrate)
+        Chip("Map", onClick = onMap)
         Chip("Tracks", onClick = onTracks)
         Chip("Test", onClick = onTest)
     }

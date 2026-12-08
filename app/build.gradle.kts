@@ -84,6 +84,8 @@ android {
 kotlin { jvmToolchain(17) }
 
 dependencies {
+    implementation(libs.maplibre.android)
+    implementation(libs.okhttp)
     implementation(project(":core"))
     implementation(libs.kotlinx.coroutines.android)
 

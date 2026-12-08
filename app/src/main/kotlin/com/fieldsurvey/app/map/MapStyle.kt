@@ -1,0 +1,109 @@
+package com.fieldsurvey.app.map
+
+import com.fieldsurvey.core.TerrainStyle
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Builds the MapLibre style JSON (spec v8) from the layer manager. No glyphs or sprites are referenced (both would need the
+ * network), so the map has no text layers: names are drawn by the app over the map. Data sources start empty and are filled by the screen.
+ */
+object MapStyle {
+    /** GeoJSON sources the screen fills after the style loads. */
+    val DATA_SOURCES = listOf("photos", "cones", "targets", "uncertainty", "markers", "tracks", "livetrack", "position", "measure", "selection")
+
+    /** Layer ids the screen can tap on, by kind. */
+    val TAPPABLE = mutableListOf("photos-c", "targets-c", "markers-c")
+
+    fun build(cfg: MapConfig, datasets: List<DatasetInfo>, server: LocalTileServer, store: DatasetStore, night: Boolean): String {
+        val sources = JSONObject(); val layers = JSONArray()
+        layers.put(JSONObject().put("id", "bg").put("type", "background").put("paint", JSONObject().put("background-color", if (night) "#140000" else "#1E2328")))
+        fun vis(on: Boolean) = JSONObject().put("visibility", if (on) "visible" else "none")
+        val tappable = mutableListOf("photos-c", "targets-c", "markers-c")
+
+        for (st in cfg.layers) {
+            val id = st.id; val op = st.opacity.toDouble()
+            when {
+                id.startsWith("img:") -> {
+                    val d = datasets.firstOrNull { it.id == id.substring(4) && it.enabled } ?: continue
+                    val src = JSONObject().put("type", "raster").put("tiles", JSONArray().put("${LocalTileServer.BASE}/mbt/${d.id}/{z}/{x}/{y}")).put("tileSize", 256)
+                        .put("minzoom", d.minZoom ?: 0).put("maxzoom", d.maxZoom ?: 18)
+                    d.bounds?.let { b -> src.put("bounds", JSONArray(listOf(b[1], b[0], b[3], b[2]))) }
+                    d.attribution?.let { src.put("attribution", it) }
+                    sources.put("s-$id", src)
+                    layers.put(JSONObject().put("id", id).put("type", "raster").put("source", "s-$id").put("layout", vis(st.visible)).put("paint", JSONObject().put("raster-opacity", op)))
+                }
+                id.startsWith("ter:") -> {
+                    val style = runCatching { TerrainStyle.valueOf(id.removePrefix("ter:")) }.getOrNull() ?: continue
+                    val dems = datasets.filter { it.kind == DatasetKind.DEM && it.enabled && it.bounds != null }
+                    if (dems.isEmpty() && !st.visible) continue
+                    var p = cfg.terrain
+                    if (style == TerrainStyle.ELEVATION) p = p.copy(minM = datasets.filter { it.kind == DatasetKind.DEM && it.enabled }.mapNotNull { it.minM }.minOrNull(), maxM = datasets.filter { it.kind == DatasetKind.DEM && it.enabled }.mapNotNull { it.maxM }.maxOrNull())
+                    server.setParams(style, p)
+                    val key = server.key(style, p)
+                    // maxzoom = native zoom of the finest DEM: beyond it MapLibre only magnifies (no invented detail)
+                    val maxZ = dems.mapNotNull { it.maxZoom }.maxOrNull() ?: 14
+                    val src = JSONObject().put("type", "raster").put("tiles", JSONArray().put("${LocalTileServer.BASE}/ter/${style.name}/$key/{z}/{x}/{y}.png")).put("tileSize", 256)
+                        .put("minzoom", 0).put("maxzoom", maxZ)
+                    if (dems.isNotEmpty()) src.put("bounds", JSONArray(listOf(dems.minOf { it.bounds!![1] }, dems.minOf { it.bounds!![0] }, dems.maxOf { it.bounds!![3] }, dems.maxOf { it.bounds!![2] })))
+                    sources.put("s-$id", src)
+                    layers.put(JSONObject().put("id", id).put("type", "raster").put("source", "s-$id").put("layout", vis(st.visible))
+                        .put("paint", JSONObject().put("raster-opacity", op).put("raster-fade-duration", 0)))
+                }
+                id.startsWith("vec:") -> {
+                    val d = datasets.firstOrNull { it.id == id.substring(4) && it.enabled } ?: continue
+                    sources.put("s-$id", JSONObject().put("type", "geojson").put("data", JSONObject(store.features(d.id))))
+                    store.overlays(d.id).forEachIndexed { i, o ->
+                        sources.put("s-$id-o$i", JSONObject().put("type", "image").put("url", "${LocalTileServer.BASE}/img/${d.id}/${o.file}").put("coordinates", JSONArray(o.corners.map { JSONArray(it) })))
+                        layers.put(JSONObject().put("id", "$id-o$i").put("type", "raster").put("source", "s-$id-o$i").put("layout", vis(st.visible)).put("paint", JSONObject().put("raster-opacity", op)))
+                    }
+                    fun get(k: String, dflt: Any) = JSONArray(listOf("coalesce", JSONArray(listOf("get", k)), dflt))
+                    layers.put(JSONObject().put("id", "$id-f").put("type", "fill").put("source", "s-$id").put("filter", JSONArray(listOf("==", JSONArray(listOf("get", "kind")), "polygon"))).put("layout", vis(st.visible))
+                        .put("paint", JSONObject().put("fill-color", get("fill", "#00E5FF")).put("fill-opacity", JSONArray(listOf("*", op, get("fillOpacity", 0.25))))))
+                    layers.put(JSONObject().put("id", "$id-l").put("type", "line").put("source", "s-$id").put("filter", JSONArray(listOf("!=", JSONArray(listOf("get", "kind")), "point"))).put("layout", vis(st.visible))
+                        .put("paint", JSONObject().put("line-color", get("stroke", "#00E5FF")).put("line-width", get("width", 2.5)).put("line-opacity", op)))
+                    layers.put(JSONObject().put("id", "$id-c").put("type", "circle").put("source", "s-$id").put("filter", JSONArray(listOf("==", JSONArray(listOf("get", "kind")), "point"))).put("layout", vis(st.visible))
+                        .put("paint", JSONObject().put("circle-color", get("stroke", "#00E5FF")).put("circle-radius", 6).put("circle-stroke-color", "#000000").put("circle-stroke-width", 1.5).put("circle-opacity", op).put("circle-stroke-opacity", op)))
+                    tappable += listOf("$id-c", "$id-l", "$id-f")
+                }
+                id == "srv:tracks" -> {
+                    line(layers, "tracks", "#FFA000", 3.0, st, op); line(layers, "livetrack", "#FF1744", 4.0, st, op)
+                }
+                id == "srv:cones" -> {
+                    layers.put(JSONObject().put("id", "cones-f").put("type", "fill").put("source", "cones").put("layout", vis(st.visible)).put("paint", JSONObject().put("fill-color", "#40C4FF").put("fill-opacity", 0.18 * op)))
+                    layers.put(JSONObject().put("id", "cones-l").put("type", "line").put("source", "cones").put("layout", vis(st.visible)).put("paint", JSONObject().put("line-color", "#40C4FF").put("line-width", 1).put("line-opacity", 0.8 * op)))
+                }
+                id == "srv:photos" -> circle(layers, "photos", "#2979FF", "#FFFFFF", 6.0, st, op)
+                id == "srv:targets" -> {
+                    layers.put(JSONObject().put("id", "uncertainty-f").put("type", "fill").put("source", "uncertainty").put("layout", vis(st.visible)).put("paint", JSONObject().put("fill-color", "#FF9100").put("fill-opacity", 0.15 * op)))
+                    // estimated locations: hollow orange rings, never the same look as a measured camera position
+                    layers.put(JSONObject().put("id", "targets-c").put("type", "circle").put("source", "targets").put("layout", vis(st.visible))
+                        .put("paint", JSONObject().put("circle-color", "rgba(0,0,0,0)").put("circle-radius", 7).put("circle-stroke-color", JSONArray(listOf("match", JSONArray(listOf("get", "kind")), "point", "#E040FB", "#FF9100"))).put("circle-stroke-width", 3).put("circle-stroke-opacity", op)))
+                }
+                id == "srv:markers" -> circle(layers, "markers", "#FF1744", "#FFFFFF", 7.0, st, op)
+            }
+        }
+        // always on top: measuring, selection, current position
+        line(layers, "measure", "#FFEA00", 3.0, null, 1.0)
+        layers.put(JSONObject().put("id", "measure-c").put("type", "circle").put("source", "measure").put("filter", JSONArray(listOf("==", JSONArray(listOf("geometry-type")), "Point"))).put("paint", JSONObject().put("circle-color", "#FFEA00").put("circle-radius", 5)))
+        layers.put(JSONObject().put("id", "selection-c").put("type", "circle").put("source", "selection").put("paint", JSONObject().put("circle-color", "rgba(0,0,0,0)").put("circle-radius", 13).put("circle-stroke-color", "#FFFFFF").put("circle-stroke-width", 3)))
+        layers.put(JSONObject().put("id", "pos-acc").put("type", "fill").put("source", "position").put("filter", JSONArray(listOf("==", JSONArray(listOf("get", "kind")), "accuracy"))).put("paint", JSONObject().put("fill-color", "#00B0FF").put("fill-opacity", 0.15)))
+        layers.put(JSONObject().put("id", "pos-head").put("type", "fill").put("source", "position").put("filter", JSONArray(listOf("==", JSONArray(listOf("get", "kind")), "heading"))).put("paint", JSONObject().put("fill-color", "#00B0FF").put("fill-opacity", 0.45)))
+        layers.put(JSONObject().put("id", "pos-dot").put("type", "circle").put("source", "position").put("filter", JSONArray(listOf("match", JSONArray(listOf("get", "kind")), JSONArray(listOf("me", "stale")), true, false))).put("paint",
+            JSONObject().put("circle-color", JSONArray(listOf("match", JSONArray(listOf("get", "kind")), "stale", "#9E9E9E", "#00B0FF"))).put("circle-radius", 7).put("circle-stroke-color", "#FFFFFF").put("circle-stroke-width", 2.5)))
+
+        for (s in DATA_SOURCES) if (!sources.has(s)) sources.put(s, JSONObject().put("type", "geojson").put("data", JSONObject().put("type", "FeatureCollection").put("features", JSONArray())))
+        TAPPABLE.clear(); TAPPABLE += tappable
+        return JSONObject().put("version", 8).put("name", "FieldSurvey offline").put("sources", sources).put("layers", layers).toString()
+    }
+
+    private fun line(layers: JSONArray, src: String, colour: String, w: Double, st: LayerState?, op: Double) {
+        layers.put(JSONObject().put("id", "$src-l").put("type", "line").put("source", src).put("layout", JSONObject().put("visibility", if (st?.visible != false) "visible" else "none").put("line-join", "round").put("line-cap", "round"))
+            .put("paint", JSONObject().put("line-color", colour).put("line-width", w).put("line-opacity", op)))
+    }
+
+    private fun circle(layers: JSONArray, src: String, colour: String, stroke: String, r: Double, st: LayerState, op: Double) {
+        layers.put(JSONObject().put("id", "$src-c").put("type", "circle").put("source", src).put("layout", JSONObject().put("visibility", if (st.visible) "visible" else "none"))
+            .put("paint", JSONObject().put("circle-color", colour).put("circle-radius", r).put("circle-stroke-color", stroke).put("circle-stroke-width", 2).put("circle-opacity", op).put("circle-stroke-opacity", op)))
+    }
+}

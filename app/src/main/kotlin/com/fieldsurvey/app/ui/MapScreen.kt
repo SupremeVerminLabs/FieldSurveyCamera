@@ -1,0 +1,578 @@
+package com.fieldsurvey.app.ui
+
+import android.graphics.Paint
+import android.graphics.PointF
+import android.os.SystemClock
+import android.view.Surface
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.fieldsurvey.app.AppContainer
+import com.fieldsurvey.app.map.DatasetKind
+import com.fieldsurvey.app.map.LocalTileServer
+import com.fieldsurvey.app.map.MapLayerStore
+import com.fieldsurvey.app.map.MapStyle
+import com.fieldsurvey.app.sensors.LocationSource
+import com.fieldsurvey.app.track.RecStatus
+import com.fieldsurvey.app.track.TrackState
+import com.fieldsurvey.core.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.maplibre.android.MapLibre
+import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.Style
+import org.maplibre.android.module.http.HttpRequestUtil
+import org.maplibre.android.style.sources.GeoJsonSource
+import java.util.Locale
+import kotlin.math.floor
+import kotlin.math.log10
+import kotlin.math.pow
+
+private enum class FollowMode(val label: String) { FREE("Free"), FOLLOW("Follow"), HEADING("Heading up") }
+private enum class MapTool { NONE, MEASURE, PROFILE }
+private data class Selection(val kind: String, val id: String, val name: String, val lat: Double, val lon: Double)
+private data class Label(val text: String, val lat: Double, val lon: Double, val colour: Int)
+
+/** Distances in the user's unit system (m/km or ft/mi). */
+internal fun fmtLen(m: Double, u: UnitSystem): String = if (u == UnitSystem.METRIC) {
+    if (m < 1000) String.format(Locale.ROOT, "%.1f m", m) else String.format(Locale.ROOT, "%.3f km", m / 1000)
+} else { val ft = Units.metersToFeet(m); if (ft < 5280) String.format(Locale.ROOT, "%.0f ft", ft) else String.format(Locale.ROOT, "%.2f mi", ft / 5280) }
+
+internal fun fmtElev(m: Double, u: UnitSystem): String = if (u == UnitSystem.METRIC) String.format(Locale.ROOT, "%.1f m", m) else String.format(Locale.ROOT, "%.0f ft", Units.metersToFeet(m))
+
+private var mapLibreReady = false
+private fun ensureMapLibre(c: AppContainer, ctx: android.content.Context) {
+    if (mapLibreReady) return
+    MapLibre.getInstance(ctx.applicationContext)
+    MapLibre.setConnected(true)                                // every tile is local: never pause requests for "no network"
+    HttpRequestUtil.setOkHttpClient(c.tileServer.client)        // all requests go to the on-device tile server
+    mapLibreReady = true
+}
+
+@Composable
+fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenPhoto: (String) -> Unit, onOfflineData: () -> Unit, onTracks: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current.density
+    ensureMapLibre(c, ctx)
+
+    val cfg by c.mapLayers.config.collectAsStateWithLifecycle()
+    val datasets by c.datasets.datasets.collectAsStateWithLifecycle()
+    val terrainVersion by c.datasets.terrainVersion.collectAsStateWithLifecycle()
+    val settings by c.settings.state.collectAsStateWithLifecycle()
+    val snap by c.repository.state.collectAsStateWithLifecycle()
+    val markers by c.markers.markers.collectAsStateWithLifecycle()
+    val rec by TrackState.state.collectAsStateWithLifecycle()
+    val units = settings.unitSystem
+
+    var map by remember { mutableStateOf<MapLibreMap?>(null) }
+    var style by remember { mutableStateOf<Style?>(null) }
+    var follow by remember { mutableStateOf(FollowMode.FOLLOW) }
+    var tool by remember { mutableStateOf(MapTool.NONE) }
+    var measure by remember { mutableStateOf(listOf<Pair<Double, Double>>()) }
+    var profilePts by remember { mutableStateOf(listOf<Pair<Double, Double>>()) }
+    var profile by remember { mutableStateOf<TerrainProfile?>(null) }
+    var selection by remember { mutableStateOf<Selection?>(null) }
+    var centre by remember { mutableStateOf<LatLng?>(null) }
+    var centreElev by remember { mutableStateOf<String?>(null) }
+    var camTick by remember { mutableIntStateOf(0) }
+    var layersOpen by remember { mutableStateOf(false) }
+    var searchOpen by remember { mutableStateOf(false) }
+    var panelOpen by remember { mutableStateOf(true) }
+    var status by remember { mutableStateOf<String?>(null) }
+    var initialCameraDone by remember { mutableStateOf(false) }
+    var heading by remember { mutableStateOf<Double?>(null) }
+    var trackJson by remember { mutableStateOf(MapFeatures.empty()) }
+    var liveJson by remember { mutableStateOf(MapFeatures.empty()) }
+
+    LaunchedEffect(datasets) { c.mapLayers.reconcile(datasets) }
+
+    // ---- survey data as GeoJSON (project filter applies to photos and tracks) ----
+    val records = remember(snap, cfg.project) { snap.records.filter { cfg.project == null || it.user.project == cfg.project } }
+    val photos = remember(records) { records.mapNotNull { r -> val la = r.location.latitude ?: return@mapNotNull null; val lo = r.location.longitude ?: return@mapNotNull null
+        MapPhoto(r.captureId, r.user.title ?: r.originalFilename, la, lo, r.orientation.trueBearingCorrectedDeg, r.camera.horizontalFovDeg, r.location.horizontalAccuracyM, r.user.project) } }
+    val estPoints = remember(records) { records.flatMap { r -> val n = r.user.title ?: r.originalFilename
+        listOfNotNull(r.target?.let { MapPoint(r.captureId, "$n (target est.)", it.latitude, it.longitude, "target", it.uncertaintyM) }) +
+            r.points.mapIndexed { i, p -> MapPoint("${r.captureId}#$i", "${p.label ?: "point"} in $n", p.latitude, p.longitude, "point", p.uncertaintyM) } } }
+    val markerPts = remember(markers) { markers.map { MapPoint(it.id, it.name, it.latitude, it.longitude, "marker") } }
+    LaunchedEffect(cfg.project, rec.status) {
+        trackJson = withContext(Dispatchers.IO) {
+            MapFeatures.lines(c.tracks.list().filter { (cfg.project == null || it.project == cfg.project) && it.id != rec.trackId }.map { m ->
+                val d = c.tracks.load(m.id)
+                MapLine(m.id, m.name, d.points.sortedBy { it.timeMs }.groupBy { it.segment }.values.map { seg -> seg.map { it.lat to it.lon } }, "track")
+            })
+        }
+    }
+    LaunchedEffect(rec.trackId) {
+        val id = rec.trackId ?: run { liveJson = MapFeatures.empty(); return@LaunchedEffect }
+        while (true) {
+            liveJson = withContext(Dispatchers.IO) { val d = c.tracks.load(id); MapFeatures.lines(listOf(MapLine(id, "recording", d.points.groupBy { it.segment }.values.map { s -> s.map { it.lat to it.lon } }, "live"))) }
+            delay(5000)
+        }
+    }
+
+    // ---- MapView with lifecycle ----
+    val mapView = remember { MapView(ctx).apply { onCreate(null) } }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val obs = LifecycleEventObserver { _, e -> when (e) {
+            Lifecycle.Event.ON_START -> mapView.onStart(); Lifecycle.Event.ON_RESUME -> mapView.onResume()
+            Lifecycle.Event.ON_PAUSE -> mapView.onPause(); Lifecycle.Event.ON_STOP -> mapView.onStop(); else -> {}
+        } }
+        lifecycle.addObserver(obs)
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) mapView.onStart()
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) mapView.onResume()
+        onDispose { lifecycle.removeObserver(obs); mapView.onPause(); mapView.onStop(); mapView.onDestroy() }
+    }
+
+    fun setSource(id: String, json: String) { runCatching { style?.getSourceAs<GeoJsonSource>(id)?.setGeoJson(json) } }
+
+    fun selectAt(ll: LatLng) {
+        val m = map ?: return
+        val screen = m.projection.toScreenLocation(ll)
+        val box = 24 * density
+        val hits = m.queryRenderedFeatures(android.graphics.RectF(screen.x - box, screen.y - box, screen.x + box, screen.y + box), *MapStyle.TAPPABLE.toTypedArray())
+        val f = hits.firstOrNull()
+        selection = f?.let { ft ->
+            val id = runCatching { ft.getStringProperty("id") }.getOrNull() ?: return@let null
+            val kind = runCatching { ft.getStringProperty("kind") }.getOrNull() ?: "feature"
+            val name = runCatching { ft.getStringProperty("name") }.getOrNull() ?: kind
+            val p = when (kind) {
+                "photo" -> photos.firstOrNull { it.id == id }?.let { it.lat to it.lon }
+                "marker" -> markerPts.firstOrNull { it.id == id }?.let { it.lat to it.lon }
+                "target", "point" -> estPoints.firstOrNull { it.id == id }?.let { it.lat to it.lon }
+                else -> null
+            } ?: (ll.latitude to ll.longitude)
+            Selection(kind, id, name, p.first, p.second)
+        }
+        setSource("selection", selection?.let { s -> MapFeatures.points(listOf(MapPoint(s.id, s.name, s.lat, s.lon, "sel"))) } ?: MapFeatures.empty())
+        panelOpen = true
+    }
+
+    LaunchedEffect(mapView) {
+        mapView.getMapAsync { m ->
+            map = m
+            m.uiSettings.isCompassEnabled = true
+            m.uiSettings.isLogoEnabled = false
+            m.uiSettings.isAttributionEnabled = true
+            m.uiSettings.setCompassMargins(0, (96 * density).toInt(), (12 * density).toInt(), 0)
+            m.addOnCameraMoveStartedListener { reason -> if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) follow = FollowMode.FREE }
+            m.addOnCameraMoveListener { camTick++ }
+            m.addOnCameraIdleListener { camTick++; centre = m.cameraPosition.target }
+            m.addOnMapClickListener { ll ->
+                when (tool) {
+                    MapTool.MEASURE -> measure = measure + (ll.latitude to ll.longitude)
+                    MapTool.PROFILE -> profilePts = (if (profilePts.size >= 2) emptyList() else profilePts) + (ll.latitude to ll.longitude)
+                    MapTool.NONE -> selectAt(ll)
+                }
+                true
+            }
+        }
+    }
+
+    // ---- (re)build the style whenever layers or datasets change ----
+    LaunchedEffect(map, cfg, datasets, terrainVersion, settings.nightMode) {
+        val m = map ?: return@LaunchedEffect
+        val json = withContext(Dispatchers.IO) { MapStyle.build(cfg, datasets, c.tileServer, c.datasets, settings.nightMode) }
+        m.setStyle(Style.Builder().fromJson(json)) { st -> style = st }
+    }
+    // push data into the (new) style
+    LaunchedEffect(style, photos, cfg.coneLengthM) { setSource("photos", MapFeatures.photos(photos)); setSource("cones", MapFeatures.cones(photos, cfg.coneLengthM)) }
+    LaunchedEffect(style, estPoints) { setSource("targets", MapFeatures.points(estPoints)); setSource("uncertainty", MapFeatures.uncertainty(estPoints)) }
+    LaunchedEffect(style, markerPts) { setSource("markers", MapFeatures.points(markerPts)) }
+    LaunchedEffect(style, trackJson) { setSource("tracks", trackJson) }
+    LaunchedEffect(style, liveJson) { setSource("livetrack", liveJson) }
+    LaunchedEffect(style, measure) { setSource("measure", MapFeatures.measure(measure)) }
+    LaunchedEffect(style, profilePts) {
+        setSource("measure", MapFeatures.measure(profilePts))
+        profile = null
+        if (profilePts.size == 2) {
+            val (a, b) = profilePts
+            profile = withContext(Dispatchers.Default) { TerrainProfiles.profile(c.datasets.terrain(), a.first, a.second, b.first, b.second) }
+            panelOpen = true
+        }
+    }
+
+    // ---- position, heading and follow, 4 times a second ----
+    LaunchedEffect(style) {
+        while (true) {
+            val a = LocationPolicy.assess(c.location.latest, SystemClock.elapsedRealtimeNanos())
+            val f = a.fix
+            val rot = ((ctx.display?.rotation ?: Surface.ROTATION_0) * 90)
+            val q = c.orientation.latest()?.quaternion
+            val mag = q?.let { MapHeading.magneticDeg(it, rot) }?.let { c.settings.current.calibration.correctHeading(it) }
+            heading = Declination.trueBearing(mag, LocationSource.declinationDeg(f, System.currentTimeMillis()))
+            if (f != null) {
+                setSource("position", MapFeatures.position(f.latitude, f.longitude, f.horizontalAccuracyM, heading, a.isLastKnown))
+                val m = map
+                if (m != null && !initialCameraDone) { m.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(f.latitude, f.longitude), 15.0)); initialCameraDone = true }
+                if (m != null && follow != FollowMode.FREE) {
+                    val cp = CameraPosition.Builder().target(LatLng(f.latitude, f.longitude)).bearing(if (follow == FollowMode.HEADING) (heading ?: m.cameraPosition.bearing) else m.cameraPosition.bearing).build()
+                    m.easeCamera(CameraUpdateFactory.newCameraPosition(cp), 250)
+                }
+            }
+            delay(250)
+        }
+    }
+    // first view without GPS: everything we have
+    LaunchedEffect(map, photos, datasets) {
+        val m = map ?: return@LaunchedEffect
+        delay(1500)
+        if (initialCameraDone) return@LaunchedEffect
+        val pts = photos.map { it.lat to it.lon } + markerPts.map { it.lat to it.lon } + datasets.mapNotNull { d -> d.bounds?.let { listOf(it[0] to it[1], it[2] to it[3]) } }.flatten()
+        if (pts.isNotEmpty()) { zoomTo(m, pts, density); initialCameraDone = true }
+    }
+
+    // ---- elevation and slope at the map centre (background) ----
+    LaunchedEffect(centre, terrainVersion, units) {
+        val ce = centre ?: return@LaunchedEffect
+        centreElev = withContext(Dispatchers.Default) {
+            val t = c.datasets.terrain()
+            val s = t.sample(ce.latitude, ce.longitude) ?: return@withContext if (t.layers.isEmpty()) "No terrain imported" else "No terrain data here"
+            val step = maxOf(1.0, s.source.resolutionM)
+            val (n1, _) = Geo.destination(ce.latitude, ce.longitude, 0.0, step); val (_, e1) = Geo.destination(ce.latitude, ce.longitude, 90.0, step)
+            val zn = t.sample(n1, ce.longitude)?.elevationM; val ze = t.sample(ce.latitude, e1)?.elevationM
+            val slope = if (zn != null && ze != null) TerrainRender.slopeDeg((ze - s.elevationM) / step, (zn - s.elevationM) / step) else null
+            "${fmtElev(s.elevationM, units)} · ${s.source.verticalInfo}" + (slope?.let { String.format(Locale.ROOT, " · slope %.0f°", it) } ?: "") +
+                "\n${s.source.label}: ${String.format(Locale.ROOT, "%.1f", s.source.resolutionM)} m, ${s.source.surface.label}"
+        }
+    }
+
+    // ---- labels drawn by the app (no online glyphs) ----
+    val labels = remember(markerPts, photos, datasets, layersOpen) {
+        val vec = datasets.filter { it.kind == DatasetKind.VECTOR && it.enabled && cfg.layers.any { l -> l.id == "vec:${it.id}" && l.visible } }
+            .flatMap { d -> c.datasets.names(d.id).filter { it.isPoint }.map { Label(it.name, it.lat, it.lon, 0xFF00E5FF.toInt()) } }
+        markerPts.map { Label(it.name, it.lat, it.lon, 0xFFFF8A80.toInt()) } + vec
+    }
+
+    Box(Modifier.fillMaxSize().background(Color(0xFF1E2328))) {
+        AndroidView({ mapView }, Modifier.fillMaxSize().testTag("map_view"))
+
+        // labels + centre cross + scale bar
+        Canvas(Modifier.fillMaxSize()) {
+            if (camTick < 0) return@Canvas          // reading camTick redraws the labels whenever the camera moves
+            val m = map ?: return@Canvas
+            val z = m.cameraPosition.zoom
+            if (z >= 13) {
+                val paint = Paint().apply { textSize = 12 * density; isAntiAlias = true; setShadowLayer(3f, 0f, 0f, android.graphics.Color.BLACK) }
+                var drawn = 0
+                for (l in labels) {
+                    if (drawn > 80) break
+                    val p = m.projection.toScreenLocation(LatLng(l.lat, l.lon))
+                    if (p.x < 0 || p.y < 0 || p.x > size.width || p.y > size.height) continue
+                    paint.color = l.colour
+                    drawContext.canvas.nativeCanvas.drawText(l.text, p.x + 9 * density, p.y - 6 * density, paint); drawn++
+                }
+            }
+            val cx = size.width / 2; val cy = size.height / 2; val r = 9 * density
+            drawLine(Color.White, Offset(cx - r, cy), Offset(cx + r, cy), 2f); drawLine(Color.White, Offset(cx, cy - r), Offset(cx, cy + r), 2f)
+        }
+        ScaleBar(map, camTick, units, Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = if (panelOpen) 210.dp else 70.dp))
+
+        // top bar
+        Column(Modifier.align(Alignment.TopStart).fillMaxWidth().safeDrawingPadding().padding(6.dp)) {
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color(0xCC101418)), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onBack) { Text("‹") }
+                ProjectPicker(snap.records.mapNotNull { it.user.project }.distinct().sorted(), cfg.project) { p -> c.mapLayers.update { it.copy(project = p) } }
+                Spacer(Modifier.weight(1f))
+                TextButton({ searchOpen = !searchOpen }) { Text("Search") }
+                TextButton({ layersOpen = !layersOpen }, modifier = Modifier.testTag("map_layers")) { Text("Layers") }
+            }
+            if (searchOpen) SearchBox(c, photos, markerPts, datasets) { name, lat, lon, kind, id ->
+                searchOpen = false; follow = FollowMode.FREE
+                map?.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(lat, lon), maxOf(16.0, map?.cameraPosition?.zoom ?: 16.0)))
+                selection = Selection(kind, id, name, lat, lon); setSource("selection", MapFeatures.points(listOf(MapPoint(id, name, lat, lon, "sel")))); panelOpen = true
+            }
+            if (follow != FollowMode.FREE || tool != MapTool.NONE) Text(listOfNotNull(if (follow != FollowMode.FREE) follow.label else null,
+                when (tool) { MapTool.MEASURE -> "Measuring: tap points"; MapTool.PROFILE -> "Profile: tap start, then end"; else -> null }).joinToString(" · "),
+                color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xAA000000)).padding(horizontal = 8.dp, vertical = 3.dp))
+        }
+
+        // right-hand tools
+        Column(Modifier.align(Alignment.CenterEnd).padding(end = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            MapButton(when (follow) { FollowMode.FREE -> "◎"; FollowMode.FOLLOW -> "◉"; FollowMode.HEADING -> "➤" }, follow != FollowMode.FREE) {
+                follow = FollowMode.values()[(follow.ordinal + 1) % FollowMode.values().size]
+                if (follow == FollowMode.FOLLOW) map?.let { m -> m.easeCamera(CameraUpdateFactory.bearingTo(0.0), 300) }
+            }
+            MapButton("N", false) { map?.easeCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().bearing(0.0).tilt(0.0).build()), 300); if (follow == FollowMode.HEADING) follow = FollowMode.FOLLOW }
+            MapButton("📍", false) {
+                val ce = map?.cameraPosition?.target ?: return@MapButton
+                scope.launch {
+                    val alt = withContext(Dispatchers.Default) { c.datasets.terrain().sample(ce.latitude, ce.longitude)?.elevationM }
+                    val mk = c.markers.add("Marker ${markers.size + 1}", ce.latitude, ce.longitude, alt, "Added on the map", "map")
+                    status = "Added \"${mk.name}\" at the map centre" + (alt?.let { " (ground ${fmtElev(it, units)} from terrain)" } ?: "")
+                }
+            }
+            MapButton("📏", tool == MapTool.MEASURE) { tool = if (tool == MapTool.MEASURE) MapTool.NONE else MapTool.MEASURE; measure = emptyList(); profilePts = emptyList(); panelOpen = true }
+            MapButton("⛰", tool == MapTool.PROFILE) { tool = if (tool == MapTool.PROFILE) MapTool.NONE else MapTool.PROFILE; measure = emptyList(); profilePts = emptyList(); panelOpen = true }
+            MapButton("⤢", false) {
+                val m = map ?: return@MapButton
+                val pts = photos.map { it.lat to it.lon } + estPoints.map { it.lat to it.lon } + (if (cfg.project == null) markerPts.map { it.lat to it.lon } else emptyList())
+                if (pts.isEmpty()) status = "Nothing to zoom to in ${cfg.project ?: "this survey"} yet" else { follow = FollowMode.FREE; zoomTo(m, pts, density) }
+            }
+        }
+
+        // bottom: record + camera + info panel
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().safeDrawingPadding()) {
+            Row(Modifier.padding(6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                MapButton(when (rec.status) { RecStatus.RECORDING -> "● REC"; RecStatus.PAUSED -> "❚❚"; else -> "● Track" }, rec.status != RecStatus.IDLE, wide = true, onClick = onTracks)
+                MapButton("📷 Camera", false, wide = true, onClick = onCamera)
+                MapButton(if (panelOpen) "▼" else "▲", false) { panelOpen = !panelOpen }
+            }
+            if (panelOpen) InfoPanel(c, centre, centreElev, heading, units, settings.coordinateMode, selection, tool, measure, profile, status,
+                onOpenPhoto = onOpenPhoto, onUndo = { if (tool == MapTool.MEASURE) measure = measure.dropLast(1) else profilePts = emptyList() },
+                onClearSel = { selection = null; setSource("selection", MapFeatures.empty()) })
+        }
+
+        if (layersOpen) LayerSheet(c, cfg, datasets, onClose = { layersOpen = false }, onOfflineData = onOfflineData)
+    }
+}
+
+private fun zoomTo(m: MapLibreMap, pts: List<Pair<Double, Double>>, density: Float) {
+    val distinct = pts.distinct()
+    if (distinct.size == 1) { m.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(distinct[0].first, distinct[0].second), 16.0)); return }
+    val b = LatLngBounds.Builder().includes(distinct.map { LatLng(it.first, it.second) }).build()
+    m.animateCamera(CameraUpdateFactory.newLatLngBounds(b, (64 * density).toInt()))
+}
+
+@Composable
+private fun MapButton(text: String, active: Boolean, wide: Boolean = false, onClick: () -> Unit) {
+    Box(Modifier.then(if (wide) Modifier.height(44.dp) else Modifier.size(44.dp)).clip(RoundedCornerShape(12.dp))
+        .background(if (active) Color(0xFF00B0FF) else Color(0xCC101418)).clickable(onClick = onClick).padding(horizontal = if (wide) 12.dp else 0.dp),
+        contentAlignment = Alignment.Center) { Text(text, color = if (active) Color.Black else Color.White, fontSize = 15.sp) }
+}
+
+@Composable
+private fun ScaleBar(map: MapLibreMap?, tick: Int, units: UnitSystem, modifier: Modifier) {
+    val m = map ?: return
+    if (tick < 0) return
+    val density = LocalDensity.current.density
+    val lat = m.cameraPosition.target?.latitude ?: return
+    val mpp = m.projection.getMetersPerPixelAtLatitude(lat) / density        // metres per dp
+    val maxDp = 110.0
+    val (len, label) = if (units == UnitSystem.METRIC) {
+        val nice = niceNumber(mpp * maxDp); nice to (if (nice >= 1000) "${(nice / 1000).toInt()} km" else "${nice.toInt()} m")
+    } else {
+        val ftPerDp = Units.metersToFeet(mpp); val maxFt = ftPerDp * maxDp
+        if (maxFt >= 5280) { val mi = niceNumber(maxFt / 5280); mi * 1609.344 to "${if (mi < 1) mi.toString() else mi.toInt().toString()} mi" } else { val ft = niceNumber(maxFt); ft * 0.3048 to "${ft.toInt()} ft" }
+    }
+    val wDp = (len / mpp).toFloat()
+    Column(modifier.clip(RoundedCornerShape(6.dp)).background(Color(0x99000000)).padding(horizontal = 6.dp, vertical = 3.dp)) {
+        Text(label, color = Color.White, fontSize = 11.sp)
+        Canvas(Modifier.width(wDp.dp).height(6.dp)) {
+            drawLine(Color.White, Offset(0f, size.height), Offset(size.width, size.height), 3f)
+            drawLine(Color.White, Offset(0f, 0f), Offset(0f, size.height), 3f); drawLine(Color.White, Offset(size.width, 0f), Offset(size.width, size.height), 3f)
+        }
+    }
+}
+
+private fun niceNumber(max: Double): Double {
+    if (max <= 0) return 1.0
+    val p = 10.0.pow(floor(log10(max)))
+    return listOf(5.0, 2.0, 1.0).map { it * p }.first { it <= max }
+}
+
+@Composable
+private fun ProjectPicker(projects: List<String>, current: String?, onPick: (String?) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton({ open = true }) { Text("Project: ${current ?: "all"} ▾", maxLines = 1) }
+        DropdownMenu(open, { open = false }) {
+            DropdownMenuItem({ Text("All projects") }, { onPick(null); open = false })
+            projects.forEach { p -> DropdownMenuItem({ Text(p) }, { onPick(p); open = false }) }
+        }
+    }
+}
+
+@Composable
+private fun SearchBox(c: AppContainer, photos: List<MapPhoto>, markers: List<MapPoint>, datasets: List<com.fieldsurvey.app.map.DatasetInfo>, onPick: (String, Double, Double, String, String) -> Unit) {
+    var q by remember { mutableStateOf("") }
+    val vec = remember(datasets) { datasets.filter { it.kind == DatasetKind.VECTOR }.flatMap { c.datasets.names(it.id) } }
+    val hits = remember(q, photos, markers, vec) {
+        if (q.length < 2) emptyList() else {
+            val ql = q.lowercase()
+            markers.filter { it.name.lowercase().contains(ql) }.map { Triple("📍 ${it.name}", it, "marker") } +
+                photos.filter { it.title.lowercase().contains(ql) }.map { Triple("📷 ${it.title}", MapPoint(it.id, it.title, it.lat, it.lon, "photo"), "photo") } +
+                vec.filter { it.name.lowercase().contains(ql) }.map { Triple("◆ ${it.name}", MapPoint(it.id, it.name, it.lat, it.lon, "feature"), "feature") }
+        }.take(30)
+    }
+    Column(Modifier.fillMaxWidth().padding(top = 4.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xEE101418)).padding(6.dp)) {
+        OutlinedTextField(q, { q = it }, label = { Text("Search markers, photos, imported places") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        LazyColumn(Modifier.heightIn(max = 240.dp)) {
+            items(hits) { (label, p, kind) -> Text(label, color = Color.White, modifier = Modifier.fillMaxWidth().clickable { onPick(p.name, p.lat, p.lon, kind, p.id) }.padding(8.dp)) }
+        }
+        if (q.length >= 2 && hits.isEmpty()) Text("No matches", color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(6.dp))
+    }
+}
+
+@Composable
+private fun InfoPanel(
+    c: AppContainer, centre: LatLng?, centreElev: String?, heading: Double?, units: UnitSystem, coordMode: CoordMode,
+    sel: Selection?, tool: MapTool, measure: List<Pair<Double, Double>>, profile: TerrainProfile?, status: String?,
+    onOpenPhoto: (String) -> Unit, onUndo: () -> Unit, onClearSel: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().heightIn(max = 320.dp).background(Color(0xEE101418)).verticalScroll(rememberScrollState()).padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        centre?.let { Text("Centre " + CoordFormat.format(coordMode, it.latitude, it.longitude) + (heading?.let { h -> String.format(Locale.ROOT, "   heading %.0f°T", h) } ?: ""),
+            color = Color.White, fontSize = 13.sp, fontFamily = FontFamily.Monospace) }
+        centreElev?.let { Text(it, color = Color(0xFFB0BEC5), fontSize = 12.sp) }
+        status?.let { Text(it, color = Color(0xFF80D8FF), fontSize = 12.sp) }
+        if (tool == MapTool.MEASURE) {
+            Text(if (measure.size < 2) "Tap the map to add measuring points" else "Distance ${fmtLen(MapFeatures.lengthM(measure), units)} over ${measure.size - 1} leg(s) (ellipsoidal, horizontal)", color = Color(0xFFFFEA00), fontSize = 14.sp)
+            if (measure.isNotEmpty()) TextButton(onUndo) { Text("Undo last point") }
+        }
+        if (tool == MapTool.PROFILE) {
+            if (profile == null) Text("Tap the start and end of the profile line", color = Color(0xFFFFEA00), fontSize = 13.sp)
+            else ProfileView(profile, units)
+        }
+        sel?.let { s -> SelectionView(c, s, units, onOpenPhoto, onClearSel) }
+    }
+}
+
+@Composable
+private fun SelectionView(c: AppContainer, s: Selection, units: UnitSystem, onOpenPhoto: (String) -> Unit, onClear: () -> Unit) {
+    HorizontalDivider(color = Color(0x55FFFFFF))
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(when (s.kind) { "photo" -> "📷 "; "marker" -> "📍 "; "target" -> "🎯 estimated "; "point" -> "🎯 estimated "; else -> "◆ " } + s.name, color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
+        TextButton(onClear) { Text("✕") }
+    }
+    if (s.kind == "target" || s.kind == "point") Text("This is an ESTIMATE computed from the photo's direction, not a measured position.", color = Color(0xFFFFB74D), fontSize = 12.sp)
+    if (s.kind == "photo") {
+        val r = c.repository.state.value.records.firstOrNull { it.captureId == s.id }
+        if (r != null) {
+            val bmp by produceState<android.graphics.Bitmap?>(null, r.captureId) { value = withContext(Dispatchers.IO) { ImageLoading.loadUpright(c.storage.original(c.repository.baseOf(r)), r.image.exifOrientation, 360) } }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                bmp?.let { Image(it.asImageBitmap(), null, Modifier.size(110.dp).clip(RoundedCornerShape(6.dp))) }
+                Column {
+                    Text(r.time.localIso.take(19).replace('T', ' '), color = Color(0xFFB0BEC5), fontSize = 12.sp)
+                    Text("Bearing " + (r.orientation.trueBearingCorrectedDeg?.let { String.format(Locale.ROOT, "%.1f°T", it) } ?: "not measured (no true bearing)"), color = Color(0xFFB0BEC5), fontSize = 12.sp)
+                    Text("GPS ±" + (r.location.horizontalAccuracyM?.let { fmtLen(it, units) } ?: "?") + " · " + (r.location.status), color = Color(0xFFB0BEC5), fontSize = 12.sp)
+                    r.user.notes?.takeIf { it.isNotBlank() }?.let { Text(it, color = Color.White, fontSize = 12.sp, maxLines = 3) }
+                    Button({ onOpenPhoto(r.captureId) }) { Text("Open photo") }
+                }
+            }
+        }
+    }
+    Text(CoordFormat.decimal(s.lat, s.lon), color = Color(0xFFB0BEC5), fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+}
+
+@Composable
+private fun ProfileView(p: TerrainProfile, units: UnitSystem) {
+    val el = p.samples.mapNotNull { it.elevationM }
+    if (el.size < 2) { Text("No terrain data along this line" + if (p.missing > 0) " (${p.missing} of ${p.samples.size} samples have no data)" else "", color = Color(0xFFFFB74D), fontSize = 13.sp); return }
+    val lo = el.min(); val hi = el.max(); val span = maxOf(1.0, hi - lo)
+    Text("Profile ${fmtLen(p.lengthM, units)}: ${fmtElev(p.startM ?: Double.NaN, units)} → ${fmtElev(p.endM ?: Double.NaN, units)}" +
+        (p.startM?.let { a -> p.endM?.let { b -> "  (Δ ${fmtElev(b - a, units)})" } } ?: ""), color = Color.White, fontSize = 13.sp)
+    Text("Climb ${fmtElev(p.climbM, units)}, descent ${fmtElev(p.descentM, units)}, min ${fmtElev(lo, units)}, max ${fmtElev(hi, units)}" +
+        (p.overallSlopeDeg?.let { String.format(Locale.ROOT, ", grade %.1f°", it) } ?: "") + (p.maxSlopeDeg?.let { String.format(Locale.ROOT, ", steepest %.0f°", it) } ?: ""), color = Color(0xFFB0BEC5), fontSize = 12.sp)
+    val sources = p.samples.mapNotNull { it.source }.distinctBy { it.id }
+    Text("From " + sources.joinToString("; ") { String.format(Locale.ROOT, "%s (%.1f m, %s, %s)", it.label, it.resolutionM, it.surface.label, it.verticalInfo) } +
+        if (p.missing > 0) ". ${p.missing} sample(s) without data are left as gaps." else "", color = Color(0xFF90A4AE), fontSize = 11.sp)
+    Canvas(Modifier.fillMaxWidth().height(110.dp).background(Color(0x22FFFFFF))) {
+        var prev: Offset? = null
+        for (s in p.samples) {
+            val z = s.elevationM
+            if (z == null) { prev = null; continue }
+            val pt = Offset((s.distanceM / p.lengthM * size.width).toFloat(), (size.height - (z - lo) / span * size.height * 0.9 - size.height * 0.05).toFloat())
+            prev?.let { drawLine(Color(0xFFFFEA00), it, pt, 3f) }
+            prev = pt
+        }
+        drawRect(Color(0x55FFFFFF), style = Stroke(1f))
+    }
+}
+
+@Composable
+private fun LayerSheet(c: AppContainer, cfg: com.fieldsurvey.app.map.MapConfig, datasets: List<com.fieldsurvey.app.map.DatasetInfo>, onClose: () -> Unit, onOfflineData: () -> Unit) {
+    Surface(Modifier.fillMaxSize().safeDrawingPadding().padding(10.dp), shape = RoundedCornerShape(14.dp), color = Color(0xF2101418)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Layers", style = MaterialTheme.typography.titleMedium, color = Color.White, modifier = Modifier.weight(1f))
+                TextButton(onOfflineData) { Text("Offline data…") }
+                TextButton(onClose) { Text("Done") }
+            }
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("imagery" to "Aerial imagery", "hillshade" to "Hillshade", "terrain" to "Terrain", "combined" to "Combined").forEach { (k, l) ->
+                    AssistChip({ c.mapLayers.quick(k) }, { Text(l) })
+                }
+            }
+            if (datasets.none { it.kind == DatasetKind.IMAGERY }) Text("No aerial imagery imported: import an MBTiles package in Offline data.", color = Color(0xFFFFB74D), fontSize = 12.sp)
+            if (datasets.none { it.kind == DatasetKind.DEM } && c.targets.srtm() == null) Text("No terrain imported: terrain layers stay empty until you import a DEM GeoTIFF (or SRTM tiles).", color = Color(0xFFFFB74D), fontSize = 12.sp)
+            Text("Top of the list draws on top.", color = Color(0xFF90A4AE), fontSize = 11.sp)
+            for (l in cfg.layers.reversed()) {
+                var op by remember(l.id, l.opacity) { mutableFloatStateOf(l.opacity) }
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Color(0x22FFFFFF)).padding(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(l.visible, { v -> c.mapLayers.set(l.id, visible = v) })
+                        Text(MapLayerStore.label(l.id, datasets), color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                        TextButton({ c.mapLayers.move(l.id, up = true) }) { Text("▲") }
+                        TextButton({ c.mapLayers.move(l.id, up = false) }) { Text("▼") }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Opacity", color = Color(0xFFB0BEC5), fontSize = 12.sp)
+                        Slider(op, { op = it }, Modifier.weight(1f), valueRange = 0f..1f, onValueChangeFinished = { c.mapLayers.set(l.id, opacity = op) })
+                    }
+                }
+            }
+            HorizontalDivider(color = Color(0x55FFFFFF))
+            Text("Terrain lighting and styles", color = Color.White, fontSize = 14.sp)
+            val t = cfg.terrain
+            ParamSlider("Light direction", t.azimuthDeg.toFloat(), 0f..360f, "%.0f°") { v -> c.mapLayers.update { it.copy(terrain = it.terrain.copy(azimuthDeg = v.toDouble())) } }
+            ParamSlider("Light height", t.altitudeDeg.toFloat(), 5f..85f, "%.0f°") { v -> c.mapLayers.update { it.copy(terrain = it.terrain.copy(altitudeDeg = v.toDouble())) } }
+            ParamSlider("Vertical exaggeration", t.exaggeration.toFloat(), 1f..6f, "%.1f×") { v -> c.mapLayers.update { it.copy(terrain = it.terrain.copy(exaggeration = v.toDouble())) } }
+            ParamSlider("Local relief radius", t.reliefRadiusM.toFloat(), 3f..60f, "%.0f m") { v -> c.mapLayers.update { it.copy(terrain = it.terrain.copy(reliefRadiusM = v.toDouble())) } }
+            ParamSlider("Local relief colour range", t.reliefRangeM.toFloat(), 0.2f..5f, "±%.1f m") { v -> c.mapLayers.update { it.copy(terrain = it.terrain.copy(reliefRangeM = v.toDouble())) } }
+            Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Contours", color = Color(0xFFB0BEC5), fontSize = 12.sp)
+                listOf<Double?>(null, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0).forEach { v ->
+                    FilterChip(t.contourM == v, { c.mapLayers.update { it.copy(terrain = it.terrain.copy(contourM = v)) } }, { Text(v?.let { if (it < 1) "${it} m" else "${it.toInt()} m" } ?: "auto") })
+                }
+            }
+            ParamSlider("Photo cone length", cfg.coneLengthM.toFloat(), 10f..500f, "%.0f m") { v -> c.mapLayers.update { it.copy(coneLengthM = v.toDouble()) } }
+            Text("Terrain is drawn only from imported data. Past each dataset's native resolution the map magnifies the last tiles instead of inventing detail.", color = Color(0xFF90A4AE), fontSize = 11.sp)
+        }
+    }
+}
+
+@Composable
+private fun ParamSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, fmt: String, onDone: (Float) -> Unit) {
+    var v by remember(value) { mutableFloatStateOf(value) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("$label ${String.format(Locale.ROOT, fmt, v)}", color = Color(0xFFB0BEC5), fontSize = 12.sp, modifier = Modifier.width(170.dp))
+        Slider(v, { v = it }, Modifier.weight(1f), valueRange = range, onValueChangeFinished = { onDone(v) })
+    }
+}

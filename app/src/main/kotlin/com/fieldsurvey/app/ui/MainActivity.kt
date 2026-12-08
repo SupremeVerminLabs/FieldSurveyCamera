@@ -27,7 +27,7 @@ import com.fieldsurvey.app.FieldSurveyApp
 import com.fieldsurvey.core.CaptureRotation
 import com.fieldsurvey.core.ScreenRotation
 
-private enum class Screen { CAMERA, GALLERY, SETTINGS, MARKERS, TEST, TRACKS }
+private enum class Screen { CAMERA, GALLERY, SETTINGS, MARKERS, TEST, TRACKS, MAP, OFFLINE_DATA }
 
 class MainActivity : ComponentActivity() {
     private val container: AppContainer get() = (application as FieldSurveyApp).container
@@ -117,7 +117,7 @@ private fun AppRoot(c: AppContainer, surfaceRotation: () -> Int, start: Screen) 
                 c, cameraGranted = cameraGranted, locationGranted = locationGranted,
                 surfaceRotation = surfaceRotation,
                 requestPermissions = { permissions.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) },
-                onGallery = { screen = Screen.GALLERY }, onSettings = { screen = Screen.SETTINGS }, onMarkers = { screen = Screen.MARKERS }, onTest = { screen = Screen.TEST }, onTracks = { screen = Screen.TRACKS },
+                onGallery = { screen = Screen.GALLERY }, onSettings = { screen = Screen.SETTINGS }, onMarkers = { screen = Screen.MARKERS }, onTest = { screen = Screen.TEST }, onTracks = { screen = Screen.TRACKS }, onMap = { screen = Screen.MAP },
             )
             Screen.GALLERY -> GalleryScreen(c, onBack = { screen = Screen.CAMERA },
                 onRepeat = { ref -> c.pipeline.repeatReference.value = ref; screen = Screen.CAMERA })
@@ -125,6 +125,9 @@ private fun AppRoot(c: AppContainer, surfaceRotation: () -> Int, start: Screen) 
             Screen.MARKERS -> MarkersScreen(c, onBack = { screen = Screen.CAMERA })
             Screen.TEST -> TestModeScreen(c, onBack = { screen = Screen.CAMERA })
             Screen.TRACKS -> TracksScreen(c, onBack = { screen = Screen.CAMERA })
+            Screen.MAP -> MapScreen(c, onBack = { screen = Screen.CAMERA }, onCamera = { screen = Screen.CAMERA },
+                onOpenPhoto = { id -> c.openPhotoRequest.value = id; screen = Screen.GALLERY }, onOfflineData = { screen = Screen.OFFLINE_DATA }, onTracks = { screen = Screen.TRACKS })
+            Screen.OFFLINE_DATA -> OfflineDataScreen(c, onBack = { screen = Screen.MAP })
         }
     }
 }

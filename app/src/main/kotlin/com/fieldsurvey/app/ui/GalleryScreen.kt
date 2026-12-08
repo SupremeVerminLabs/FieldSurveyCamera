@@ -70,6 +70,7 @@ fun GalleryScreen(c: AppContainer, onBack: () -> Unit, onRepeat: (CaptureRecord)
     var project by remember { mutableStateOf<String?>(null) }       // null = all projects
     var selected by remember { mutableStateOf(setOf<String>()) }
     var detailId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { c.openPhotoRequest.value?.let { detailId = it; c.openPhotoRequest.value = null } }
     var showVideos by remember { mutableStateOf(false) }
     var overflow by remember { mutableStateOf(false) }
     var aiStatus by remember { mutableStateOf<String?>(null) }
