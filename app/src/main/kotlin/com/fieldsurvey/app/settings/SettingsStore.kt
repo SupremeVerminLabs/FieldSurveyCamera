@@ -38,6 +38,8 @@ data class AppSettings(
     val showGrid: Boolean = false,
     /** Pitch ladder on the live horizon: true = marks out to ±90°, false = ±20°. */
     val wideElevationLadder: Boolean = true,
+    /** Requested GPS track sampling (TrackPreset name). */
+    val trackPreset: String = "STANDARD",
     val timerSeconds: Int = 0,
     val volumeKeyShutter: Boolean = true,
     val flash: FlashSetting = FlashSetting.OFF,
@@ -113,6 +115,7 @@ class SettingsStore(context: Context) {
             showHorizon = prefs.getBoolean("horizon", d.showHorizon),
             showGrid = prefs.getBoolean("grid", d.showGrid),
             wideElevationLadder = prefs.getBoolean("wide_elevation_ladder", d.wideElevationLadder),
+            trackPreset = prefs.getString("track_preset", d.trackPreset) ?: d.trackPreset,
             timerSeconds = prefs.getInt("timer_s", d.timerSeconds),
             volumeKeyShutter = prefs.getBoolean("volume_shutter", d.volumeKeyShutter),
             flash = enumOf("flash", d.flash),
@@ -146,7 +149,7 @@ class SettingsStore(context: Context) {
             putBoolean("keep_screen_on", s.keepScreenOn).putBoolean("show_hud", s.showHud)
             putString("hud_style", s.hudStyle).putBoolean("save_hud_copy", s.saveHudCopy).remove("auto_overlay")
             putString("reticle", s.reticle.name).putBoolean("heading_tape", s.showHeadingTape).putBoolean("horizon", s.showHorizon)
-            putBoolean("grid", s.showGrid).putBoolean("wide_elevation_ladder", s.wideElevationLadder).putInt("timer_s", s.timerSeconds).putBoolean("volume_shutter", s.volumeKeyShutter)
+            putBoolean("grid", s.showGrid).putBoolean("wide_elevation_ladder", s.wideElevationLadder).putString("track_preset", s.trackPreset).putInt("timer_s", s.timerSeconds).putBoolean("volume_shutter", s.volumeKeyShutter)
             putString("flash", s.flash.name)
             putString("north_ref", s.northReference.name).putString("coord_mode", s.coordinateMode.name)
             putString("unit_system", s.unitSystem.name).putString("grade_mode", s.gradeMode.name)

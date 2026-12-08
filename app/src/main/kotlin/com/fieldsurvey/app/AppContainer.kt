@@ -34,6 +34,7 @@ class AppContainer(app: Application) {
     val updater = com.fieldsurvey.app.update.Updater(app)
     val voice = com.fieldsurvey.app.capture.VoiceNotes(app, storage, repository)
     val markers = com.fieldsurvey.app.data.MarkerStore(app)
+    val tracks = com.fieldsurvey.app.track.TrackStore(app)
     val video = com.fieldsurvey.app.capture.VideoSession(this)
     val ai = com.fieldsurvey.app.data.AiImport(app, storage, repository)
 
@@ -53,5 +54,6 @@ class FieldSurveyApp : Application() {
         super.onCreate()
         container = AppContainer(this)
         container.exporter.clearShareCache()
+        container.tracks.recoverInterrupted(com.fieldsurvey.app.track.TrackState.state.value.trackId)
     }
 }

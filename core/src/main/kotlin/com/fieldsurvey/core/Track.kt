@@ -114,24 +114,39 @@ object TrackStatsCalc {
         // A gap is a hole inside one segment far longer than the usual sampling interval: GPS lost, not movement.
         val gapThreshold = max(30_000L, (med ?: 1000L) * 5)
 
-        var recorded = 0L; var moving = 0L; var dist = 0.0; var raw = 0.0; var gaps = 0; var gapMs = 0L
+        var recorded = 0L; var dist = 0.0; var raw = 0.0; var gaps = 0; var gapMs = 0L
         val profile = ArrayList<ProfilePoint>()
         var anchor = sorted[0]
+        var segStart = 0
+        val segStartOf = IntArray(sorted.size)   // first index of the unbroken stretch each sample belongs to
         profile += ProfilePoint(0.0, altOf(sorted[0], preferMsl(sorted)) ?: Double.NaN)
         val basisMsl = preferMsl(sorted)
         for (i in 1 until sorted.size) {
             val prev = sorted[i - 1]; val cur = sorted[i]
-            if (cur.segment != prev.segment) { anchor = cur; continue }          // pause: no distance across it
+            segStartOf[i] = segStart
+            if (cur.segment != prev.segment) { anchor = cur; segStart = i; segStartOf[i] = i; continue }          // pause: no distance across it
             val dt = cur.timeMs - prev.timeMs
-            if (dt > gapThreshold) { gaps++; gapMs += dt; anchor = cur; continue } // GPS hole: not movement, not recorded time
+            if (dt > gapThreshold) { gaps++; gapMs += dt; anchor = cur; segStart = i; segStartOf[i] = i; continue } // GPS hole: not movement, not recorded time
             recorded += dt
             raw += Geo.distanceBearing(prev.lat, prev.lon, cur.lat, cur.lon).first
             val d = Geo.distanceBearing(anchor.lat, anchor.lon, cur.lat, cur.lon).first
             val noise = max(MIN_STEP_M, 0.5 * ((anchor.hAccM ?: 0.0) + (cur.hAccM ?: 0.0)))
             if (d > noise) {
-                dist += d; moving += dt; anchor = cur
+                dist += d; anchor = cur
                 altOf(cur, basisMsl)?.let { profile += ProfilePoint(dist, it) }
             }
+        }
+        // Moving time: an interval counts when the position moved beyond GPS noise over the last ~10 s (never across a pause or gap).
+        var moving = 0L; var j = 0
+        for (i in 1 until sorted.size) {
+            val cur = sorted[i]
+            if (segStartOf[i] == i) { j = i; continue }
+            j = max(j, segStartOf[i])
+            while (j + 1 < i && cur.timeMs - sorted[j + 1].timeMs >= 10_000) j++
+            val ref = sorted[j]
+            if (cur.timeMs - ref.timeMs < 3_000) continue
+            val noise = max(MIN_STEP_M, 0.5 * ((ref.hAccM ?: 0.0) + (cur.hAccM ?: 0.0)))
+            if (Geo.distanceBearing(ref.lat, ref.lon, cur.lat, cur.lon).first > noise) moving += cur.timeMs - sorted[i - 1].timeMs
         }
         val alts = sorted.mapNotNull { altOf(it, basisMsl) }
         var gain: Double? = null; var loss: Double? = null
@@ -165,4 +180,12 @@ object TrackStatsCalc {
         val lo = max(0, i - SMOOTH_WINDOW / 2); val hi = min(v.size - 1, i + SMOOTH_WINDOW / 2)
         (lo..hi).map { v[it] }.sorted().let { it[it.size / 2] }   // moving median: spikes do not become gain
     }
+}
+
+/** Requested sampling. These are REQUESTS: Android decides what it delivers, so the real interval is always measured from the samples (TrackStats.medianIntervalMs). */
+enum class TrackPreset(val label: String, val intervalMs: Long, val minDistanceM: Float) {
+    HIGH("High detail (~1 s)", 1_000L, 0f),
+    STANDARD("Standard (~5 s)", 5_000L, 0f),
+    SAVER("Battery saver (~15 s)", 15_000L, 0f),
+    DISTANCE("Every ~5 m", 1_000L, 5f),
 }

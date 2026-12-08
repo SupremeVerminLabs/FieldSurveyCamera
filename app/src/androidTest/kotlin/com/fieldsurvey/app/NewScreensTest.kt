@@ -150,4 +150,24 @@ class NewScreensTest {
             assertEquals(1, store.markers.value.count { it.source == spec.source })
         } finally { store.removeSource(spec.source) }
     }
+
+    @Test fun tracksScreenListsASavedTrackAndAnInterruptedOneIsRecovered() {
+        val m = container.tracks.create("Instr test track", null, "STANDARD", System.currentTimeMillis())
+        try {
+            val ap = container.tracks.appender(m.id)
+            ap.write(com.fieldsurvey.core.TrackLog.eventLine(com.fieldsurvey.core.TrackEvent(1000L, "start")))
+            ap.write(com.fieldsurvey.core.TrackLog.pointLine(com.fieldsurvey.core.TrackPoint(2000L, 38.0, -120.0, null, null, 5.0, null, null, null, 0L, 0)))
+            ap.close()
+            container.tracks.recoverInterrupted(null)      // no Stop was ever written: the track must come back closed and flagged
+            val got = container.tracks.get(m.id)!!
+            org.junit.Assert.assertTrue(got.interrupted)
+            org.junit.Assert.assertEquals(2000L, got.endedMs)
+            org.junit.Assert.assertEquals(1, container.tracks.load(m.id).points.size)
+            runOn("TRACKS") {
+                waitForText("GPS tracks")
+                compose.onNodeWithText("Start recording", substring = true).assertExists()
+                compose.onNodeWithText("Instr test track", substring = true).assertExists()
+            }
+        } finally { container.tracks.delete(m.id) }
+    }
 }
