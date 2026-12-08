@@ -170,4 +170,11 @@ class NewScreensTest {
             }
         } finally { container.tracks.delete(m.id) }
     }
+
+    @Test fun offlineDataScreenOpensAndRefusesNothingWhenEmpty() {
+        runOn("OFFLINE_DATA") {
+            waitForText("Offline data")
+            compose.onNodeWithText("Import files…").assertExists()
+        }
+    }
 }
