@@ -153,6 +153,7 @@ fun CameraScreen(
     val activeMarker by c.markers.active.collectAsStateWithLifecycle()
     var pins by remember { mutableStateOf(listOf<ArPin>()) }
     val trackRec by com.fieldsurvey.app.track.TrackState.state.collectAsStateWithLifecycle()
+    var skyBodies by remember { mutableStateOf(listOf<com.fieldsurvey.core.SkyBody>()) }
     // Repeat Photo (reference chosen in Gallery detail)
     val repeatRef by c.pipeline.repeatReference.collectAsStateWithLifecycle()
     var repeatOpacity by remember { mutableStateOf(0.5f) }
@@ -227,7 +228,17 @@ fun CameraScreen(
             // upright for the display, so its axes match the display pose, whatever rotation the capture will use.
             val tb = display.trueBearing; val el = display.elevation; val rl = display.roll; val fv = c.engine.fieldOfView()
             val land = ctx.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-            pins = if (here == null || tb == null || el == null || rl == null || fv == null || !sNow.arMarkers) emptyList() else c.markers.markers.value.mapNotNull { m ->
+            // Demo layers: Sun/Moon/planets are CALCULATED from the clock and GPS fix (never measured); only those above the horizon are drawn
+            val sky = if (here != null && (sNow.layerSun || sNow.layerMoon || sNow.layerPlanets))
+                com.fieldsurvey.core.Celestial.positions(System.currentTimeMillis(), here.lat, here.lon, includePlanets = sNow.layerPlanets)
+                    .filter { b -> when (b.kind) { com.fieldsurvey.core.SkyBody.Kind.SUN -> sNow.layerSun; com.fieldsurvey.core.SkyBody.Kind.MOON -> sNow.layerMoon; else -> sNow.layerPlanets } && b.elevationDeg > -1.0 }
+            else emptyList()
+            skyBodies = sky
+            val skyPins = if (tb == null || el == null || rl == null || fv == null) emptyList() else sky.mapNotNull { b ->
+                val (hF, vF) = com.fieldsurvey.core.ScreenMapping.screenFov(fv.first, fv.second, land)
+                com.fieldsurvey.core.ViewGeometry.project(tb, el, rl, hF, vF, b.azimuthDeg, b.elevationDeg)?.let { (u, v) -> ArPin("${b.name} (calc) ${Math.round(b.elevationDeg)}°", u, v, false, false) }
+            }
+            pins = skyPins + if (here == null || tb == null || el == null || rl == null || fv == null || !sNow.arMarkers) emptyList() else c.markers.markers.value.mapNotNull { m ->
                 val la = com.fieldsurvey.core.MarkerMath.lookAngle(here.lat, here.lon, here.altMsl, m.latitude, m.longitude, m.altitudeMslM)
                 val (hF, vF) = com.fieldsurvey.core.ScreenMapping.screenFov(fv.first, fv.second, land)
                 com.fieldsurvey.core.ViewGeometry.project(tb, el, rl, hF, vF, la.bearingDeg, la.elevationDeg ?: 0.0)?.let { (u, v) ->
@@ -430,7 +441,7 @@ fun CameraScreen(
                 if (settings.showHeadingTape) {
                     Box {
                         HeadingTape(tapeBearing, tapeSuffix, tapeWarn,
-                            marks = if (useTrue && settings.arMarkers) markers.map { m -> Triple(m.name, currentPoint(c)?.let { h -> Geo.distanceBearing(h.lat, h.lon, m.latitude, m.longitude).second } ?: -999.0, m.id == activeMarker) }.filter { it.second > -900 } else emptyList())
+                            marks = (if (useTrue && settings.arMarkers) markers.map { m -> Triple(m.name, currentPoint(c)?.let { h -> Geo.distanceBearing(h.lat, h.lon, m.latitude, m.longitude).second } ?: -999.0, m.id == activeMarker) }.filter { it.second > -900 } else emptyList()) + (if (useTrue) skyBodies.map { Triple(it.name, it.azimuthDeg, false) } else emptyList()))
                         Text(bearingReadout(tapeBearing, tapeSuffix), color = if (tapeWarn) HudColors.Warn else HudColors.Accent, fontFamily = FontFamily.Monospace,
                             fontSize = 13.sp, fontWeight = FontWeight.Bold,
                             modifier = Modifier.align(Alignment.TopCenter).padding(top = 1.dp).background(HudColors.PanelStrong, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp))

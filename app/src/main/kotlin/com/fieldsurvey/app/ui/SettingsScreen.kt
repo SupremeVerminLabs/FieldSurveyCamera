@@ -181,6 +181,13 @@ private fun SettingsTab(c: AppContainer, onTest: () -> Unit) {
             }
 
         }
+        Section("Demo layers", defaultOpen = false) {
+            Text("Calculated from your phone's clock and GPS fix, offline. These are NOT measurements and are labelled \"calc\" in the camera view; they never mix with your survey markers. Needs a GPS fix and a true-north heading.", fontSize = 11.sp)
+            SwitchRow("Sun", s.layerSun) { v -> c.settings.update { it.copy(layerSun = v) } }
+            SwitchRow("Moon", s.layerMoon) { v -> c.settings.update { it.copy(layerMoon = v) } }
+            SwitchRow("Planets (Mercury, Venus, Mars, Jupiter, Saturn)", s.layerPlanets) { v -> c.settings.update { it.copy(layerPlanets = v) } }
+            Text("Accuracy: Sun and Moon within a fraction of a degree, planets within about half a degree. No atmospheric refraction, so objects near the horizon read slightly low.", fontSize = 11.sp)
+        }
         Section("Display", defaultOpen = false) {
             CycleRow("North reference", s.northReference.name) { c.settings.update { it.copy(northReference = if (it.northReference == NorthReference.TRUE) NorthReference.MAGNETIC else NorthReference.TRUE) } }
             CycleRow("Coordinates", s.coordinateMode.name) { c.settings.update { it.copy(coordinateMode = CoordMode.values()[(it.coordinateMode.ordinal + 1) % CoordMode.values().size]) } }
