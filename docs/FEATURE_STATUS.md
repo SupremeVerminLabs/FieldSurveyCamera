@@ -49,6 +49,7 @@ Later commits: check the newest run, not this line.
 | Stable release signing | **not done** | — | Signing secrets were not set in GitHub (command denied by the sandbox policy). APK is debug-signed. See `BUILDING.md`. |
 | Windows companion tool | deferred | — | Out of scope for this pass; data is portable (JSON/CSV/KML/GeoJSON/EXIF). |
 | MSL (geoid) altitude | implemented | U, E, C | Stored separately from ellipsoid height; EXIF altitude written only from MSL (E). Platform conversion (`AltitudeConverter`, API 34+) is C only. |
+| Demo layers: Sun, Moon, planets as calculated AR pins + tape marks (Settings → Demo layers) | implemented (unverified on device) | C | Offline ephemeris in core `Celestial`; unit-tested against Meeus' worked example and the 2024-04-08 eclipse. Needs GPS fix + true-north heading. Verify on hardware: pin should sit on the real Moon/Sun. No refraction. |
 | Heading tape, artificial horizon/pitch ladder, reticles (simple/wire/degree rings), grid | implemented | E | Rendered in emulator screenshots; angular scale depends on the lens FOV reported by Camera2 (unverified on S22+). Pitch ladder spans ±90° by default (Settings → HUD toggle for ±20°). |
 | Lens handover while zooming (logical multi-camera zoom, or app-side lens switching with frozen frame) | implemented | U, C | Zoom planning/hysteresis unit tested. Which mode the S22+ uses, and smoothness, need the device (Diagnostics lists every lens). |
 | Lens chips / manual lens lock | implemented | C | |
