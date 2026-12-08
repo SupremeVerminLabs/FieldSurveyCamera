@@ -120,3 +120,16 @@ Easiest way to run this whole checklist: Settings › Guided hardware test (or c
 ## I. Stability
 - [ ] 15 minutes of continuous camera use with the screen on: no crash, no heating warning, HUD keeps updating.
 - [ ] Background/foreground the app several times: camera re-binds, HUD resumes, GPS resumes.
+
+## Q. GPS track recording
+- [ ] Tracks → Start recording (allow location + notifications). A persistent notification appears; the camera shows "● REC track".
+- [ ] Lock the screen and walk ~10 minutes outdoors. Unlock: the point count kept rising; the track shows a continuous line.
+- [ ] Take photos while recording; recording is not interrupted and photos still save.
+- [ ] Pause 1 minute, resume: the saved track has 2 segments and no straight line across the pause (check GPX/KML in Google Earth).
+- [ ] Switch GPS off in quick settings for a minute: the Tracks screen shows the GPS-off warning and the saved track reports a gap.
+- [ ] Force-stop the app mid-recording, reopen: the track is listed as "interrupted (recovered)" with data up to the stop.
+- [ ] Stand still 5 minutes: distance stays near 0 (raw sum is larger).
+- [ ] Compare the real interval shown for High / Standard / Battery saver with the request.
+- [ ] Export GPX and open in QGIS / Google Earth; positions and waypoints match.
+- [ ] Battery drain over 1 hour on Standard.
+
