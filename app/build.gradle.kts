@@ -114,6 +114,7 @@ dependencies {
     androidTestImplementation(libs.androidx.test.rules)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)   // hosts createComposeRule() in emulator tests; debug builds only
 }
 
 // Copies the built APK to dist/ with a versioned name, e.g. FieldSurveyCamera-v0.1.0-1-release.apk

@@ -154,6 +154,7 @@ fun CameraScreen(
     var pins by remember { mutableStateOf(listOf<ArPin>()) }
     val trackRec by com.fieldsurvey.app.track.TrackState.state.collectAsStateWithLifecycle()
     var skyBodies by remember { mutableStateOf(listOf<com.fieldsurvey.core.SkyBody>()) }
+    var activeLens by remember { mutableStateOf<String?>(null) }
     // Repeat Photo (reference chosen in Gallery detail)
     val repeatRef by c.pipeline.repeatReference.collectAsStateWithLifecycle()
     var repeatOpacity by remember { mutableStateOf(0.5f) }
@@ -228,6 +229,7 @@ fun CameraScreen(
                     .filter { b -> when (b.kind) { com.fieldsurvey.core.SkyBody.Kind.SUN -> sNow.layerSun; com.fieldsurvey.core.SkyBody.Kind.MOON -> sNow.layerMoon; else -> sNow.layerPlanets } && b.elevationDeg > -1.0 }
             else emptyList()
             skyBodies = sky
+            activeLens = c.engine.activeLensLabel()
             val skyPins = if (tb == null || el == null || rl == null || fv == null) emptyList() else sky.mapNotNull { b ->
                 val (hF, vF) = com.fieldsurvey.core.ScreenMapping.screenFov(fv.first, fv.second, land)
                 com.fieldsurvey.core.ViewGeometry.project(tb, el, rl, hF, vF, b.azimuthDeg, b.elevationDeg)?.let { (u, v) -> ArPin("${b.name} (calc) ${Math.round(b.elevationDeg)}°", u, v, false, false) }
@@ -512,7 +514,7 @@ fun CameraScreen(
             }
         }
         val pro_: @Composable () -> Unit = { if (proOpen) ProPanel(c, c.engine.current, lenses, pro, evIndex, onEv = { evIndex = it; c.engine.setExposureIndex(it) }, onClose = { proOpen = false }) }
-        val zoom: @Composable () -> Unit = { ZoomBar(st, zoomSlider, onToggleSlider = { zoomSlider = !zoomSlider }) { c.engine.setZoom(it) } }
+        val zoom: @Composable () -> Unit = { ZoomBar(st, zoomSlider, activeLens, onToggleSlider = { zoomSlider = !zoomSlider }) { c.engine.setZoom(it) } }
         val toggles: @Composable (Boolean) -> Unit = { vertical ->
             if (tagsOpen) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
                 settings.quickTags.forEach { t ->
@@ -668,8 +670,11 @@ private fun StatusChips(st: EngineState, pro: ProSettings, s: AppSettings, onLen
 }
 
 @Composable
-private fun ZoomBar(st: EngineState, sliderOpen: Boolean, onToggleSlider: () -> Unit, onZoom: (Double) -> Unit) {
+private fun ZoomBar(st: EngineState, sliderOpen: Boolean, activeLens: String?, onToggleSlider: () -> Unit, onZoom: (Double) -> Unit) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        // which physical lens is live, so lens hand-offs (wide / main / tele) can be checked while zooming
+        activeLens?.let { Text(it, color = HudColors.Text, fontSize = 11.sp, fontFamily = FontFamily.Monospace,
+            modifier = Modifier.padding(bottom = 2.dp).background(HudColors.Panel, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 2.dp)) }
         if (sliderOpen && st.maxZoom > st.minZoom) {
             // logarithmic so 0.6x-1x and 10x-30x get comparable travel
             val lo = ln(st.minZoom); val hi = ln(st.maxZoom)

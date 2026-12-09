@@ -5,20 +5,23 @@ import com.fieldsurvey.app.data.CaptureStorage
 import com.fieldsurvey.app.data.DiagnosticLog
 import com.fieldsurvey.core.CaptureRecord
 import com.fieldsurvey.core.OverlayConfig
+import com.fieldsurvey.core.OverlayExtras
 import java.io.FileOutputStream
 
 /** Renders `<base>_HUD.jpg` next to the original. Never modifies the original or its sidecar. */
 class OverlayService(private val storage: CaptureStorage, private val appLabel: String) {
+    /** Markers and range limits for AR pins in saved copies; set by AppContainer. */
+    var extras: () -> OverlayExtras = { OverlayExtras() }
 
     fun render(base: String, record: CaptureRecord, config: OverlayConfig, jpegQuality: Int = 95): OverlayOutcome {
-        if (config.isOriginal) return OverlayOutcome.Failed("The 'Original' preset has no overlay to render")
+        if (com.fieldsurvey.core.HudElements.effective(record, config).isOriginal) return OverlayOutcome.Failed("Nothing is switched on for this photo's HUD, so there is no overlay to render")
         val original = storage.original(base)
         if (!original.exists()) return OverlayOutcome.Failed("Original image is missing")
         val part = storage.overlayPart(base)
         var outcome: OverlayOutcome = OverlayOutcome.Failed("not run")
         try {
             FileOutputStream(part).use { out ->
-                outcome = OverlayRenderer.renderFull(original, record, config, jpegQuality, out)
+                outcome = OverlayRenderer.renderFull(original, record, config, jpegQuality, out, extras())
                 if (outcome is OverlayOutcome.Ok) out.fd.sync()
             }
         } catch (e: java.io.IOException) {

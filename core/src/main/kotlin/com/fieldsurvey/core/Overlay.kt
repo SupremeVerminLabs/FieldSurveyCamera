@@ -15,6 +15,57 @@ enum class NorthReference { TRUE, MAGNETIC }
 enum class CoordMode { DECIMAL, DMS, DDM, UTM, MGRS, MAIDENHEAD }
 enum class OverlayPlacement { TOP_LEFT, TOP_CENTER, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_CENTER, BOTTOM_RIGHT }
 
+/** One HUD text line. Declaration order is the default order. Names are stored in JSON: rename = migration. */
+enum class HudField(val label: String) {
+    TITLE("Title"), LOCATION("GPS position"), BEARING("Bearing"), ELEVATION("Elevation"), ROLL("Roll"), ALTITUDE("Altitude"),
+    GPS_ACCURACY("GPS accuracy"), COMPASS_ACCURACY("Compass accuracy"), DATE_TIME("Date and time"), CALIBRATION("Calibration note"), NOTES("Notes"),
+}
+
+/**
+ * Line order for the HUD. An order may be partial (only the fields someone moved): [resolve] puts those first and the rest after
+ * in the default order, so new fields added in later versions always appear. Order never changes WHICH fields show.
+ */
+object HudOrder {
+    fun resolve(partial: List<HudField>?): List<HudField> {
+        val seen = LinkedHashSet<HudField>()
+        partial?.forEach { seen += it }
+        HudField.values().forEach { seen += it }
+        return seen.toList()
+    }
+
+    /** Swap [f] with its neighbour ([delta] -1 = up, +1 = down); unchanged at either end. */
+    fun move(order: List<HudField>, f: HudField, delta: Int): List<HudField> = moveAmong(order, order, f, delta)
+
+    /** Like [move] but the neighbour is the next field in [visible], so moving past hidden fields takes one tap. */
+    fun moveAmong(order: List<HudField>, visible: Collection<HudField>, f: HudField, delta: Int): List<HudField> {
+        val full = resolve(order)
+        val shown = full.filter { it in visible || it == f }
+        val i = shown.indexOf(f); val j = i + delta
+        if (i < 0 || j < 0 || j >= shown.size) return full
+        val other = shown[j]
+        return full.toMutableList().also { val a = it.indexOf(f); val b = it.indexOf(other); it[a] = other; it[b] = f }
+    }
+
+    fun toTop(order: List<HudField>, f: HudField): List<HudField> = listOf(f) + resolve(order).filter { it != f }
+
+    /** Fields the style switches on (whether a line actually appears also depends on the photo, e.g. an empty title). */
+    fun shownFields(c: OverlayConfig): Set<HudField> = buildSet {
+        if (c.showTitle) add(HudField.TITLE)
+        if (c.showLatLon) add(HudField.LOCATION)
+        if (c.showBearing) add(HudField.BEARING)
+        if (c.showElevation) add(HudField.ELEVATION)
+        if (c.showRoll) add(HudField.ROLL)
+        if (c.showAltitude) add(HudField.ALTITUDE)
+        if (c.showGpsAccuracy) add(HudField.GPS_ACCURACY)
+        if (c.showCompassAccuracy) add(HudField.COMPASS_ACCURACY)
+        if (c.showDateTime) add(HudField.DATE_TIME)
+        if (c.showCalibrationNote) add(HudField.CALIBRATION)
+        if (c.showNotes) add(HudField.NOTES)
+    }
+
+    fun parse(names: List<String>): List<HudField> = names.mapNotNull { n -> HudField.values().firstOrNull { it.name == n } }.distinct()
+}
+
 /** What to draw and how. Size values are fractions of the upright image's SHORTER side so they scale with any resolution. */
 data class OverlayConfig(
     val name: String = "Custom",
@@ -23,6 +74,9 @@ data class OverlayConfig(
     val showElevation: Boolean = false, val showRoll: Boolean = false,
     val showLatLon: Boolean = false, val showAltitude: Boolean = false, val showGpsAccuracy: Boolean = false, val showCompassAccuracy: Boolean = false,
     val showDateTime: Boolean = false, val showTitle: Boolean = false, val showNotes: Boolean = false, val showCalibrationNote: Boolean = false,
+    /** AR graphics burned into the saved copy (calculated from the record): compass tape, horizon, pitch ladder, pins, grid. */
+    val showHeadingTape: Boolean = false, val showHorizon: Boolean = false, val showPitchLadder: Boolean = false,
+    val showMarkerPins: Boolean = false, val showSkyPins: Boolean = false, val showGrid: Boolean = false,
     val northReference: NorthReference = NorthReference.TRUE,
     val coordinateMode: CoordMode = CoordMode.DECIMAL,
     val unitSystem: UnitSystem = UnitSystem.METRIC,
@@ -36,9 +90,12 @@ data class OverlayConfig(
     val crosshairSizeFraction: Double = 0.06,
     val crosshairColorArgb: Int = 0xFFFFFF00.toInt(),
     val crosshairThicknessFraction: Double = 0.002,
+    /** Line order for this style; empty = default. A photo's own order (UserSection.hudOrder) overrides it. */
+    val fieldOrder: List<HudField> = emptyList(),
 ) {
     val isOriginal: Boolean get() = !(showCrosshair || showBearing || showCardinal || showNorthRef || showElevation || showRoll || showLatLon ||
-        showAltitude || showGpsAccuracy || showCompassAccuracy || showDateTime || showTitle || showNotes || showCalibrationNote)
+        showAltitude || showGpsAccuracy || showCompassAccuracy || showDateTime || showTitle || showNotes || showCalibrationNote ||
+        showHeadingTape || showHorizon || showPitchLadder || showMarkerPins || showSkyPins || showGrid)
 }
 
 object OverlayPresets {
@@ -49,7 +106,10 @@ object OverlayPresets {
     val DETAILED = OverlayConfig(name = "Detailed", showCrosshair = true, showBearing = true, showCardinal = true, showNorthRef = true, showElevation = true,
         showRoll = true, showLatLon = true, showAltitude = true, showGpsAccuracy = true, showCompassAccuracy = true, showDateTime = true,
         showTitle = true, showNotes = true, showCalibrationNote = true)
-    val ALL = listOf(ORIGINAL, MINIMAL, SURVEY, DETAILED)
+    /** Everything on: all text plus the full AR overlay. ORIGINAL is the other end (nothing). */
+    val FULL_AR = DETAILED.copy(name = "Full AR", showHeadingTape = true, showHorizon = true, showPitchLadder = true,
+        showMarkerPins = true, showSkyPins = true, showGrid = true)
+    val ALL = listOf(ORIGINAL, MINIMAL, SURVEY, DETAILED, FULL_AR)
 }
 
 object OverlayColors {
@@ -85,12 +145,14 @@ data class OverlayPlan(
     val placement: OverlayPlacement,
     val textColorArgb: Int, val backgroundArgb: Int?,
     val crosshair: CrosshairPlan?,
+    val graphics: OverlayGraphics? = null,
 ) {
-    val isEmpty: Boolean get() = lines.isEmpty() && crosshair == null
+    val isEmpty: Boolean get() = lines.isEmpty() && crosshair == null && graphics == null
 }
 
 object OverlayLayout {
-    fun compute(r: CaptureRecord, c: OverlayConfig, storedWidth: Int, storedHeight: Int, exifOrientation: Int): OverlayPlan {
+    fun compute(r: CaptureRecord, c0: OverlayConfig, storedWidth: Int, storedHeight: Int, exifOrientation: Int, extras: OverlayExtras = OverlayExtras()): OverlayPlan {
+        val c = HudElements.effective(r, c0)
         val (uw, uh) = ExifOrientation.uprightSize(storedWidth, storedHeight, exifOrientation)
         val short = min(uw, uh).toDouble()
         val textSize = max(12.0, short * c.textSizeFraction)
@@ -103,13 +165,14 @@ object OverlayLayout {
                 OverlayColors.withOpacity(c.crosshairColorArgb, 1.0))
         } else null
 
+        val (graphics, arNote) = OverlayAr.compute(r, c, uw, uh, extras)
         return OverlayPlan(
-            uprightWidth = uw, uprightHeight = uh, lines = lines(r, c),
+            uprightWidth = uw, uprightHeight = uh, lines = lines(r, c) + listOfNotNull(arNote),
             textSizePx = textSize, lineSpacingPx = textSize * 1.25, marginPx = margin, maxTextWidthPx = uw - 2 * margin,
             placement = c.placement,
             textColorArgb = OverlayColors.withOpacity(c.textColorArgb, c.textOpacity),
             backgroundArgb = if (c.backgroundShading) OverlayColors.withOpacity(0xFF000000.toInt(), c.backgroundOpacity) else null,
-            crosshair = cross,
+            crosshair = cross, graphics = graphics,
         )
     }
 
@@ -123,23 +186,26 @@ object OverlayLayout {
         }
     }
 
-    fun lines(r: CaptureRecord, c: OverlayConfig): List<String> {
+    fun lines(r: CaptureRecord, c0: OverlayConfig): List<String> {
+        val c = HudElements.effective(r, c0)
         val out = mutableListOf<String>()
         val o = r.orientation; val l = r.location
-        if (c.showTitle && !r.user.title.isNullOrBlank()) out += r.user.title!!
-        if (c.showLatLon) out += locationLine(r, c)
-        if (c.showBearing) out += bearingLine(r, c)
-        if (c.showElevation) out += "Elevation " + Units.formatElevation(o.elevationCorrectedDeg, c.gradeMode) + flag(r.validity.elevation)
-        if (c.showRoll) out += "Roll " + Units.formatElevation(o.rollCorrectedDeg, GradeMode.DEGREES) + flag(r.validity.roll)
-        if (c.showAltitude) out += altitudeLine(l, c)
-        if (c.showGpsAccuracy) out += "GPS accuracy " + (l.horizontalAccuracyM?.let { "±" + Units.formatLength(it, c.unitSystem) } ?: Units.NONE)
-        if (c.showCompassAccuracy) out += "Compass accuracy " + (o.sensorAccuracyLabel ?: Units.NONE)
-        if (c.showDateTime) out += dateTime(r)
-        if (c.showCalibrationNote && !r.calibration.offsets.isIdentity) {
-            val k = r.calibration.offsets
-            out += "Calibration: heading ${Units.formatElevation(k.headingDeg, GradeMode.DEGREES)}, elevation ${Units.formatElevation(k.elevationDeg, GradeMode.DEGREES)}, roll ${Units.formatElevation(k.rollDeg, GradeMode.DEGREES)}"
+        for (f in HudOrder.resolve(r.user.hudOrder ?: c.fieldOrder)) when (f) {
+            HudField.TITLE -> if (c.showTitle && !r.user.title.isNullOrBlank()) out += r.user.title!!
+            HudField.LOCATION -> if (c.showLatLon) out += locationLine(r, c)
+            HudField.BEARING -> if (c.showBearing) out += bearingLine(r, c)
+            HudField.ELEVATION -> if (c.showElevation) out += "Elevation " + Units.formatElevation(o.elevationCorrectedDeg, c.gradeMode) + flag(r.validity.elevation)
+            HudField.ROLL -> if (c.showRoll) out += "Roll " + Units.formatElevation(o.rollCorrectedDeg, GradeMode.DEGREES) + flag(r.validity.roll)
+            HudField.ALTITUDE -> if (c.showAltitude) out += altitudeLine(l, c)
+            HudField.GPS_ACCURACY -> if (c.showGpsAccuracy) out += "GPS accuracy " + (l.horizontalAccuracyM?.let { "±" + Units.formatLength(it, c.unitSystem) } ?: Units.NONE)
+            HudField.COMPASS_ACCURACY -> if (c.showCompassAccuracy) out += "Compass accuracy " + (o.sensorAccuracyLabel ?: Units.NONE)
+            HudField.DATE_TIME -> if (c.showDateTime) out += dateTime(r)
+            HudField.CALIBRATION -> if (c.showCalibrationNote && !r.calibration.offsets.isIdentity) {
+                val k = r.calibration.offsets
+                out += "Calibration: heading ${Units.formatElevation(k.headingDeg, GradeMode.DEGREES)}, elevation ${Units.formatElevation(k.elevationDeg, GradeMode.DEGREES)}, roll ${Units.formatElevation(k.rollDeg, GradeMode.DEGREES)}"
+            }
+            HudField.NOTES -> if (c.showNotes && !r.user.notes.isNullOrBlank()) out += r.user.notes!!.split('\n').filter { it.isNotBlank() }
         }
-        if (c.showNotes && !r.user.notes.isNullOrBlank()) out += r.user.notes!!.split('\n').filter { it.isNotBlank() }
         return out
     }
 
@@ -200,6 +266,9 @@ object OverlayConfigJson {
         "placement" to JsonPrimitive(c.placement.name), "background_shading" to b(c.backgroundShading), "background_opacity" to JsonPrimitive(c.backgroundOpacity),
         "crosshair_size_fraction" to JsonPrimitive(c.crosshairSizeFraction), "crosshair_color_argb" to JsonPrimitive(c.crosshairColorArgb),
         "crosshair_thickness_fraction" to JsonPrimitive(c.crosshairThicknessFraction),
+        "field_order" to JsonArray(c.fieldOrder.map { JsonPrimitive(it.name) }),
+        "show_heading_tape" to b(c.showHeadingTape), "show_horizon" to b(c.showHorizon), "show_pitch_ladder" to b(c.showPitchLadder),
+        "show_marker_pins" to b(c.showMarkerPins), "show_sky_pins" to b(c.showSkyPins), "show_grid" to b(c.showGrid),
     ))
 
     private inline fun <reified E : Enum<E>> JsonObject.enum(k: String, d: E): E =
@@ -223,6 +292,10 @@ object OverlayConfigJson {
             placement = j.enum("placement", d.placement), backgroundShading = bool("background_shading", d.backgroundShading),
             backgroundOpacity = dbl("background_opacity", d.backgroundOpacity), crosshairSizeFraction = dbl("crosshair_size_fraction", d.crosshairSizeFraction),
             crosshairColorArgb = int("crosshair_color_argb", d.crosshairColorArgb), crosshairThicknessFraction = dbl("crosshair_thickness_fraction", d.crosshairThicknessFraction),
+            showHeadingTape = bool("show_heading_tape", d.showHeadingTape), showHorizon = bool("show_horizon", d.showHorizon),
+            showPitchLadder = bool("show_pitch_ladder", d.showPitchLadder), showMarkerPins = bool("show_marker_pins", d.showMarkerPins),
+            showSkyPins = bool("show_sky_pins", d.showSkyPins), showGrid = bool("show_grid", d.showGrid),
+            fieldOrder = HudOrder.parse((j["field_order"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } ?: emptyList()),
         )
     }
 

@@ -63,6 +63,19 @@ class ZoomPlanner(lenses: List<LensSpec>, private val main: LensSpec) {
     companion object { const val HYSTERESIS = 0.08 }
 }
 
+/** Which kind of lens is taking the picture, from its 35 mm-equivalent focal length relative to the main lens. */
+object LensRole {
+    fun of(equivMm: Double, mainEquivMm: Double): String {
+        val r = equivMm / mainEquivMm
+        return when { r < 0.8 -> "wide"; r > 1.6 -> "tele"; else -> "main" }
+    }
+
+    /** e.g. "tele 69 mm"; "lens not reported" when the phone does not say which physical lens is active (never guessed). */
+    fun label(equivMm: Double?, mainEquivMm: Double?): String =
+        if (equivMm == null || mainEquivMm == null || !(mainEquivMm > 0)) "lens not reported"
+        else "${of(equivMm, mainEquivMm)} ${Math.round(equivMm)} mm"
+}
+
 /** Quick-select zoom buttons for a logical multi-camera whose zoom ratio itself moves between physical lenses. */
 object ZoomChips {
     fun forLogical(minZoom: Double, maxZoom: Double, mainEquivMm: Double?, physicalEquivMm: List<Double>): List<Double> {

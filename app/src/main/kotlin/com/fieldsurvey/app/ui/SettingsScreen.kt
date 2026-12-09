@@ -172,7 +172,11 @@ private fun SettingsTab(c: AppContainer, onTest: () -> Unit) {
         }
         Section("Custom HUD styles", defaultOpen = false) {
             Text("HUD copies are always a separate _HUD.jpg; the original is never modified.", fontSize = 11.sp)
-            TextButton({ editor = OverlayPresets.SURVEY.copy(name = "My overlay") }) { Text("New custom overlay…") }
+            TextButton({ editor = s.displayed(OverlayPresets.SURVEY).copy(name = "My overlay") }) { Text("New custom overlay…") }
+            Text("Or copy a built-in style and change anything in it:", fontSize = 12.sp)
+            Row(Modifier.horizontalScroll(rememberScrollState())) {
+                OverlayPresets.ALL.forEach { p -> TextButton({ editor = s.displayed(p).copy(name = "${p.name} (mine)") }) { Text(p.name, fontSize = 12.sp) } }
+            }
             s.customOverlays.forEach { o ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(o.name, Modifier.weight(1f))
@@ -372,20 +376,14 @@ private fun OverlayEditorDialog(start: OverlayConfig, onDismiss: () -> Unit, onS
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(o.name, { o = o.copy(name = it) }, label = { Text("Name") }, singleLine = true)
-                SwitchRow("Crosshair", o.showCrosshair) { o = o.copy(showCrosshair = it) }
-                SwitchRow("Bearing", o.showBearing) { o = o.copy(showBearing = it) }
-                SwitchRow("Cardinal direction", o.showCardinal) { o = o.copy(showCardinal = it) }
-                SwitchRow("North reference label", o.showNorthRef) { o = o.copy(showNorthRef = it) }
-                SwitchRow("Elevation angle", o.showElevation) { o = o.copy(showElevation = it) }
-                SwitchRow("Roll", o.showRoll) { o = o.copy(showRoll = it) }
-                SwitchRow("Latitude / longitude", o.showLatLon) { o = o.copy(showLatLon = it) }
-                SwitchRow("GPS altitude", o.showAltitude) { o = o.copy(showAltitude = it) }
-                SwitchRow("GPS accuracy", o.showGpsAccuracy) { o = o.copy(showGpsAccuracy = it) }
-                SwitchRow("Compass accuracy", o.showCompassAccuracy) { o = o.copy(showCompassAccuracy = it) }
-                SwitchRow("Date / time", o.showDateTime) { o = o.copy(showDateTime = it) }
-                SwitchRow("Title", o.showTitle) { o = o.copy(showTitle = it) }
-                SwitchRow("Notes", o.showNotes) { o = o.copy(showNotes = it) }
-                SwitchRow("Calibration note", o.showCalibrationNote) { o = o.copy(showCalibrationNote = it) }
+                Text("Start from:", fontSize = 12.sp)
+                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                    OverlayPresets.ALL.forEach { p -> TextButton({ o = com.fieldsurvey.core.HudElements.apply(o, com.fieldsurvey.core.HudElements.of(p)) }) { Text(p.name, fontSize = 12.sp) } }
+                }
+                HudElementsEditor(com.fieldsurvey.core.HudElements.of(o)) { o = com.fieldsurvey.core.HudElements.apply(o, it) }
+                Text("Graphics are burned into saved _HUD.jpg copies. The live camera view has its own switches in Settings › HUD.", fontSize = 11.sp)
+                Text("Line order (photos can override it in the gallery)", fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+                HudOrderEditor(o.fieldOrder, com.fieldsurvey.core.HudOrder.shownFields(o)) { o = o.copy(fieldOrder = it) }
                 SwitchRow("Background shading", o.backgroundShading) { o = o.copy(backgroundShading = it) }
                 CycleRow("North reference", o.northReference.name) { o = o.copy(northReference = if (o.northReference == NorthReference.TRUE) NorthReference.MAGNETIC else NorthReference.TRUE) }
                 CycleRow("Coordinates", o.coordinateMode.name) { o = o.copy(coordinateMode = CoordMode.values()[(o.coordinateMode.ordinal + 1) % CoordMode.values().size]) }

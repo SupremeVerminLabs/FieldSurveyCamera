@@ -39,6 +39,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
 import com.fieldsurvey.app.data.DiagnosticLog
 import com.fieldsurvey.core.LensMath
+import com.fieldsurvey.core.LensRole
 import com.fieldsurvey.core.LensSpec
 import com.fieldsurvey.core.PixelSize
 import com.fieldsurvey.core.ResolutionCatalog
@@ -88,6 +89,8 @@ class CameraLens(
     val logicalMulti: Boolean,
     val physicalIds: List<String>,
     val physicalEquivMm: List<Double>,
+    /** 35 mm-equivalent focal length per physical camera id (logical multi-cameras only). */
+    val physicalEquivById: Map<String, Double> = emptyMap(),
     val sizes: List<SizeOption>,
     val manualSensor: Boolean,
     val isoRange: IntRange?,
@@ -257,14 +260,15 @@ class CameraEngine(private val context: Context) {
         val caps = c2.getCameraCharacteristic(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)?.toList() ?: emptyList()
         val logical = CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_LOGICAL_MULTI_CAMERA in caps
         val physicalIds = if (logical) try { cameraManager.getCameraCharacteristics(id).physicalCameraIds.toList() } catch (e: Exception) { emptyList() } else emptyList()
-        val physicalEquiv = physicalIds.mapNotNull { pid ->
+        val physicalEquivById = physicalIds.mapNotNull { pid ->
             try {
                 val pc = cameraManager.getCameraCharacteristics(pid)
                 val f = pc.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.firstOrNull()?.toDouble()
                 val s = pc.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
-                if (f != null && s != null) LensMath.equivalentFocalMm(f, s.width.toDouble(), s.height.toDouble()) else null
+                if (f != null && s != null) pid to LensMath.equivalentFocalMm(f, s.width.toDouble(), s.height.toDouble()) else null
             } catch (e: Exception) { null }
-        }
+        }.toMap()
+        val physicalEquiv = physicalEquivById.values.toList()
         val map = c2.getCameraCharacteristic(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
         val normal = map?.getOutputSizes(ImageFormat.JPEG)?.map { PixelSize(it.width, it.height) } ?: emptyList()
         val high = map?.getHighResolutionOutputSizes(ImageFormat.JPEG)?.map { PixelSize(it.width, it.height) } ?: emptyList()
@@ -276,7 +280,7 @@ class CameraEngine(private val context: Context) {
             id = id,
             spec = LensSpec(id, focal, phys?.width?.toDouble() ?: 6.4, phys?.height?.toDouble() ?: 4.8,
                 minZoomRatio = zoomRange?.lower?.toDouble() ?: 1.0, maxZoomRatio = zoomRange?.upper?.toDouble() ?: maxDigital),
-            logicalMulti = logical, physicalIds = physicalIds, physicalEquivMm = physicalEquiv,
+            logicalMulti = logical, physicalIds = physicalIds, physicalEquivMm = physicalEquiv, physicalEquivById = physicalEquivById,
             sizes = ResolutionCatalog.build(active, activeMax, normal, high),
             manualSensor = CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR in caps,
             isoRange = iso?.let { it.lower..it.upper }, exposureRangeNs = exp?.let { it.lower..it.upper },
@@ -414,6 +418,21 @@ class CameraEngine(private val context: Context) {
         val n = Math.round(z * 2) / 2.0
         val shown = if (abs(z - n) <= 0.15) n else z
         return if (abs(shown - Math.round(shown)) < 0.05) "${Math.round(shown)}×" else String.format(Locale.ROOT, "%.1f×", shown)
+    }
+
+    /**
+     * Which physical lens is producing the preview right now, e.g. "tele 69 mm". Separate cameras: the bound one. Logical multi-camera:
+     * the id the camera reports in its latest frame result; many phones do not report it, and then this says so instead of guessing.
+     */
+    fun activeLensLabel(): String? {
+        val lens = currentLens ?: return null
+        return when (modeNow()) {
+            ZoomMode.LOGICAL -> {
+                val mainEquiv = lens.physicalEquivMm.minByOrNull { abs(it - lens.spec.equivalentFocalMm) }
+                LensRole.label(lastResult?.physicalCameraId?.let { lens.physicalEquivById[it] }, mainEquiv)
+            }
+            else -> LensRole.label(lens.spec.equivalentFocalMm, (mainLens ?: lens).spec.equivalentFocalMm)
+        }
     }
 
     private fun effectiveZoom(lens: CameraLens, digital: Double): Double = when (modeNow()) {

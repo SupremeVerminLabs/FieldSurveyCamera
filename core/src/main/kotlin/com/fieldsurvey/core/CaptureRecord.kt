@@ -144,6 +144,10 @@ data class UserSection(
     /** Guided multi-photo set this photo belongs to (same id for all photos of one orbit), and its angle around the target. */
     val group: String? = null,
     val groupAngleDeg: Double? = null,
+    /** This photo's own HUD line order (display only; changes no measurement). Null = use the HUD style's order. */
+    val hudOrder: List<HudField>? = null,
+    /** This photo's own set of HUD elements (display only). Null = use the HUD style's switches. */
+    val hudElements: Set<HudElement>? = null,
 )
 
 /** Everything needed to build a record at capture time; produced by the Android layer, assembled by pure code. */
