@@ -163,7 +163,8 @@ object OverlayAr {
     }
 
     fun distance(m: Double, u: UnitSystem): String = when (u) {
-        UnitSystem.METRIC -> if (m < 1000) "${Math.round(m)} m" else String.format(Locale.ROOT, "%.2f km", m / 1000)
-        UnitSystem.IMPERIAL -> if (m < 402.336) "${Math.round(Units.metersToFeet(m))} ft" else String.format(Locale.ROOT, "%.2f mi", m / 1609.344)
+        // switch on the ROUNDED value, so 999.7 m reads "1.00 km", never "1000 m"
+        UnitSystem.METRIC -> if (Math.round(m) < 1000) "${Math.round(m)} m" else String.format(Locale.ROOT, "%.2f km", m / 1000)
+        UnitSystem.IMPERIAL -> if (Math.round(Units.metersToFeet(m)) < 1320) "${Math.round(Units.metersToFeet(m))} ft" else String.format(Locale.ROOT, "%.2f mi", m / 1609.344)
     }
 }

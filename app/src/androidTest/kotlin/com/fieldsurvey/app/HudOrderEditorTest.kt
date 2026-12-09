@@ -6,6 +6,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.foundation.verticalScroll
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.fieldsurvey.app.ui.HudElementsEditor
 import com.fieldsurvey.app.ui.HudOrderEditor
@@ -37,12 +39,16 @@ class HudOrderEditorTest {
 
     @Test fun minimumMaximumAndSingleTogglesChangeTheElementSet() {
         var set by mutableStateOf(setOf(HudElement.BEARING))
-        compose.setContent { HudElementsEditor(set) { set = it } }
+        compose.setContent {
+            androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                HudElementsEditor(set) { set = it }
+            }
+        }
         compose.onNodeWithTag("hud_max").performClick(); compose.waitForIdle()
         assertEquals(HudElement.values().toSet(), set)
-        compose.onNodeWithTag("hud_el_SKY_PINS").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("hud_el_SKY_PINS").performScrollTo().performClick(); compose.waitForIdle()
         assertTrue(HudElement.SKY_PINS !in set && set.size == HudElement.values().size - 1)
-        compose.onNodeWithTag("hud_min").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("hud_min").performScrollTo().performClick(); compose.waitForIdle()
         assertTrue(set.isEmpty())
     }
 }

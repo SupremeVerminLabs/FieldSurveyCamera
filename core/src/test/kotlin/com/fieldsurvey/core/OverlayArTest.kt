@@ -81,8 +81,17 @@ class OverlayArTest {
 
     @Test fun withoutAFieldOfViewTheArPartsAreSkippedAndSaidSo() {
         val p = plan(rec(fov = false), full)
-        assertNull(p.graphics)
+        val g = p.graphics!!   // Full AR includes the grid, which needs no pose
+        assertTrue(g.grid); assertNull(g.tape); assertTrue(g.pins.isEmpty()); assertTrue(g.horizon.isEmpty())
+        assertNull(plan(rec(fov = false), full.copy(showGrid = false)).graphics)
         assertTrue(p.lines.any { it.startsWith("AR overlay unavailable") })
+    }
+
+    @Test fun distancesSwitchUnitsWhereTheRoundedValueWould() {
+        assertEquals("1.00 km", OverlayAr.distance(999.7, UnitSystem.METRIC))
+        assertEquals("999 m", OverlayAr.distance(999.4, UnitSystem.METRIC))
+        assertEquals("0.25 mi", OverlayAr.distance(402.4, UnitSystem.IMPERIAL))
+        assertEquals("1319 ft", OverlayAr.distance(402.0, UnitSystem.IMPERIAL))
     }
 
     @Test fun nearVerticalSkipsHorizonButKeepsTheRest() {
