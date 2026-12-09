@@ -1,0 +1,45 @@
+name: Promote build
+# Copies a published build to the Beta or Stable channel. Run from GitHub → Actions → Promote build → Run workflow.
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: "Channel to publish to"
+        type: choice
+        options: [beta, stable]
+        default: beta
+      source:
+        description: "Copy from (alpha = newest merged build; beta = what testers have)"
+        type: choice
+        options: [alpha, beta]
+        default: alpha
+permissions:
+  contents: write
+concurrency:
+  group: publish-latest
+  cancel-in-progress: false
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Copy assets
+        run: |
+          set -euo pipefail
+          SRC=${{ inputs.source }}; [ "$SRC" = alpha ] && SRC=latest
+          DST=${{ inputs.channel }}
+          [ "$SRC" = "$DST" ] && { echo "Source and channel are the same"; exit 1; }
+          mkdir -p /tmp/p && cd /tmp/p
+          gh release download "$SRC" -p version.json
+          APK=$(jq -r .apk version.json); CODE=$(jq -r .versionCode version.json); SIGN=$(jq -r .signing version.json)
+          [ "$SIGN" = "release" ] || { echo "Refusing to promote a $SIGN-signed build (set the signing secrets first)"; exit 1; }
+          gh release download "$SRC" -p "$APK"
+          cp "$APK" "FieldSurveyCamera-$DST.apk"
+          TITLE=$(echo "$DST" | sed 's/./\U&/')
+          gh release view "$DST" >/dev/null 2>&1 || gh release create "$DST" --prerelease --title "$TITLE build" --notes "Promoted builds"
+          gh release view "$DST" --json assets --jq '.assets[].name' | while read -r a; do gh release delete-asset "$DST" "$a" -y; done || true
+          gh release upload "$DST" "$APK" "FieldSurveyCamera-$DST.apk" version.json --clobber
+          gh release edit "$DST" --notes "$TITLE channel: build $CODE ($APK), promoted from ${{ inputs.source }}. Install via the app's Settings › Updates (channel: $TITLE) or download below."
+          echo "Promoted build $CODE to $DST" >> "$GITHUB_STEP_SUMMARY"

@@ -37,7 +37,7 @@ class AppContainer(val app: Application) {
     /** Set by the map to open one photo in the gallery. */
     val openPhotoRequest = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     init { targets.highResTerrain = { datasets.terrain() } }
-    val updater = com.fieldsurvey.app.update.Updater(app)
+    val updater = com.fieldsurvey.app.update.Updater(app) { runCatching { com.fieldsurvey.app.update.UpdateChannel.valueOf(settings.current.updateChannel) }.getOrDefault(com.fieldsurvey.app.update.UpdateChannel.ALPHA) }
     val voice = com.fieldsurvey.app.capture.VoiceNotes(app, storage, repository)
     val markers = com.fieldsurvey.app.data.MarkerStore(app)
     val tracks = com.fieldsurvey.app.track.TrackStore(app)
