@@ -74,6 +74,9 @@ data class OverlayConfig(
     val showElevation: Boolean = false, val showRoll: Boolean = false,
     val showLatLon: Boolean = false, val showAltitude: Boolean = false, val showGpsAccuracy: Boolean = false, val showCompassAccuracy: Boolean = false,
     val showDateTime: Boolean = false, val showTitle: Boolean = false, val showNotes: Boolean = false, val showCalibrationNote: Boolean = false,
+    /** AR graphics burned into the saved copy (calculated from the record): compass tape, horizon, pitch ladder, pins, grid. */
+    val showHeadingTape: Boolean = false, val showHorizon: Boolean = false, val showPitchLadder: Boolean = false,
+    val showMarkerPins: Boolean = false, val showSkyPins: Boolean = false, val showGrid: Boolean = false,
     val northReference: NorthReference = NorthReference.TRUE,
     val coordinateMode: CoordMode = CoordMode.DECIMAL,
     val unitSystem: UnitSystem = UnitSystem.METRIC,
@@ -91,7 +94,8 @@ data class OverlayConfig(
     val fieldOrder: List<HudField> = emptyList(),
 ) {
     val isOriginal: Boolean get() = !(showCrosshair || showBearing || showCardinal || showNorthRef || showElevation || showRoll || showLatLon ||
-        showAltitude || showGpsAccuracy || showCompassAccuracy || showDateTime || showTitle || showNotes || showCalibrationNote)
+        showAltitude || showGpsAccuracy || showCompassAccuracy || showDateTime || showTitle || showNotes || showCalibrationNote ||
+        showHeadingTape || showHorizon || showPitchLadder || showMarkerPins || showSkyPins || showGrid)
 }
 
 object OverlayPresets {
@@ -102,7 +106,10 @@ object OverlayPresets {
     val DETAILED = OverlayConfig(name = "Detailed", showCrosshair = true, showBearing = true, showCardinal = true, showNorthRef = true, showElevation = true,
         showRoll = true, showLatLon = true, showAltitude = true, showGpsAccuracy = true, showCompassAccuracy = true, showDateTime = true,
         showTitle = true, showNotes = true, showCalibrationNote = true)
-    val ALL = listOf(ORIGINAL, MINIMAL, SURVEY, DETAILED)
+    /** Everything on: all text plus the full AR overlay. ORIGINAL is the other end (nothing). */
+    val FULL_AR = DETAILED.copy(name = "Full AR", showHeadingTape = true, showHorizon = true, showPitchLadder = true,
+        showMarkerPins = true, showSkyPins = true, showGrid = true)
+    val ALL = listOf(ORIGINAL, MINIMAL, SURVEY, DETAILED, FULL_AR)
 }
 
 object OverlayColors {
@@ -138,12 +145,14 @@ data class OverlayPlan(
     val placement: OverlayPlacement,
     val textColorArgb: Int, val backgroundArgb: Int?,
     val crosshair: CrosshairPlan?,
+    val graphics: OverlayGraphics? = null,
 ) {
-    val isEmpty: Boolean get() = lines.isEmpty() && crosshair == null
+    val isEmpty: Boolean get() = lines.isEmpty() && crosshair == null && graphics == null
 }
 
 object OverlayLayout {
-    fun compute(r: CaptureRecord, c: OverlayConfig, storedWidth: Int, storedHeight: Int, exifOrientation: Int): OverlayPlan {
+    fun compute(r: CaptureRecord, c0: OverlayConfig, storedWidth: Int, storedHeight: Int, exifOrientation: Int, extras: OverlayExtras = OverlayExtras()): OverlayPlan {
+        val c = HudElements.effective(r, c0)
         val (uw, uh) = ExifOrientation.uprightSize(storedWidth, storedHeight, exifOrientation)
         val short = min(uw, uh).toDouble()
         val textSize = max(12.0, short * c.textSizeFraction)
@@ -156,13 +165,14 @@ object OverlayLayout {
                 OverlayColors.withOpacity(c.crosshairColorArgb, 1.0))
         } else null
 
+        val (graphics, arNote) = OverlayAr.compute(r, c, uw, uh, extras)
         return OverlayPlan(
-            uprightWidth = uw, uprightHeight = uh, lines = lines(r, c),
+            uprightWidth = uw, uprightHeight = uh, lines = lines(r, c) + listOfNotNull(arNote),
             textSizePx = textSize, lineSpacingPx = textSize * 1.25, marginPx = margin, maxTextWidthPx = uw - 2 * margin,
             placement = c.placement,
             textColorArgb = OverlayColors.withOpacity(c.textColorArgb, c.textOpacity),
             backgroundArgb = if (c.backgroundShading) OverlayColors.withOpacity(0xFF000000.toInt(), c.backgroundOpacity) else null,
-            crosshair = cross,
+            crosshair = cross, graphics = graphics,
         )
     }
 
@@ -176,7 +186,8 @@ object OverlayLayout {
         }
     }
 
-    fun lines(r: CaptureRecord, c: OverlayConfig): List<String> {
+    fun lines(r: CaptureRecord, c0: OverlayConfig): List<String> {
+        val c = HudElements.effective(r, c0)
         val out = mutableListOf<String>()
         val o = r.orientation; val l = r.location
         for (f in HudOrder.resolve(r.user.hudOrder ?: c.fieldOrder)) when (f) {
@@ -256,6 +267,8 @@ object OverlayConfigJson {
         "crosshair_size_fraction" to JsonPrimitive(c.crosshairSizeFraction), "crosshair_color_argb" to JsonPrimitive(c.crosshairColorArgb),
         "crosshair_thickness_fraction" to JsonPrimitive(c.crosshairThicknessFraction),
         "field_order" to JsonArray(c.fieldOrder.map { JsonPrimitive(it.name) }),
+        "show_heading_tape" to b(c.showHeadingTape), "show_horizon" to b(c.showHorizon), "show_pitch_ladder" to b(c.showPitchLadder),
+        "show_marker_pins" to b(c.showMarkerPins), "show_sky_pins" to b(c.showSkyPins), "show_grid" to b(c.showGrid),
     ))
 
     private inline fun <reified E : Enum<E>> JsonObject.enum(k: String, d: E): E =
@@ -279,6 +292,9 @@ object OverlayConfigJson {
             placement = j.enum("placement", d.placement), backgroundShading = bool("background_shading", d.backgroundShading),
             backgroundOpacity = dbl("background_opacity", d.backgroundOpacity), crosshairSizeFraction = dbl("crosshair_size_fraction", d.crosshairSizeFraction),
             crosshairColorArgb = int("crosshair_color_argb", d.crosshairColorArgb), crosshairThicknessFraction = dbl("crosshair_thickness_fraction", d.crosshairThicknessFraction),
+            showHeadingTape = bool("show_heading_tape", d.showHeadingTape), showHorizon = bool("show_horizon", d.showHorizon),
+            showPitchLadder = bool("show_pitch_ladder", d.showPitchLadder), showMarkerPins = bool("show_marker_pins", d.showMarkerPins),
+            showSkyPins = bool("show_sky_pins", d.showSkyPins), showGrid = bool("show_grid", d.showGrid),
             fieldOrder = HudOrder.parse((j["field_order"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } ?: emptyList()),
         )
     }

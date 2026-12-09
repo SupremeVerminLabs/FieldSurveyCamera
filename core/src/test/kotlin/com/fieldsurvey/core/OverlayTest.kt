@@ -127,6 +127,6 @@ class OverlayTest {
         assertEquals(listOf(c), OverlayConfigJson.decodeList(OverlayConfigJson.encodeList(listOf(c))))
     }
     @Test fun presetsHaveDistinctStableNames() {
-        assertEquals(listOf("Original", "Minimal", "Survey", "Detailed"), OverlayPresets.ALL.map { it.name })
+        assertEquals(listOf("Original", "Minimal", "Survey", "Detailed", "Full AR"), OverlayPresets.ALL.map { it.name })
     }
 }

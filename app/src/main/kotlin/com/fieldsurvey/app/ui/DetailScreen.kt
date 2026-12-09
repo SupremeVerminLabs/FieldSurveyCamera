@@ -86,11 +86,14 @@ fun DetailScreen(c: AppContainer, record: CaptureRecord, onBack: () -> Unit, onR
     }
 
     val config = settings.displayed(settings.overlayByName(presetName))
-    val preview by produceState<android.graphics.Bitmap?>(null, record, presetName, overlayVersion) {
+    // the style as it applies to this photo (its own element set, if it has one)
+    val effective = com.fieldsurvey.core.HudElements.effective(record, config)
+    val markersNow by c.markers.markers.collectAsStateWithLifecycle()
+    val preview by produceState<android.graphics.Bitmap?>(null, record, presetName, overlayVersion, markersNow, settings.unitSystem) {
         value = withContext(Dispatchers.IO) {
             val f = c.storage.original(base)
-            if (config.isOriginal) ImageLoading.loadUpright(f, record.image.exifOrientation, 1600)
-            else OverlayRenderer.renderPreview(f, record, config, 1600)
+            if (effective.isOriginal) ImageLoading.loadUpright(f, record.image.exifOrientation, 1600)
+            else OverlayRenderer.renderPreview(f, record, config, 1600, c.overlays.extras())
         }
     }
 
@@ -125,7 +128,7 @@ fun DetailScreen(c: AppContainer, record: CaptureRecord, onBack: () -> Unit, onR
                     }
                 }
                 TextButton(
-                    enabled = !config.isOriginal,
+                    enabled = !effective.isOriginal,
                     onClick = {
                         scope.launch {
                             val r = withContext(Dispatchers.IO) { c.overlays.render(base, record, config) }
@@ -136,22 +139,38 @@ fun DetailScreen(c: AppContainer, record: CaptureRecord, onBack: () -> Unit, onR
                 ) { Text("Save HUD copy") }
             }
             Text("Preview is for viewing only. 'Save HUD copy' writes a new _HUD.jpg; the original image is never altered by overlays.", fontSize = 11.sp)
-            if (!config.isOriginal) {
-                var orderOpen by remember(record.captureId) { mutableStateOf(false) }
-                val custom = record.user.hudOrder != null
-                TextButton({ orderOpen = !orderOpen }, modifier = Modifier.testTag("hud_order_toggle")) {
-                    Text((if (orderOpen) "▾ " else "▸ ") + "HUD line order for this photo" + if (custom) " (custom)" else " (style default)")
+            run {
+                fun saveUser(msg: String, f: (com.fieldsurvey.core.UserSection) -> com.fieldsurvey.core.UserSection) = scope.launch {
+                    val cur = c.repository.find(record.captureId) ?: record
+                    runCatching { c.repository.save(cur.copy(user = f(cur.user))) }
+                        .onSuccess { status = msg }.onFailure { status = "Save failed: ${it.message}" }
                 }
-                if (orderOpen) {
-                    fun saveOrder(next: List<com.fieldsurvey.core.HudField>?) = scope.launch {
-                        val cur = c.repository.find(record.captureId) ?: record
-                        runCatching { c.repository.save(cur.copy(user = cur.user.copy(hudOrder = next))) }
-                            .onSuccess { status = if (next == null) "Line order back to the style default" else "Line order saved for this photo. Tap Save HUD copy to update its _HUD.jpg" }
-                            .onFailure { status = "Save failed: ${it.message}" }
+                val after = " Tap Save HUD copy to update its _HUD.jpg"
+                var elementsOpen by remember(record.captureId) { mutableStateOf(false) }
+                val ownElements = record.user.hudElements != null
+                TextButton({ elementsOpen = !elementsOpen }, modifier = Modifier.testTag("hud_elements_toggle")) {
+                    Text((if (elementsOpen) "▾ " else "▸ ") + "HUD elements for this photo" + if (ownElements) " (custom)" else " (from style $presetName)")
+                }
+                if (elementsOpen) {
+                    val current = record.user.hudElements ?: com.fieldsurvey.core.HudElements.of(config)
+                    HudElementsEditor(current) { next -> saveUser("HUD elements saved for this photo.$after") { it.copy(hudElements = next) } }
+                    if (ownElements) TextButton({ saveUser("HUD elements back to the style.$after") { it.copy(hudElements = null) } }) { Text("Use the style's elements") }
+                    Text("Compass tape, horizon, ladder and pins are calculated from this photo's saved bearing, elevation, roll, field of view, position and time, " +
+                        "with your current markers and AR range limits. Sun, Moon and planets are labelled (calc). The original image is never changed.", fontSize = 11.sp)
+                }
+                if (!effective.isOriginal) {
+                    var orderOpen by remember(record.captureId) { mutableStateOf(false) }
+                    val custom = record.user.hudOrder != null
+                    TextButton({ orderOpen = !orderOpen }, modifier = Modifier.testTag("hud_order_toggle")) {
+                        Text((if (orderOpen) "▾ " else "▸ ") + "HUD line order for this photo" + if (custom) " (custom)" else " (style default)")
                     }
-                    HudOrderEditor(record.user.hudOrder ?: config.fieldOrder, com.fieldsurvey.core.HudOrder.shownFields(config)) { saveOrder(it) }
-                    if (custom) TextButton({ saveOrder(null) }) { Text("Use the style's order") }
-                    Text("Stored in this photo's record as a display preference only; measurements are unchanged.", fontSize = 11.sp)
+                    if (orderOpen) {
+                        HudOrderEditor(record.user.hudOrder ?: config.fieldOrder, com.fieldsurvey.core.HudOrder.shownFields(effective)) { next ->
+                            saveUser("Line order saved for this photo.$after") { it.copy(hudOrder = next) }
+                        }
+                        if (custom) TextButton({ saveUser("Line order back to the style default.$after") { it.copy(hudOrder = null) } }) { Text("Use the style's order") }
+                        Text("Stored in this photo's record as a display preference only; measurements are unchanged.", fontSize = 11.sp)
+                    }
                 }
             }
             status?.let { Text(it, color = MaterialTheme.colorScheme.secondary, fontSize = 12.sp) }

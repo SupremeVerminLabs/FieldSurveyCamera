@@ -160,4 +160,8 @@ Easiest way to run this whole checklist: Settings › Guided hardware test (or c
 - [ ] Night mode on: Settings, Gallery, Markers, Map and dialogs are all dark red, not only the camera; brightness drops and comes back when turned off.
 - [ ] Gallery › photo › HUD line order for this photo: move Date to the top on one photo and GPS position to the top on another; each preview and each Save HUD copy follows its own order. "Use the style's order" puts it back.
 - [ ] Settings › Custom HUD styles › edit: change the line order; the live camera HUD follows it.
+- [ ] Gallery › photo › HUD elements for this photo › Maximum (full AR), with a marker in view and the Sun or Moon in frame: the preview shows compass tape, horizon, ladder, pins and grid; pins sit on the real objects (as well as the compass allowed at capture). Save HUD copy matches the preview.
+- [ ] Minimum (none): Save HUD copy says there is nothing to render. "Use the style's elements" goes back.
+- [ ] An old photo taken before this build (no field of view saved): Full AR shows the text plus a line "AR overlay unavailable: no field of view…", no wrong graphics.
+- [ ] Settings › Custom HUD styles › copy "Full AR" (mine): change elements, save, pick it as HUD style; Save HUD copy after a new shot follows it. Units stay as set in Settings.
 

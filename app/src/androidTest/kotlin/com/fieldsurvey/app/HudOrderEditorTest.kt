@@ -7,7 +7,9 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.fieldsurvey.app.ui.HudElementsEditor
 import com.fieldsurvey.app.ui.HudOrderEditor
+import com.fieldsurvey.core.HudElement
 import com.fieldsurvey.core.HudField
 import com.fieldsurvey.core.HudOrder
 import com.fieldsurvey.core.OverlayPresets
@@ -31,5 +33,16 @@ class HudOrderEditorTest {
         assertEquals(HudField.DATE_TIME, visible.first())
         assertTrue(visible.indexOf(HudField.LOCATION) == 1)
         compose.onNodeWithTag("hud_row_DATE_TIME").assertExists()
+    }
+
+    @Test fun minimumMaximumAndSingleTogglesChangeTheElementSet() {
+        var set by mutableStateOf(setOf(HudElement.BEARING))
+        compose.setContent { HudElementsEditor(set) { set = it } }
+        compose.onNodeWithTag("hud_max").performClick(); compose.waitForIdle()
+        assertEquals(HudElement.values().toSet(), set)
+        compose.onNodeWithTag("hud_el_SKY_PINS").performClick(); compose.waitForIdle()
+        assertTrue(HudElement.SKY_PINS !in set && set.size == HudElement.values().size - 1)
+        compose.onNodeWithTag("hud_min").performClick(); compose.waitForIdle()
+        assertTrue(set.isEmpty())
     }
 }

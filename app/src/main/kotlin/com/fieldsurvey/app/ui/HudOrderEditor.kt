@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -14,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fieldsurvey.core.HudElement
 import com.fieldsurvey.core.HudField
 import com.fieldsurvey.core.HudOrder
 
@@ -36,5 +39,30 @@ fun HudOrderEditor(order: List<HudField>, shown: Set<HudField>, onChange: (List<
             }
         }
         Text("Title and Notes only appear when the photo has them.", fontSize = 11.sp, color = MaterialTheme.colorScheme.secondary)
+    }
+}
+
+/**
+ * Every HUD element as a checkbox, text first then graphics, with one-tap Minimum (nothing) and Maximum (everything, full AR).
+ * Used for a single photo in the gallery and for a whole style in Settings.
+ */
+@Composable
+fun HudElementsEditor(current: Set<HudElement>, onChange: (Set<HudElement>) -> Unit) {
+    Column {
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            TextButton({ onChange(emptySet()) }, modifier = Modifier.testTag("hud_min")) { Text("Minimum (none)") }
+            TextButton({ onChange(HudElement.values().toSet()) }, modifier = Modifier.testTag("hud_max")) { Text("Maximum (full AR)") }
+        }
+        for ((title, graphic) in listOf("Text lines" to false, "Graphics (AR)" to true)) {
+            Text(title, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 4.dp))
+            HudElement.values().filter { it.graphic == graphic }.forEach { e ->
+                val on = e in current
+                Row(Modifier.fillMaxWidth().clickable { onChange(if (on) current - e else current + e) }.testTag("hud_el_${e.name}"),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(on, { onChange(if (it) current + e else current - e) })
+                    Text(e.label, fontSize = 14.sp)
+                }
+            }
+        }
     }
 }

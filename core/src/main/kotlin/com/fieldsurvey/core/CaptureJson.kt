@@ -82,7 +82,8 @@ object CaptureJson {
             "tags" to JsonArray(r.user.tags.map { JsonPrimitive(it) }), "voice_note_file" to s(r.user.voiceNoteFile),
             "group" to s(r.user.group), "group_angle_deg" to d(r.user.groupAngleDeg)).let { u ->
             // written only when set, so records without a custom order are byte-identical to before
-            r.user.hudOrder?.let { h -> JsonObject(u + ("hud_order" to JsonArray(h.map { JsonPrimitive(it.name) }))) } ?: u
+            val withOrder = r.user.hudOrder?.let { h -> JsonObject(u + ("hud_order" to JsonArray(h.map { JsonPrimitive(it.name) }))) } ?: u
+            r.user.hudElements?.let { e -> JsonObject(withOrder + ("hud_elements" to JsonArray(HudElement.values().filter { it in e }.map { JsonPrimitive(it.name) }))) } ?: withOrder
         },
         "target_estimate" to (r.target?.let { target(it) } ?: JsonNull),
         "point_estimates" to JsonArray(r.points.map { target(it) }),
@@ -167,7 +168,8 @@ object CaptureJson {
                     v.up("roll") ?: "UNAVAILABLE", v.up("true_bearing") ?: "UNAVAILABLE"),
                 user = UserSection(u.str("title"), u.str("notes"), u.str("project"),
                     (u["tags"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } ?: emptyList(), u.str("voice_note_file"), u.str("group"), u.dbl("group_angle_deg"),
-                    (u["hud_order"] as? JsonArray)?.let { a -> HudOrder.parse(a.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }) }),
+                    (u["hud_order"] as? JsonArray)?.let { a -> HudOrder.parse(a.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }) },
+                    (u["hud_elements"] as? JsonArray)?.let { a -> HudElements.parse(a.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }) }),
                 target = (j["target_estimate"] as? JsonObject)?.let { readTarget(it) },
                 points = (j["point_estimates"] as? JsonArray)?.mapNotNull { (it as? JsonObject)?.let { o -> readTarget(o) } } ?: emptyList(),
                 repeat = (j["repeat_of"] as? JsonObject)?.let { readRepeat(it) },

@@ -146,6 +146,8 @@ data class UserSection(
     val groupAngleDeg: Double? = null,
     /** This photo's own HUD line order (display only; changes no measurement). Null = use the HUD style's order. */
     val hudOrder: List<HudField>? = null,
+    /** This photo's own set of HUD elements (display only). Null = use the HUD style's switches. */
+    val hudElements: Set<HudElement>? = null,
 )
 
 /** Everything needed to build a record at capture time; produced by the Android layer, assembled by pure code. */
