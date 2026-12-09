@@ -87,9 +87,12 @@ class FirstRunGuideTest {
         launch("SETTINGS").use {
             waitForText("Capture")
             compose.onNodeWithTag("section_HUD tracking and extra items").performScrollTo().performClick()
-            compose.onNodeWithTag("tracking_FAST").performScrollTo().performClick()
+            // semantic click (not a coordinate tap): the chips sit in a horizontal scroller whose geometry shifts as the section opens
+            compose.onNodeWithTag("tracking_FAST").performScrollTo().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+            compose.waitUntil(5_000) { container.settings.current.hudTracking == com.fieldsurvey.core.HudTracking.FAST }
             assertEquals(com.fieldsurvey.core.HudTracking.FAST, container.settings.current.hudTracking)
             compose.onNodeWithTag("live_CLOCK").performScrollTo().performClick()
+            compose.waitUntil(5_000) { com.fieldsurvey.core.LiveHudItem.CLOCK in container.settings.current.liveHudItems }
             assertTrue(com.fieldsurvey.core.LiveHudItem.CLOCK in container.settings.current.liveHudItems)
             compose.onNodeWithTag("hud_coverage").assertExists()
         }
