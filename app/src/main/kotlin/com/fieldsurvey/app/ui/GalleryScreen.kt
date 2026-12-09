@@ -70,6 +70,7 @@ fun GalleryScreen(c: AppContainer, onBack: () -> Unit, onRepeat: (CaptureRecord)
     var sort by remember { mutableStateOf(SortMode.NEWEST) }
     var project by remember { mutableStateOf<String?>(null) }       // null = all projects
     var selected by remember { mutableStateOf(setOf<String>()) }
+    var featureDialog by remember { mutableStateOf(false) }
     var detailId by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { c.openPhotoRequest.value?.let { detailId = it; c.openPhotoRequest.value = null } }
     var showVideos by remember { mutableStateOf(false) }
@@ -148,6 +149,7 @@ fun GalleryScreen(c: AppContainer, onBack: () -> Unit, onRepeat: (CaptureRecord)
                             DropdownMenuItem(text = { Text("Share CSV") }, onClick = { exportMenu = false; exports.share(ExportKind.CSV, chosen, false) })
                         }
                     }
+                    TextButton({ featureDialog = true }) { Text("Feature…") }
                     TextButton({ confirmDelete = true }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
                 }
             }
@@ -176,6 +178,20 @@ fun GalleryScreen(c: AppContainer, onBack: () -> Unit, onRepeat: (CaptureRecord)
                         Text(summaryLine(r), fontSize = 11.sp)
                     }
                 }
+            }
+        }
+    }
+
+    if (featureDialog) {
+        val picked = snap.records.filter { it.captureId in selected }
+        FeaturePickerDialog(c, project, showRemove = picked.any { it.user.featureId != null }, onDismiss = { featureDialog = false }) { f ->
+            featureDialog = false
+            scope.launch {
+                picked.forEach { r ->
+                    val cur = c.repository.find(r.captureId) ?: r
+                    c.repository.save(if (f == null) com.fieldsurvey.core.Features.unassign(cur) else com.fieldsurvey.core.Features.assign(cur, f))
+                }
+                selected = emptySet()
             }
         }
     }

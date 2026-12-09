@@ -40,6 +40,7 @@ class AppContainer(val app: Application) {
     val updater = com.fieldsurvey.app.update.Updater(app) { runCatching { com.fieldsurvey.app.update.UpdateChannel.valueOf(settings.current.updateChannel) }.getOrDefault(com.fieldsurvey.app.update.UpdateChannel.ALPHA) }
     val voice = com.fieldsurvey.app.capture.VoiceNotes(app, storage, repository)
     val markers = com.fieldsurvey.app.data.MarkerStore(app)
+    val features = com.fieldsurvey.app.data.FeatureStore(app)
     init { overlays.extras = { com.fieldsurvey.core.OverlayExtras(markers.markers.value, settings.current.rangeLimits) } }
     val tracks = com.fieldsurvey.app.track.TrackStore(app)
     val video = com.fieldsurvey.app.capture.VideoSession(this)

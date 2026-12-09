@@ -112,3 +112,9 @@ a true bearing, else `magnetic`), `elevation_delta_deg`, `roll_delta_deg`, `hori
 the reference position to this one), `offset_uncertainty_m` (√(a²+b²) of the two fixes' accuracies), `equivalent_focal_delta_mm`.
 Any value that was unavailable is `null`; the three GPS offset values are also `null` when either photo's fix was last-known (stale). When this photo's calibration offsets change, the link stays but the three angle deltas
 are set to `null` (they were computed from the old corrected angles).
+
+## Feature grouping (optional, additive)
+`user.feature_id` and `user.feature_name` (written only when a photo is assigned to a feature; the name is a snapshot taken at assignment so the photo stays
+self-describing if `features.json` is lost). The feature itself (id, name, description, notes, optional position, historical references) lives in `features.json`
+in app storage, a JSON array read tolerantly (unknown keys ignored, entries without id or name skipped). Photos, visit days and measurements are derived from the
+sidecars, never copied into the feature. One feature per photo. Older readers ignore the keys.

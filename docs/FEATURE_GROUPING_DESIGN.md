@@ -1,6 +1,6 @@
 # Many photos of one feature: design (not implemented)
 
-Status: investigation and recommendation. The storage choice below needs your decision before any code.
+Status: approved (one feature per photo; a visit is the calendar day). Implemented so far: core model and tests, features store, assign/edit from photo details, gallery multi-select "Feature…". Not yet: map display and long-press create, ZIP inclusion of features.json, KMZ/CSV changes (export compatibility needs your say-so).
 
 ## The need
 Sites, mines and structures photographed many times over years: dozens of photos per feature, across visits, with notes, coordinates,

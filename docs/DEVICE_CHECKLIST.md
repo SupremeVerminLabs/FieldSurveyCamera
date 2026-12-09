@@ -201,3 +201,10 @@ Easiest way to run this whole checklist: Settings › Guided hardware test (or c
 - [ ] Photos taken before this version show "not recorded" and still open normally.
 - [ ] Location source per photo: details show "source" with GPS, a satellites-used-of-in-view count that looks plausible next to a GPS status app, the accuracy labelled as the receiver's estimate, and "not a mock location". Indoors with no fix it says no location was available.
 - [ ] Known distance: Settings > Crosshair coordinates on, open a photo of a landmark whose distance you know (map or rangefinder), Estimate > Known distance, enter it. The placed point lands near the landmark if the compass was good; the saved note says "user-entered". Compare horizontal vs slant for an uphill aim.
+
+## W. Features (many photos of one site)
+- [ ] Open a photo, "Assign to feature…", create "Test adit". The section shows "1 photo(s) over 1 visit day(s)".
+- [ ] In the gallery, long-press to select three photos, "Feature…", pick "Test adit": each photo's detail now shows it, with the right count.
+- [ ] Edit feature: add a description and a reference line ("Sheet 3 | https://example.org"); both show in every assigned photo's detail. Rename it: the photos still show the new name in the feature section.
+- [ ] Remove one photo from the feature: the count drops. Nothing else about the photo changes (bearing, elevation and position the same as before).
+- [ ] Close and reopen the app: assignments and the feature are still there.
