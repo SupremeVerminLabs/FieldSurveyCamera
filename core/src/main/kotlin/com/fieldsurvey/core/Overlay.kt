@@ -15,6 +15,57 @@ enum class NorthReference { TRUE, MAGNETIC }
 enum class CoordMode { DECIMAL, DMS, DDM, UTM, MGRS, MAIDENHEAD }
 enum class OverlayPlacement { TOP_LEFT, TOP_CENTER, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_CENTER, BOTTOM_RIGHT }
 
+/** One HUD text line. Declaration order is the default order. Names are stored in JSON: rename = migration. */
+enum class HudField(val label: String) {
+    TITLE("Title"), LOCATION("GPS position"), BEARING("Bearing"), ELEVATION("Elevation"), ROLL("Roll"), ALTITUDE("Altitude"),
+    GPS_ACCURACY("GPS accuracy"), COMPASS_ACCURACY("Compass accuracy"), DATE_TIME("Date and time"), CALIBRATION("Calibration note"), NOTES("Notes"),
+}
+
+/**
+ * Line order for the HUD. An order may be partial (only the fields someone moved): [resolve] puts those first and the rest after
+ * in the default order, so new fields added in later versions always appear. Order never changes WHICH fields show.
+ */
+object HudOrder {
+    fun resolve(partial: List<HudField>?): List<HudField> {
+        val seen = LinkedHashSet<HudField>()
+        partial?.forEach { seen += it }
+        HudField.values().forEach { seen += it }
+        return seen.toList()
+    }
+
+    /** Swap [f] with its neighbour ([delta] -1 = up, +1 = down); unchanged at either end. */
+    fun move(order: List<HudField>, f: HudField, delta: Int): List<HudField> = moveAmong(order, order, f, delta)
+
+    /** Like [move] but the neighbour is the next field in [visible], so moving past hidden fields takes one tap. */
+    fun moveAmong(order: List<HudField>, visible: Collection<HudField>, f: HudField, delta: Int): List<HudField> {
+        val full = resolve(order)
+        val shown = full.filter { it in visible || it == f }
+        val i = shown.indexOf(f); val j = i + delta
+        if (i < 0 || j < 0 || j >= shown.size) return full
+        val other = shown[j]
+        return full.toMutableList().also { val a = it.indexOf(f); val b = it.indexOf(other); it[a] = other; it[b] = f }
+    }
+
+    fun toTop(order: List<HudField>, f: HudField): List<HudField> = listOf(f) + resolve(order).filter { it != f }
+
+    /** Fields the style switches on (whether a line actually appears also depends on the photo, e.g. an empty title). */
+    fun shownFields(c: OverlayConfig): Set<HudField> = buildSet {
+        if (c.showTitle) add(HudField.TITLE)
+        if (c.showLatLon) add(HudField.LOCATION)
+        if (c.showBearing) add(HudField.BEARING)
+        if (c.showElevation) add(HudField.ELEVATION)
+        if (c.showRoll) add(HudField.ROLL)
+        if (c.showAltitude) add(HudField.ALTITUDE)
+        if (c.showGpsAccuracy) add(HudField.GPS_ACCURACY)
+        if (c.showCompassAccuracy) add(HudField.COMPASS_ACCURACY)
+        if (c.showDateTime) add(HudField.DATE_TIME)
+        if (c.showCalibrationNote) add(HudField.CALIBRATION)
+        if (c.showNotes) add(HudField.NOTES)
+    }
+
+    fun parse(names: List<String>): List<HudField> = names.mapNotNull { n -> HudField.values().firstOrNull { it.name == n } }.distinct()
+}
+
 /** What to draw and how. Size values are fractions of the upright image's SHORTER side so they scale with any resolution. */
 data class OverlayConfig(
     val name: String = "Custom",
@@ -36,6 +87,8 @@ data class OverlayConfig(
     val crosshairSizeFraction: Double = 0.06,
     val crosshairColorArgb: Int = 0xFFFFFF00.toInt(),
     val crosshairThicknessFraction: Double = 0.002,
+    /** Line order for this style; empty = default. A photo's own order (UserSection.hudOrder) overrides it. */
+    val fieldOrder: List<HudField> = emptyList(),
 ) {
     val isOriginal: Boolean get() = !(showCrosshair || showBearing || showCardinal || showNorthRef || showElevation || showRoll || showLatLon ||
         showAltitude || showGpsAccuracy || showCompassAccuracy || showDateTime || showTitle || showNotes || showCalibrationNote)
@@ -126,20 +179,22 @@ object OverlayLayout {
     fun lines(r: CaptureRecord, c: OverlayConfig): List<String> {
         val out = mutableListOf<String>()
         val o = r.orientation; val l = r.location
-        if (c.showTitle && !r.user.title.isNullOrBlank()) out += r.user.title!!
-        if (c.showLatLon) out += locationLine(r, c)
-        if (c.showBearing) out += bearingLine(r, c)
-        if (c.showElevation) out += "Elevation " + Units.formatElevation(o.elevationCorrectedDeg, c.gradeMode) + flag(r.validity.elevation)
-        if (c.showRoll) out += "Roll " + Units.formatElevation(o.rollCorrectedDeg, GradeMode.DEGREES) + flag(r.validity.roll)
-        if (c.showAltitude) out += altitudeLine(l, c)
-        if (c.showGpsAccuracy) out += "GPS accuracy " + (l.horizontalAccuracyM?.let { "±" + Units.formatLength(it, c.unitSystem) } ?: Units.NONE)
-        if (c.showCompassAccuracy) out += "Compass accuracy " + (o.sensorAccuracyLabel ?: Units.NONE)
-        if (c.showDateTime) out += dateTime(r)
-        if (c.showCalibrationNote && !r.calibration.offsets.isIdentity) {
-            val k = r.calibration.offsets
-            out += "Calibration: heading ${Units.formatElevation(k.headingDeg, GradeMode.DEGREES)}, elevation ${Units.formatElevation(k.elevationDeg, GradeMode.DEGREES)}, roll ${Units.formatElevation(k.rollDeg, GradeMode.DEGREES)}"
+        for (f in HudOrder.resolve(r.user.hudOrder ?: c.fieldOrder)) when (f) {
+            HudField.TITLE -> if (c.showTitle && !r.user.title.isNullOrBlank()) out += r.user.title!!
+            HudField.LOCATION -> if (c.showLatLon) out += locationLine(r, c)
+            HudField.BEARING -> if (c.showBearing) out += bearingLine(r, c)
+            HudField.ELEVATION -> if (c.showElevation) out += "Elevation " + Units.formatElevation(o.elevationCorrectedDeg, c.gradeMode) + flag(r.validity.elevation)
+            HudField.ROLL -> if (c.showRoll) out += "Roll " + Units.formatElevation(o.rollCorrectedDeg, GradeMode.DEGREES) + flag(r.validity.roll)
+            HudField.ALTITUDE -> if (c.showAltitude) out += altitudeLine(l, c)
+            HudField.GPS_ACCURACY -> if (c.showGpsAccuracy) out += "GPS accuracy " + (l.horizontalAccuracyM?.let { "±" + Units.formatLength(it, c.unitSystem) } ?: Units.NONE)
+            HudField.COMPASS_ACCURACY -> if (c.showCompassAccuracy) out += "Compass accuracy " + (o.sensorAccuracyLabel ?: Units.NONE)
+            HudField.DATE_TIME -> if (c.showDateTime) out += dateTime(r)
+            HudField.CALIBRATION -> if (c.showCalibrationNote && !r.calibration.offsets.isIdentity) {
+                val k = r.calibration.offsets
+                out += "Calibration: heading ${Units.formatElevation(k.headingDeg, GradeMode.DEGREES)}, elevation ${Units.formatElevation(k.elevationDeg, GradeMode.DEGREES)}, roll ${Units.formatElevation(k.rollDeg, GradeMode.DEGREES)}"
+            }
+            HudField.NOTES -> if (c.showNotes && !r.user.notes.isNullOrBlank()) out += r.user.notes!!.split('\n').filter { it.isNotBlank() }
         }
-        if (c.showNotes && !r.user.notes.isNullOrBlank()) out += r.user.notes!!.split('\n').filter { it.isNotBlank() }
         return out
     }
 
@@ -200,6 +255,7 @@ object OverlayConfigJson {
         "placement" to JsonPrimitive(c.placement.name), "background_shading" to b(c.backgroundShading), "background_opacity" to JsonPrimitive(c.backgroundOpacity),
         "crosshair_size_fraction" to JsonPrimitive(c.crosshairSizeFraction), "crosshair_color_argb" to JsonPrimitive(c.crosshairColorArgb),
         "crosshair_thickness_fraction" to JsonPrimitive(c.crosshairThicknessFraction),
+        "field_order" to JsonArray(c.fieldOrder.map { JsonPrimitive(it.name) }),
     ))
 
     private inline fun <reified E : Enum<E>> JsonObject.enum(k: String, d: E): E =
@@ -223,6 +279,7 @@ object OverlayConfigJson {
             placement = j.enum("placement", d.placement), backgroundShading = bool("background_shading", d.backgroundShading),
             backgroundOpacity = dbl("background_opacity", d.backgroundOpacity), crosshairSizeFraction = dbl("crosshair_size_fraction", d.crosshairSizeFraction),
             crosshairColorArgb = int("crosshair_color_argb", d.crosshairColorArgb), crosshairThicknessFraction = dbl("crosshair_thickness_fraction", d.crosshairThicknessFraction),
+            fieldOrder = HudOrder.parse((j["field_order"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } ?: emptyList()),
         )
     }
 

@@ -386,6 +386,8 @@ private fun OverlayEditorDialog(start: OverlayConfig, onDismiss: () -> Unit, onS
                 SwitchRow("Title", o.showTitle) { o = o.copy(showTitle = it) }
                 SwitchRow("Notes", o.showNotes) { o = o.copy(showNotes = it) }
                 SwitchRow("Calibration note", o.showCalibrationNote) { o = o.copy(showCalibrationNote = it) }
+                Text("Line order (photos can override it in the gallery)", fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+                HudOrderEditor(o.fieldOrder, com.fieldsurvey.core.HudOrder.shownFields(o)) { o = o.copy(fieldOrder = it) }
                 SwitchRow("Background shading", o.backgroundShading) { o = o.copy(backgroundShading = it) }
                 CycleRow("North reference", o.northReference.name) { o = o.copy(northReference = if (o.northReference == NorthReference.TRUE) NorthReference.MAGNETIC else NorthReference.TRUE) }
                 CycleRow("Coordinates", o.coordinateMode.name) { o = o.copy(coordinateMode = CoordMode.values()[(o.coordinateMode.ordinal + 1) % CoordMode.values().size]) }

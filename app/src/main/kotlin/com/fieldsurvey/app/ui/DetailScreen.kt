@@ -135,7 +135,25 @@ fun DetailScreen(c: AppContainer, record: CaptureRecord, onBack: () -> Unit, onR
                     },
                 ) { Text("Save HUD copy") }
             }
-            Text("Preview is for viewing only. 'Save HUD copy' writes a new _HUD.jpg; the original and its record are never altered by overlays.", fontSize = 11.sp)
+            Text("Preview is for viewing only. 'Save HUD copy' writes a new _HUD.jpg; the original image is never altered by overlays.", fontSize = 11.sp)
+            if (!config.isOriginal) {
+                var orderOpen by remember(record.captureId) { mutableStateOf(false) }
+                val custom = record.user.hudOrder != null
+                TextButton({ orderOpen = !orderOpen }, modifier = Modifier.testTag("hud_order_toggle")) {
+                    Text((if (orderOpen) "▾ " else "▸ ") + "HUD line order for this photo" + if (custom) " (custom)" else " (style default)")
+                }
+                if (orderOpen) {
+                    fun saveOrder(next: List<com.fieldsurvey.core.HudField>?) = scope.launch {
+                        val cur = c.repository.find(record.captureId) ?: record
+                        runCatching { c.repository.save(cur.copy(user = cur.user.copy(hudOrder = next))) }
+                            .onSuccess { status = if (next == null) "Line order back to the style default" else "Line order saved for this photo. Tap Save HUD copy to update its _HUD.jpg" }
+                            .onFailure { status = "Save failed: ${it.message}" }
+                    }
+                    HudOrderEditor(record.user.hudOrder ?: config.fieldOrder, com.fieldsurvey.core.HudOrder.shownFields(config)) { saveOrder(it) }
+                    if (custom) TextButton({ saveOrder(null) }) { Text("Use the style's order") }
+                    Text("Stored in this photo's record as a display preference only; measurements are unchanged.", fontSize = 11.sp)
+                }
+            }
             status?.let { Text(it, color = MaterialTheme.colorScheme.secondary, fontSize = 12.sp) }
 
             MeasurePanel(c, record, measureMode, { measureMode = it }, taps, onClear = { taps = emptyList() })
