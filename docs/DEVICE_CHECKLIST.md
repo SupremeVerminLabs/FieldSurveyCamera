@@ -156,7 +156,7 @@ Easiest way to run this whole checklist: Settings › Guided hardware test (or c
 - [ ] Long-press and tap in the black bars beside/above the live image: no focus ring, no AE/AF-L chip. Inside the image still works.
 - [ ] Point the camera past 80° up and down: the elevation gauge shows with the value and "roll n/a"; the normal ladder returns below 80°.
 - [ ] Repeat Photo › Guide to spot, then "Stop guide ✕" (or leave Repeat): the HUD arrow line goes away.
-- [ ] Lens chips: 0.6 → wide, 1× → main, 3× (not 2.9×) → telephoto. Drag the slider across 0.6 to 10: lens switches by itself, digital zoom between stops. Note any case where it differs (this is the verification still owed).
+- [ ] Lens chips: 0.6 → wide, 1× → main, 3× (not 2.9×) → telephoto. The small label above the zoom bar names the live lens ("wide 13 mm", "main 23 mm", "tele 69 mm"). Drag the slider slowly from 0.6 to 10 and note the zoom where the label changes. "lens not reported" means the phone hides it: then compare the picture instead (the tele view looks sharper at 3× than main at 2.9×).
 - [ ] Night mode on: Settings, Gallery, Markers, Map and dialogs are all dark red, not only the camera; brightness drops and comes back when turned off.
 - [ ] Gallery › photo › HUD line order for this photo: move Date to the top on one photo and GPS position to the top on another; each preview and each Save HUD copy follows its own order. "Use the style's order" puts it back.
 - [ ] Settings › Custom HUD styles › edit: change the line order; the live camera HUD follows it.
