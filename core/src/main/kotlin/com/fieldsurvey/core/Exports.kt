@@ -43,6 +43,9 @@ object CsvExport {
         // optional crosshair target ESTIMATE (empty when none was computed)
         "tags", "voice_note", "group", "group_angle_deg",
         "target_method", "target_latitude", "target_longitude", "target_altitude_msl_m", "target_range_m", "target_uncertainty_m",
+        // lens and field of view (appended so existing column positions are unchanged); fov_method: calibrated/calculated/estimated/unknown
+        "lens_type", "lens_selection", "physical_camera_id", "native_magnification", "digital_zoom", "effective_zoom", "equivalent_focal_mm",
+        "hfov_deg", "vfov_deg", "fov_method",
     )
 
     private fun esc(s: String?): String {
@@ -64,6 +67,12 @@ object CsvExport {
                 r.user.tags.joinToString(";").ifEmpty { null }, r.user.voiceNoteFile, r.user.group, plain(r.user.groupAngleDeg),
                 r.target?.method?.name?.lowercase(), plain(r.target?.latitude), plain(r.target?.longitude), plain(r.target?.altitudeMslM),
                 plain(r.target?.horizontalRangeM), plain(r.target?.uncertaintyM),
+                r.camera.optics?.calculated?.lensType?.lowercase(), r.camera.optics?.requested?.selectionMode,
+                r.camera.optics?.let { it.reported.activePhysicalCameraId ?: it.requested.physicalCameraId } ?: r.camera.physicalCameraId,
+                plain(r.camera.optics?.calculated?.nativeMagnification), plain(r.camera.optics?.calculated?.digitalZoom),
+                plain(r.camera.optics?.calculated?.effectiveMagnification), plain(r.camera.optics?.calculated?.equivalentFocalMm ?: r.camera.equivalentFocalMm),
+                plain(r.camera.horizontalFovDeg), plain(r.camera.verticalFovDeg),
+                (r.camera.optics?.calculated?.fov?.method?.name ?: if (r.camera.horizontalFovDeg != null) "ESTIMATED" else null)?.lowercase(),
             )
             check(cols.size == COLUMNS.size)
             sb.append(cols.joinToString(",") { esc(it) }).append("\r\n")

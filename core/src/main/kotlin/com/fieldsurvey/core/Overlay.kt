@@ -18,7 +18,7 @@ enum class OverlayPlacement { TOP_LEFT, TOP_CENTER, TOP_RIGHT, BOTTOM_LEFT, BOTT
 /** One HUD text line. Declaration order is the default order. Names are stored in JSON: rename = migration. */
 enum class HudField(val label: String) {
     TITLE("Title"), LOCATION("GPS position"), BEARING("Bearing"), ELEVATION("Elevation"), ROLL("Roll"), ALTITUDE("Altitude"),
-    GPS_ACCURACY("GPS accuracy"), COMPASS_ACCURACY("Compass accuracy"), DATE_TIME("Date and time"), CALIBRATION("Calibration note"), NOTES("Notes"),
+    GPS_ACCURACY("GPS accuracy"), COMPASS_ACCURACY("Compass accuracy"), DATE_TIME("Date and time"), CALIBRATION("Calibration note"), NOTES("Notes"), LENS("Lens, zoom, FOV"),
 }
 
 /**
@@ -61,6 +61,7 @@ object HudOrder {
         if (c.showDateTime) add(HudField.DATE_TIME)
         if (c.showCalibrationNote) add(HudField.CALIBRATION)
         if (c.showNotes) add(HudField.NOTES)
+        if (c.showLens) add(HudField.LENS)
     }
 
     fun parse(names: List<String>): List<HudField> = names.mapNotNull { n -> HudField.values().firstOrNull { it.name == n } }.distinct()
@@ -77,6 +78,8 @@ data class OverlayConfig(
     /** AR graphics burned into the saved copy (calculated from the record): compass tape, horizon, pitch ladder, pins, grid. */
     val showHeadingTape: Boolean = false, val showHorizon: Boolean = false, val showPitchLadder: Boolean = false,
     val showMarkerPins: Boolean = false, val showSkyPins: Boolean = false, val showGrid: Boolean = false,
+    /** Optional line: lens, effective zoom and horizontal field of view. */
+    val showLens: Boolean = false,
     val northReference: NorthReference = NorthReference.TRUE,
     val coordinateMode: CoordMode = CoordMode.DECIMAL,
     val unitSystem: UnitSystem = UnitSystem.METRIC,
@@ -95,7 +98,7 @@ data class OverlayConfig(
 ) {
     val isOriginal: Boolean get() = !(showCrosshair || showBearing || showCardinal || showNorthRef || showElevation || showRoll || showLatLon ||
         showAltitude || showGpsAccuracy || showCompassAccuracy || showDateTime || showTitle || showNotes || showCalibrationNote ||
-        showHeadingTape || showHorizon || showPitchLadder || showMarkerPins || showSkyPins || showGrid)
+        showHeadingTape || showHorizon || showPitchLadder || showMarkerPins || showSkyPins || showGrid || showLens)
 }
 
 object OverlayPresets {
@@ -108,7 +111,7 @@ object OverlayPresets {
         showTitle = true, showNotes = true, showCalibrationNote = true)
     /** Everything on: all text plus the full AR overlay. ORIGINAL is the other end (nothing). */
     val FULL_AR = DETAILED.copy(name = "Full AR", showHeadingTape = true, showHorizon = true, showPitchLadder = true,
-        showMarkerPins = true, showSkyPins = true, showGrid = true)
+        showMarkerPins = true, showSkyPins = true, showGrid = true, showLens = true)
     val ALL = listOf(ORIGINAL, MINIMAL, SURVEY, DETAILED, FULL_AR)
 }
 
@@ -205,8 +208,24 @@ object OverlayLayout {
                 out += "Calibration: heading ${Units.formatElevation(k.headingDeg, GradeMode.DEGREES)}, elevation ${Units.formatElevation(k.elevationDeg, GradeMode.DEGREES)}, roll ${Units.formatElevation(k.rollDeg, GradeMode.DEGREES)}"
             }
             HudField.NOTES -> if (c.showNotes && !r.user.notes.isNullOrBlank()) out += r.user.notes!!.split('\n').filter { it.isNotBlank() }
+            HudField.LENS -> if (c.showLens) lensLine(r)?.let { out += it }
         }
         return out
+    }
+
+    /** e.g. "Lens telephoto 3.0x, zoom 3.0x, HFOV 24.8°"; "(est.)" marks an estimated field of view. Null when nothing is known. */
+    fun lensLine(r: CaptureRecord): String? {
+        val k = r.camera.optics?.calculated
+        val type = k?.lensType?.takeIf { it != "UNKNOWN" }?.lowercase() ?: r.camera.lensLabel
+        val parts = listOfNotNull(
+            type?.let { t -> "Lens $t" + (k?.nativeMagnification?.let { " " + LensCatalog.label(it) } ?: "") },
+            (k?.effectiveMagnification ?: r.camera.zoomRatio)?.let { String.format(java.util.Locale.ROOT, "zoom %.1fx", it) },
+            r.camera.horizontalFovDeg?.let { h ->
+                val m = k?.fov?.method ?: FovMethod.ESTIMATED
+                String.format(java.util.Locale.ROOT, "HFOV %.1f°", h) + if (m == FovMethod.ESTIMATED) " (est.)" else ""
+            },
+        )
+        return if (parts.isEmpty()) null else parts.joinToString(", ")
     }
 
     private fun flag(validity: String) = when (validity) { "STALE" -> " (stale)"; "ESTIMATED" -> " (est.)"; else -> "" }
@@ -269,6 +288,7 @@ object OverlayConfigJson {
         "field_order" to JsonArray(c.fieldOrder.map { JsonPrimitive(it.name) }),
         "show_heading_tape" to b(c.showHeadingTape), "show_horizon" to b(c.showHorizon), "show_pitch_ladder" to b(c.showPitchLadder),
         "show_marker_pins" to b(c.showMarkerPins), "show_sky_pins" to b(c.showSkyPins), "show_grid" to b(c.showGrid),
+        "show_lens" to b(c.showLens),
     ))
 
     private inline fun <reified E : Enum<E>> JsonObject.enum(k: String, d: E): E =
@@ -294,7 +314,7 @@ object OverlayConfigJson {
             crosshairColorArgb = int("crosshair_color_argb", d.crosshairColorArgb), crosshairThicknessFraction = dbl("crosshair_thickness_fraction", d.crosshairThicknessFraction),
             showHeadingTape = bool("show_heading_tape", d.showHeadingTape), showHorizon = bool("show_horizon", d.showHorizon),
             showPitchLadder = bool("show_pitch_ladder", d.showPitchLadder), showMarkerPins = bool("show_marker_pins", d.showMarkerPins),
-            showSkyPins = bool("show_sky_pins", d.showSkyPins), showGrid = bool("show_grid", d.showGrid),
+            showSkyPins = bool("show_sky_pins", d.showSkyPins), showGrid = bool("show_grid", d.showGrid), showLens = bool("show_lens", d.showLens),
             fieldOrder = HudOrder.parse((j["field_order"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } ?: emptyList()),
         )
     }

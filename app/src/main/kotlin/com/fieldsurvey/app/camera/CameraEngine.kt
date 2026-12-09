@@ -38,7 +38,10 @@ import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
 import com.fieldsurvey.app.data.DiagnosticLog
+import com.fieldsurvey.core.LensAccess
+import com.fieldsurvey.core.LensCatalog
 import com.fieldsurvey.core.LensMath
+import com.fieldsurvey.core.LensOption
 import com.fieldsurvey.core.LensRole
 import com.fieldsurvey.core.LensSpec
 import com.fieldsurvey.core.PixelSize
@@ -58,6 +61,11 @@ data class CaptureResultInfo(
     val sensorTimestampNs: Long,
     val exposureTimeNs: Long?, val iso: Int?, val fNumber: Double?, val focalLengthMm: Double?,
     val physicalCameraId: String?, val focusDistanceDiopters: Float?,
+    val zoomRatio: Double? = null, val cropRegion: List<Int>? = null,
+    val intrinsics: List<Double>? = null, val distortion: List<Double>? = null,
+    val opticalStabilization: String? = null, val videoStabilization: String? = null, val distortionCorrection: String? = null,
+    /** Per-physical-lens results, keyed by physical camera id (only for streams from physical lenses, or when the HAL adds them). */
+    val physical: Map<String, PhysicalResultInfo> = emptyMap(),
 )
 
 /** Camera settings in force for one capture (written into the record). */
@@ -80,6 +88,8 @@ class CapturedFrame(
     val settings: FrameCameraSettings,
     /** Sensor long/short side ratio of the camera that took the frame (for crop-aware field of view). */
     val sensorAspect: Double?,
+    /** Lens selection and zoom the app requested when the shutter was pressed. */
+    val request: CaptureRequestInfo? = null,
 )
 
 /** One rear camera CameraX can open, with the facts the UI and records need. */
@@ -106,7 +116,8 @@ class CameraLens(
     var label: String = "camera $id"
 }
 
-enum class ZoomMode { LOGICAL, SWITCHED, MANUAL_LENS }
+/** LOGICAL / SWITCHED = multi-lens automatic; MANUAL_LENS = a separately openable camera locked; PHYSICAL_LOCK = one physical lens of a logical camera locked. */
+enum class ZoomMode { LOGICAL, SWITCHED, MANUAL_LENS, PHYSICAL_LOCK }
 
 data class ZoomChip(val label: String, val zoom: Double)
 
@@ -134,6 +145,16 @@ data class EngineState(
     val focusLocked: Boolean = false,
     val resolution: SizeOption? = null,
     val error: String? = null,
+    /** Lens buttons for this phone, widest first (empty until the cameras are known). */
+    val lensOptions: List<LensOption> = emptyList(),
+    /** cameraId of the locked lens button, or null for Multi-Lens. */
+    val selectedLens: String? = null,
+    /** A lens change is in progress: the shutter is held until the new camera delivers frames (so photos never get the wrong lens metadata). */
+    val transitioning: Boolean = false,
+    /** For a locked physical lens: true = the camera reports that lens, false = it reports another, null = it does not say. */
+    val lensConfirmed: Boolean? = null,
+    /** One-off message for the user (e.g. a lens this phone does not allow). */
+    val notice: String? = null,
 )
 
 class CameraEngine(private val context: Context) {
@@ -179,6 +200,17 @@ class CameraEngine(private val context: Context) {
     private var mainLens: CameraLens? = null
     private var currentLens: CameraLens? = null
     private var pendingDigital: Double = 1.0
+    val probe = OpticsProbe(cameraManager)
+    /** Physical lens of a logical camera locked by its button (PHYSICAL_LOCK); null otherwise. */
+    private var physicalLock: LensOption? = null
+    private val capsPrefs = context.getSharedPreferences("camera_caps", Context.MODE_PRIVATE)
+    /** Physical lens ids this phone refused or ignored; hidden from the lens buttons. Kept per device model. */
+    private val unsupportedPhysical: MutableSet<String> = (capsPrefs.getStringSet("unsupported_physical_" + android.os.Build.MODEL, emptySet()) ?: emptySet()).toMutableSet()
+    @Volatile private var resultsSinceBind = 0
+    /** True from a (re)bind until the new camera is confirmed streaming; results are only inspected while it is open. */
+    @Volatile private var transitionOpen = false
+    @Volatile private var bindGeneration = 0
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
     @Volatile var cameraId: String? = null; private set
     @Volatile var timestampSourceRealtime: Boolean = false; private set
@@ -245,9 +277,23 @@ class CameraEngine(private val context: Context) {
                 else ZoomPlanner(distinct.map { it.spec }, main.spec)
         }
         _lenses.value = list
+        rebuildCatalog()
         DiagnosticLog.add("Cameras: " + list.joinToString { "${it.id}:${it.label} ${String.format(Locale.ROOT, "%.0f", it.spec.equivalentFocalMm)}mm zoom ${it.spec.minZoomRatio}-${it.spec.maxZoomRatio}" +
             (if (it.logicalMulti) " logical${it.physicalIds}" else "") })
     }
+
+    private fun rebuildCatalog() {
+        val main = mainLens ?: return
+        val options = try {
+            LensCatalog.build(probe.descriptors(_lenses.value.map { it.id }.toSet()), main.id)
+                .filterNot { it.access == LensAccess.PHYSICAL_STREAM && it.cameraId in unsupportedPhysical }
+        } catch (e: Exception) { DiagnosticLog.add("Lens catalog failed: ${e.message}"); emptyList() }
+        _state.value = _state.value.copy(lensOptions = options)
+        DiagnosticLog.add("Lens buttons: " + options.joinToString { "${it.label}=${it.cameraId}(${it.access})" }.ifEmpty { "none" })
+    }
+
+    /** Full capabilities report (Settings › Diagnostics). */
+    fun capabilitiesReport(): String = probe.report(_lenses.value.map { it.id }.toSet(), _state.value.lensOptions, mainLens?.id, unsupportedPhysical)
 
     @OptIn(ExperimentalCamera2Interop::class)
     private fun describe(info: CameraInfo): CameraLens {
@@ -294,6 +340,7 @@ class CameraEngine(private val context: Context) {
     }
 
     private fun modeNow(): ZoomMode = when {
+        physicalLock != null -> ZoomMode.PHYSICAL_LOCK
         manualLensId != null -> ZoomMode.MANUAL_LENS
         planner != null -> ZoomMode.SWITCHED
         else -> ZoomMode.LOGICAL
@@ -303,6 +350,7 @@ class CameraEngine(private val context: Context) {
         if (recording != null) { DiagnosticLog.add("Rebind skipped: a video is recording"); return }
         val lens = when (modeNow()) {
             ZoomMode.MANUAL_LENS -> _lenses.value.firstOrNull { it.id == manualLensId } ?: mainLens
+            ZoomMode.PHYSICAL_LOCK -> _lenses.value.firstOrNull { it.id == physicalLock?.openId } ?: mainLens
             ZoomMode.SWITCHED -> currentLens ?: mainLens
             ZoomMode.LOGICAL -> mainLens
         }
@@ -339,13 +387,17 @@ class CameraEngine(private val context: Context) {
                 .setTargetRotation(captureRotation)
                 .setFlashMode(flashMode)
             Camera2Interop.Extender(captureBuilder).setSessionCaptureCallback(resultCallback)
+            // Physical lens lock: every bound use case streams from the same physical lens (CameraX requires one id for all)
+            val lockId = physicalLock?.physicalId
+            if (lockId != null) Camera2Interop.Extender(captureBuilder).setPhysicalCameraId(lockId)
             val capture = captureBuilder.build()
 
-            val prev = Preview.Builder()
+            val prevBuilder = Preview.Builder()
                 .setResolutionSelector(ResolutionSelector.Builder().setAspectRatioStrategy(
                     if (is16x9(chosen)) AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY else AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY).build())
                 .setTargetRotation(previewRotation)
-                .build()
+            if (lockId != null) Camera2Interop.Extender(prevBuilder).setPhysicalCameraId(lockId)
+            val prev = prevBuilder.build()
             prev.setSurfaceProvider(view.surfaceProvider)
 
             p.unbindAll()
@@ -354,7 +406,9 @@ class CameraEngine(private val context: Context) {
                     .setQualitySelector(androidx.camera.video.QualitySelector.from(androidx.camera.video.Quality.FHD,
                         androidx.camera.video.FallbackStrategy.lowerQualityOrHigherThan(androidx.camera.video.Quality.SD)))
                     .build()
-                val vc = androidx.camera.video.VideoCapture.Builder(recorder).setTargetRotation(captureRotation).build()
+                val vcb = androidx.camera.video.VideoCapture.Builder(recorder).setTargetRotation(captureRotation)
+                if (lockId != null) Camera2Interop.Extender(vcb).setPhysicalCameraId(lockId)
+                val vc = vcb.build()
                 videoCapture = vc; imageCapture = null
                 p.bindToLifecycle(o, lens.info.cameraSelector, prev, vc)
             } else {
@@ -372,11 +426,20 @@ class CameraEngine(private val context: Context) {
                 else -> "other(${lens.timestampSource})"
             }
             applyPro()
-            cam.cameraControl.setZoomRatio(pendingDigital.coerceIn(lens.spec.minZoomRatio, lens.spec.maxZoomRatio.coerceAtLeast(1.0)).toFloat())
+            // a locked physical lens stays at its native field of view: no logical zoom ratio is sent
+            if (lockId == null) cam.cameraControl.setZoomRatio(pendingDigital.coerceIn(lens.spec.minZoomRatio, lens.spec.maxZoomRatio.coerceAtLeast(1.0)).toFloat())
+            beginTransition()
             publishState(lens, chosen)
             DiagnosticLog.add("Camera bound: id=${lens.id} (${lens.label}), size=${chosen?.label ?: "auto"}, timestampSource=$timestampSourceLabel, mode=${modeNow()}")
         } catch (e: Exception) {
             DiagnosticLog.add("Camera bind failed: ${e.message}")
+            physicalLock?.let { bad ->
+                // this phone will not stream from that physical lens: hide it and go back to multi-lens zoom
+                markUnsupported(bad, "bind failed: ${e.message}")
+                physicalLock = null; pendingDigital = 1.0
+                bindCurrent(onError)
+                return
+            }
             _freezeFrame.value = null
             _state.value = _state.value.copy(bound = false, error = e.message ?: e.javaClass.simpleName)
             onError(e.message ?: e.javaClass.simpleName)
@@ -404,9 +467,16 @@ class CameraEngine(private val context: Context) {
                 minZ = base * lens.spec.minZoomRatio; maxZ = base * lens.spec.maxZoomRatio.coerceAtLeast(1.0)
                 chips = listOf(ZoomChip(chipLabel(base), base))
             }
+            ZoomMode.PHYSICAL_LOCK -> {
+                // native field of view only: digital zoom on a physical stream is not reliable across phones, so the slider is off
+                val base = physicalLock?.magnification ?: 1.0
+                minZ = base; maxZ = base; chips = emptyList()
+            }
         }
-        _state.value = _state.value.copy(bound = true, mode = mode, lensId = lens.id, lensLabel = lens.label, minZoom = minZ, maxZoom = maxZ,
-            chips = chips, resolution = size, error = null, focusLocked = false, zoom = effectiveZoom(lens, pendingDigital))
+        val selected = physicalLock?.cameraId ?: manualLensId?.let { id -> _state.value.lensOptions.firstOrNull { it.cameraId == id && it.access == LensAccess.DIRECT }?.cameraId }
+        _state.value = _state.value.copy(bound = true, mode = mode, lensId = lens.id, lensLabel = physicalLock?.let { "${it.label} ${it.type.name.lowercase()} (locked)" } ?: lens.label,
+            minZoom = minZ, maxZoom = maxZ, chips = chips, resolution = size, error = null, focusLocked = false, zoom = effectiveZoom(lens, pendingDigital),
+            selectedLens = selected, lensConfirmed = null)
     }
 
     /**
@@ -431,12 +501,17 @@ class CameraEngine(private val context: Context) {
                 val mainEquiv = lens.physicalEquivMm.minByOrNull { abs(it - lens.spec.equivalentFocalMm) }
                 LensRole.label(lastResult?.physicalCameraId?.let { lens.physicalEquivById[it] }, mainEquiv)
             }
+            ZoomMode.PHYSICAL_LOCK -> physicalLock?.let { o ->
+                val tag = when (_state.value.lensConfirmed) { true -> "locked, confirmed"; false -> "NOT the requested lens"; null -> "locked, not confirmed by phone" }
+                "${o.type.name.lowercase()} ${o.label} ($tag)"
+            }
             else -> LensRole.label(lens.spec.equivalentFocalMm, (mainLens ?: lens).spec.equivalentFocalMm)
         }
     }
 
     private fun effectiveZoom(lens: CameraLens, digital: Double): Double = when (modeNow()) {
         ZoomMode.LOGICAL -> digital
+        ZoomMode.PHYSICAL_LOCK -> physicalLock?.magnification ?: 1.0
         else -> (lens.spec.equivalentFocalMm / (mainLens ?: lens).spec.equivalentFocalMm) * digital
     }
 
@@ -448,6 +523,7 @@ class CameraEngine(private val context: Context) {
         val st = _state.value
         val z = requested.coerceIn(st.minZoom, st.maxZoom)
         when (modeNow()) {
+            ZoomMode.PHYSICAL_LOCK -> return          // native field of view only
             ZoomMode.LOGICAL -> { cam.cameraControl.setZoomRatio(z.toFloat()); pendingDigital = z; _state.value = st.copy(zoom = z) }
             ZoomMode.MANUAL_LENS -> {
                 val base = effectiveZoom(lens, 1.0)
@@ -482,6 +558,7 @@ class CameraEngine(private val context: Context) {
     /** null = automatic lens handover; an id = use only that camera (manual lens choice). */
     fun lockLens(id: String?) {
         if (recording != null) return
+        physicalLock = null
         manualLensId = id
         pendingDigital = 1.0
         currentLens = null
@@ -489,6 +566,112 @@ class CameraEngine(private val context: Context) {
         bindCurrent()
     }
     val lockedLensId: String? get() = manualLensId
+
+    /**
+     * Lens buttons. null = Multi-Lens (automatic handover). A lens = lock that physical camera at its native field of view
+     * (opened directly when the phone exposes it, else as a physical stream of the logical camera). Pressing the selected lens
+     * again resets its digital zoom.
+     */
+    fun selectLens(option: LensOption?) {
+        if (recording != null) return
+        val st = _state.value
+        if (option == null) {
+            if (physicalLock == null && manualLensId == null) return
+            physicalLock = null; manualLensId = null; pendingDigital = 1.0; currentLens = null
+            _freezeFrame.value = try { previewView?.bitmap } catch (e: Exception) { null }
+            bindCurrent(); return
+        }
+        if (st.selectedLens == option.cameraId) {
+            if (option.access == LensAccess.DIRECT) setZoom(option.magnification)   // back to native, no digital zoom
+            return
+        }
+        if (option.access == LensAccess.DIRECT) { lockLens(option.cameraId); return }
+        manualLensId = null; physicalLock = option; pendingDigital = 1.0; currentLens = null
+        _freezeFrame.value = try { previewView?.bitmap } catch (e: Exception) { null }
+        bindCurrent()
+    }
+
+    fun clearNotice() { _state.value = _state.value.copy(notice = null) }
+
+    /** Diagnostics: show lenses hidden after a failure again (for example after a system update). */
+    fun resetHiddenLenses() {
+        unsupportedPhysical.clear()
+        capsPrefs.edit().remove("unsupported_physical_" + android.os.Build.MODEL).apply()
+        rebuildCatalog()
+    }
+    val hiddenLensCount: Int get() = unsupportedPhysical.size
+
+    private fun markUnsupported(o: LensOption, why: String) {
+        DiagnosticLog.add("Physical lens ${o.cameraId} (${o.label}) not usable on this phone: $why")
+        unsupportedPhysical += o.cameraId
+        capsPrefs.edit().putStringSet("unsupported_physical_" + android.os.Build.MODEL, unsupportedPhysical.toSet()).apply()
+        _state.value = _state.value.copy(notice = "This phone does not let apps lock the ${o.label} lens; using Multi-Lens zoom", selectedLens = null)
+        rebuildCatalog()
+    }
+
+    /** Hold the shutter until the newly bound camera has delivered frames (or 2.5 s pass, for phones that never send results). */
+    private fun beginTransition() {
+        val gen = ++bindGeneration
+        resultsSinceBind = 0
+        transitionOpen = true
+        _state.value = _state.value.copy(transitioning = true)
+        mainHandler.postDelayed({
+            if (gen != bindGeneration || !transitionOpen) return@postDelayed
+            transitionOpen = false
+            val lock = physicalLock
+            if (lock != null && resultsSinceBind == 0) {
+                // no frames at all from the physical stream: the phone does not support it
+                markUnsupported(lock, "no frames within 2.5 s")
+                physicalLock = null; pendingDigital = 1.0; currentLens = null
+                bindCurrent(); return@postDelayed
+            }
+            DiagnosticLog.add("Lens change: camera results did not confirm the lens within 2.5 s; shutter released")
+            _state.value = _state.value.copy(transitioning = false)
+        }, 2500)
+    }
+
+    /** Called for each preview/still result on the camera thread while a lens change is open. */
+    private fun onResultForTransition(info: CaptureResultInfo) {
+        if (!transitionOpen) return
+        val n = ++resultsSinceBind
+        val lock = physicalLock
+        val gen = bindGeneration
+        if (lock == null) {
+            if (n >= 3) { transitionOpen = false; mainHandler.post { if (gen == bindGeneration) _state.value = _state.value.copy(transitioning = false) } }
+            return
+        }
+        val want = lock.physicalId
+        // a physical-stream result for the requested lens confirms it; the logical "active physical id" alone may describe the
+        // logical stream's own choice, so a different id is reported as "not confirmed" (and recorded), never silently trusted
+        val confirmed = when {
+            want != null && (want in info.physical || info.physicalCameraId == want) -> true
+            info.physicalCameraId != null -> false
+            else -> null
+        }
+        if (confirmed == true || n >= 10) {
+            transitionOpen = false
+            mainHandler.post {
+                if (gen != bindGeneration || physicalLock?.cameraId != lock.cameraId) return@post
+                if (confirmed == false) DiagnosticLog.add("Physical lens ${lock.cameraId} locked but the camera reports lens ${info.physicalCameraId}")
+                _state.value = _state.value.copy(transitioning = false, lensConfirmed = confirmed)
+            }
+        }
+    }
+
+    /** What the app requested for the photo about to be taken. */
+    private fun requestInfo(): CaptureRequestInfo = CaptureRequestInfo(
+        openCameraId = cameraId,
+        selectionMode = when (modeNow()) {
+            ZoomMode.PHYSICAL_LOCK, ZoomMode.MANUAL_LENS -> "physical_lens_locked"
+            else -> if (_state.value.lensOptions.size <= 1) "single_camera" else "multi_lens_auto"
+        },
+        requestedPhysicalId = physicalLock?.physicalId,
+        requestedZoom = when (modeNow()) {
+            ZoomMode.PHYSICAL_LOCK -> null
+            ZoomMode.LOGICAL -> camera?.cameraInfo?.zoomState?.value?.zoomRatio?.toDouble()
+            else -> _state.value.zoom
+        },
+    )
 
     /** 35 mm-equivalent focal length of the main lens at 1× (the reference for effective zoom), once the cameras are known. */
     val mainEquivalentFocalMm: Double? get() = mainLens?.spec?.equivalentFocalMm
@@ -636,6 +819,8 @@ class CameraEngine(private val context: Context) {
     @SuppressLint("UnsafeOptInUsageError")
     fun takePicture(onFrame: (CapturedFrame) -> Unit, onFailure: (String) -> Unit) {
         val capture = imageCapture ?: return onFailure(if (videoMode) "Switch off video mode to take photos" else "Camera is not ready")
+        if (_state.value.transitioning) return onFailure("Camera is switching lenses; try again in a moment")
+        val request = requestInfo()
         val pressNs = SystemClock.elapsedRealtimeNanos()
         val pressWallMs = System.currentTimeMillis()
         val zoomAtPress = camera?.cameraInfo?.zoomState?.value?.zoomRatio?.toDouble()
@@ -670,6 +855,7 @@ class CameraEngine(private val context: Context) {
                         sensorOrientationDeg = sensorOrientationDeg,
                         settings = settings,
                         sensorAspect = currentLens?.spec?.let { maxOf(it.sensorWidthMm, it.sensorHeightMm) / minOf(it.sensorWidthMm, it.sensorHeightMm) },
+                        request = request,
                     )
                 } catch (e: Exception) {
                     onFailure("Capture processing failed: ${e.message}")
@@ -697,8 +883,23 @@ class CameraEngine(private val context: Context) {
                 focalLengthMm = result.get(CaptureResult.LENS_FOCAL_LENGTH)?.toDouble(),
                 physicalCameraId = result.get(CaptureResult.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID),
                 focusDistanceDiopters = result.get(CaptureResult.LENS_FOCUS_DISTANCE),
+                zoomRatio = result.get(CaptureResult.CONTROL_ZOOM_RATIO)?.toDouble(),
+                cropRegion = result.get(CaptureResult.SCALER_CROP_REGION)?.let { listOf(it.left, it.top, it.width(), it.height()) },
+                intrinsics = result.get(CaptureResult.LENS_INTRINSIC_CALIBRATION)?.map { it.toDouble() },
+                distortion = result.get(CaptureResult.LENS_DISTORTION)?.map { it.toDouble() },
+                opticalStabilization = result.get(CaptureResult.LENS_OPTICAL_STABILIZATION_MODE)?.let { if (it == CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_ON) "ON" else "OFF" },
+                videoStabilization = result.get(CaptureResult.CONTROL_VIDEO_STABILIZATION_MODE)?.let { when (it) { 0 -> "OFF"; 1 -> "ON"; 2 -> "PREVIEW_STABILIZATION"; else -> "mode $it" } },
+                distortionCorrection = result.get(CaptureResult.DISTORTION_CORRECTION_MODE)?.let { when (it) { 0 -> "OFF"; 1 -> "FAST"; 2 -> "HIGH_QUALITY"; else -> "mode $it" } },
+                physical = try {
+                    result.physicalCameraTotalResults.mapValues { (_, p) ->
+                        PhysicalResultInfo(p.get(CaptureResult.LENS_FOCAL_LENGTH)?.toDouble(), p.get(CaptureResult.CONTROL_ZOOM_RATIO)?.toDouble(),
+                            p.get(CaptureResult.SCALER_CROP_REGION)?.let { listOf(it.left, it.top, it.width(), it.height()) },
+                            p.get(CaptureResult.LENS_INTRINSIC_CALIBRATION)?.map { it.toDouble() }, p.get(CaptureResult.LENS_DISTORTION)?.map { it.toDouble() })
+                    }
+                } catch (e: Exception) { emptyMap() },
             )
             lastResult = info
+            onResultForTransition(info)
             synchronized(results) {
                 results.addLast(info)
                 while (results.size > 240) results.removeFirst()

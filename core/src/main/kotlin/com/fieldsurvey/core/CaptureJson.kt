@@ -72,7 +72,10 @@ object CaptureJson {
             "lens_label" to s(r.camera.lensLabel), "equivalent_focal_mm" to d(r.camera.equivalentFocalMm), "exposure_mode" to s(r.camera.exposureMode),
             "focus_mode" to s(r.camera.focusMode), "focus_distance_diopters" to d(r.camera.focusDistanceDiopters),
             "white_balance" to s(r.camera.whiteBalance), "flash_mode" to s(r.camera.flashMode), "capture_mode" to s(r.camera.captureMode),
-            "horizontal_fov_deg" to d(r.camera.horizontalFovDeg), "vertical_fov_deg" to d(r.camera.verticalFovDeg)),
+            "horizontal_fov_deg" to d(r.camera.horizontalFovDeg), "vertical_fov_deg" to d(r.camera.verticalFovDeg)).let { cam ->
+            // written only when known, so records without it are unchanged
+            r.camera.optics?.let { JsonObject(cam + ("optics" to OpticsJson.encode(it))) } ?: cam
+        },
         "image" to obj("width_px" to i(r.image.widthPx), "height_px" to i(r.image.heightPx), "exif_orientation" to i(r.image.exifOrientation),
             "upright_width_px" to i(r.image.uprightWidthPx), "upright_height_px" to i(r.image.uprightHeightPx),
             "size_bytes" to l(r.image.sizeBytes), "requested_resolution" to s(r.image.requestedResolution), "mime" to s("image/jpeg")),
@@ -162,7 +165,7 @@ object CaptureJson {
                 camera = CameraSection(cam.str("camera_id"), cam.str("lens_facing"), cam.str("physical_camera_id"), cam.dbl("focal_length_mm"),
                     cam.dbl("zoom_ratio"), cam.int("sensor_orientation_deg"), cam.dbl("exposure_time_s"), cam.int("iso"), cam.dbl("f_number"),
                     cam.str("lens_label"), cam.dbl("equivalent_focal_mm"), cam.str("exposure_mode"), cam.str("focus_mode"), cam.dbl("focus_distance_diopters"),
-                    cam.str("white_balance"), cam.str("flash_mode"), cam.str("capture_mode"), cam.dbl("horizontal_fov_deg"), cam.dbl("vertical_fov_deg")),
+                    cam.str("white_balance"), cam.str("flash_mode"), cam.str("capture_mode"), cam.dbl("horizontal_fov_deg"), cam.dbl("vertical_fov_deg"), OpticsJson.decode(cam["optics"])),
                 image = ImageSection(img.int("width_px") ?: 0, img.int("height_px") ?: 0, img.int("exif_orientation") ?: 1, img.lng("size_bytes"), img.str("requested_resolution")),
                 validity = ValiditySection(v.up("location") ?: "UNAVAILABLE", v.up("bearing") ?: "UNAVAILABLE", v.up("elevation") ?: "UNAVAILABLE",
                     v.up("roll") ?: "UNAVAILABLE", v.up("true_bearing") ?: "UNAVAILABLE"),

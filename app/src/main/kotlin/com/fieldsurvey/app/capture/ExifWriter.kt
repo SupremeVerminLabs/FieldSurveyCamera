@@ -46,6 +46,15 @@ object ExifWriter {
         exif.setAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL, record.time.utcOffset)
         exif.setAttribute(ExifInterface.TAG_OFFSET_TIME_DIGITIZED, record.time.utcOffset)
         exif.setAttribute(ExifInterface.TAG_SOFTWARE, appLabel)
+        // Lens/zoom: standard tags only, and only where the camera did not already write them (its own values are kept)
+        record.camera.optics?.calculated?.let { k ->
+            if (exif.getAttribute(ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM) == null)
+                k.equivalentFocalMm?.let { exif.setAttribute(ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM, Math.round(it).toString()) }
+            if (exif.getAttribute(ExifInterface.TAG_DIGITAL_ZOOM_RATIO) == null)
+                k.digitalZoom?.let { exif.setAttribute(ExifInterface.TAG_DIGITAL_ZOOM_RATIO, "${Math.round(it * 1000)}/1000") }
+        }
+        if (exif.getAttribute(ExifInterface.TAG_FOCAL_LENGTH) == null)
+            record.camera.focalLengthMm?.let { exif.setAttribute(ExifInterface.TAG_FOCAL_LENGTH, "${Math.round(it * 1000)}/1000") }
         record.user.title?.takeIf { it.isNotBlank() }?.let { exif.setAttribute(ExifInterface.TAG_IMAGE_DESCRIPTION, it) }
 
         val l = record.location

@@ -124,6 +124,8 @@ data class CameraSection(
     /** Angle of view across the UPRIGHT image's width / height at the zoom used (from the equivalent focal length). */
     val horizontalFovDeg: Double? = null,
     val verticalFovDeg: Double? = null,
+    /** Full lens / zoom / field-of-view metadata (requested, reported, sensor, calculated). Null in records from older builds. */
+    val optics: CameraOptics? = null,
 )
 
 data class ImageSection(

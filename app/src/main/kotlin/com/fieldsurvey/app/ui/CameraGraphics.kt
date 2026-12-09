@@ -38,6 +38,8 @@ object HudColors {
     val Good get() = if (night) R2 else Color(0xFF8BE0A0)
     val Horizon get() = if (night) R2 else Color(0xCC6EE7FF)
     val Pin get() = if (night) R1 else Color(0xFFFF6EC7)
+    /** Buttons, icons and labels in the camera control area (white by day, dim red at night). */
+    val Control get() = if (night) R1 else Color(0xFFF2F5F2)
     val Panel = Color(0x8C000000)
     val PanelStrong = Color(0xCC0B0F0B)
     val Shadow = Color(0xAA000000)
