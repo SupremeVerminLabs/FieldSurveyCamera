@@ -165,3 +165,15 @@ Easiest way to run this whole checklist: Settings › Guided hardware test (or c
 - [ ] An old photo taken before this build (no field of view saved): Full AR shows the text plus a line "AR overlay unavailable: no field of view…", no wrong graphics.
 - [ ] Settings › Custom HUD styles › copy "Full AR" (mine): change elements, save, pick it as HUD style; Save HUD copy after a new shot follows it. Units stay as set in Settings.
 
+## T. Lens buttons, lens metadata and field of view (details: docs/LENS_AND_FOV.md)
+- [ ] Settings › Diagnostics › Camera capabilities report › Share; send it back.
+- [ ] Lens row shows Multi-Lens plus one button per real rear lens, widest first (S22+: 0.6x, 1.0x, 3.0x). No depth/macro buttons.
+- [ ] Tap 3.0x: preview switches, "Switching lens…" shows briefly and the shutter waits; the readout says confirmed or not confirmed. The slider is hidden. Tap 3.0x again: nothing changes.
+- [ ] Tap Multi-Lens: the slider and automatic hand-over return.
+- [ ] A lens the phone refuses disappears with a message; Diagnostics › Show hidden lenses brings it back.
+- [ ] Each photo: gallery › Camera and lens shows lens, selection, digital and effective zoom, FOV and accuracy; the details list requested / reported / sensor / calculated.
+- [ ] Wall test per lens: measured FOV vs shown within about 1°.
+- [ ] Portrait vs landscape and 16:9 vs 4:3 give the expected FOV swap and crop.
+- [ ] CSV export has the new lens columns; an old photo shows FOV "Estimated (older record)".
+- [ ] Night mode: camera buttons red, video button black with red ▶ / ■.
+

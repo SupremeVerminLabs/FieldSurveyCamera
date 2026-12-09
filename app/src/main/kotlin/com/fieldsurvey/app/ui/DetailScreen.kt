@@ -182,6 +182,7 @@ fun DetailScreen(c: AppContainer, record: CaptureRecord, onBack: () -> Unit, onR
                 scope.launch { detailScroll.animateScrollTo(0) }
             }
             TagsAndVoice(c, record, requestMic)
+            CameraInfoPanel(record)
             ViewDiagram(record)
             Text(RecordText.describe(record), fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 14.sp)
             TextButton({

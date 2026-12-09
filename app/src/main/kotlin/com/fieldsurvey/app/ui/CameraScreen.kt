@@ -49,6 +49,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -131,6 +132,8 @@ fun CameraScreen(
     var captureHud by remember { mutableStateOf(HudState.EMPTY) }
     var frozenLines by remember { mutableStateOf<List<String>?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
+    // engine notices (e.g. a lens this phone will not let apps lock) become a normal on-screen message
+    LaunchedEffect(st.notice) { st.notice?.let { message = it; c.engine.clearNotice() } }
     var busy by remember { mutableStateOf(false) }
     var countdown by remember { mutableIntStateOf(0) }
     var shutterFlash by remember { mutableStateOf(false) }
@@ -427,11 +430,11 @@ fun CameraScreen(
                 focusPoint = focusPoint, focusLocked = st.focusLocked,
                 pins = pins + listOfNotNull(refPin), night = settings.nightMode,
             )
-            if (shutterFlash) Box(Modifier.fillMaxSize().background(Color(0x55FFFFFF)))
-            if (countdown > 0) Text("$countdown", color = Color.White, fontSize = 96.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center))
+            if (shutterFlash) Box(Modifier.fillMaxSize().background(if (HudColors.night) Color(0x44FF2020) else Color(0x55FFFFFF)))
+            if (countdown > 0) Text("$countdown", color = HudColors.Control, fontSize = 96.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center))
         } else {
             Column(Modifier.align(Alignment.Center).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Camera permission is required to take survey photos.", color = Color.White)
+                Text("Camera permission is required to take survey photos.", color = HudColors.Control)
                 Button(onClick = requestPermissions, modifier = Modifier.padding(top = 12.dp)) { Text("Grant permission") }
             }
         }
@@ -514,7 +517,7 @@ fun CameraScreen(
             }
         }
         val pro_: @Composable () -> Unit = { if (proOpen) ProPanel(c, c.engine.current, lenses, pro, evIndex, onEv = { evIndex = it; c.engine.setExposureIndex(it) }, onClose = { proOpen = false }) }
-        val zoom: @Composable () -> Unit = { ZoomBar(st, zoomSlider, activeLens, onToggleSlider = { zoomSlider = !zoomSlider }) { c.engine.setZoom(it) } }
+        val zoom: @Composable () -> Unit = { ZoomBar(st, zoomSlider, activeLens, onToggleSlider = { zoomSlider = !zoomSlider }, onLens = { c.engine.selectLens(it) }) { c.engine.setZoom(it) } }
         val toggles: @Composable (Boolean) -> Unit = { vertical ->
             if (tagsOpen) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
                 settings.quickTags.forEach { t ->
@@ -557,9 +560,9 @@ fun CameraScreen(
                 onTest = onTest, onTracks = onTracks, onMap = onMap,
             )
         }
-        val shutterButton: @Composable () -> Unit = { ShutterButton(enabled = st.bound && !busy && countdown == 0, busy = busy, video = videoMode, recording = recordingVideo, onClick = { shutter() }) }
+        val shutterButton: @Composable () -> Unit = { ShutterButton(enabled = st.bound && !busy && countdown == 0 && !st.transitioning, busy = busy, video = videoMode, recording = recordingVideo, onClick = { shutter() }) }
         val galleryButton: @Composable () -> Unit = { GalleryButton(thumb, onGallery) }
-        val settingsButton: @Composable () -> Unit = { RoundIconButton(onSettings) { GearIcon(Color.White) } }
+        val settingsButton: @Composable () -> Unit = { RoundIconButton(onSettings) { GearIcon(HudColors.Control) } }
 
         if (!landscape) {
             Column(Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -649,7 +652,7 @@ private fun Banner(text: String, color: Color) {
 
 @Composable
 private fun Chip(text: String, active: Boolean = false, warn: Boolean = false, onClick: (() -> Unit)? = null) {
-    val fg = when { warn -> HudColors.Warn; active -> Color.Black; else -> Color.White }
+    val fg = when { warn -> HudColors.Warn; active -> Color.Black; else -> HudColors.Control }
     val bg = when { active -> HudColors.Accent; else -> HudColors.Panel }
     Text(text, color = fg, fontSize = 12.sp, fontWeight = FontWeight.Medium,
         modifier = Modifier.padding(2.dp).clip(RoundedCornerShape(14.dp)).background(bg)
@@ -665,26 +668,45 @@ private fun StatusChips(st: EngineState, pro: ProSettings, s: AppSettings, onLen
         if (!pro.isAuto) Chip("PRO", warn = true, onClick = onLens)
         if (st.focusLocked) Chip("AE/AF-L", warn = true)
         if (s.timerSeconds > 0) Chip("${s.timerSeconds}s timer")
-        if (st.mode == ZoomMode.MANUAL_LENS) Chip("lens locked", warn = true, onClick = onLens)
+        if (st.mode == ZoomMode.MANUAL_LENS || st.mode == ZoomMode.PHYSICAL_LOCK) Chip("lens locked", warn = true, onClick = onLens)
     }
 }
 
 @Composable
-private fun ZoomBar(st: EngineState, sliderOpen: Boolean, activeLens: String?, onToggleSlider: () -> Unit, onZoom: (Double) -> Unit) {
+private fun ZoomBar(st: EngineState, sliderOpen: Boolean, activeLens: String?, onToggleSlider: () -> Unit, onLens: (com.fieldsurvey.core.LensOption?) -> Unit = {}, onZoom: (Double) -> Unit) {
+    val locked = st.selectedLens != null
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        // [ Multi-Lens ] [ 0.6x ] [ 1.0x ] [ 3.0x ]: one button per real rear lens, generated from this phone's cameras
+        if (st.lensOptions.size >= 2) Row(Modifier.padding(bottom = 4.dp).background(HudColors.Panel, RoundedCornerShape(20.dp)).padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            val autoOn = !locked
+            Text("Multi-Lens", color = if (autoOn) Color.Black else HudColors.Control, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(3.dp).clip(RoundedCornerShape(16.dp)).background(if (autoOn) HudColors.Accent else Color.Transparent)
+                    .clickable { onLens(null) }.testTag("lens_auto").padding(horizontal = 10.dp, vertical = 8.dp))
+            st.lensOptions.forEach { o ->
+                val on = st.selectedLens == o.cameraId
+                Text((if (on) "🔒 " else "") + o.label, color = if (on) Color.Black else HudColors.Control, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(3.dp).clip(RoundedCornerShape(16.dp)).background(if (on) HudColors.Accent else Color.Transparent)
+                        .clickable { onLens(o) }.testTag("lens_${o.cameraId}").padding(horizontal = 10.dp, vertical = 8.dp))
+            }
+        }
+        if (st.transitioning) Text("Switching lens…", color = HudColors.Warn, fontSize = 11.sp)
+        if (st.mode == com.fieldsurvey.app.camera.ZoomMode.PHYSICAL_LOCK && st.lensConfirmed == false)
+            Text("⚠ phone reports a different lens than the one locked", color = HudColors.Warn, fontSize = 11.sp)
         // which physical lens is live, so lens hand-offs (wide / main / tele) can be checked while zooming
         activeLens?.let { Text(it, color = HudColors.Text, fontSize = 11.sp, fontFamily = FontFamily.Monospace,
             modifier = Modifier.padding(bottom = 2.dp).background(HudColors.Panel, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 2.dp)) }
-        if (sliderOpen && st.maxZoom > st.minZoom) {
+        if (sliderOpen && st.maxZoom > st.minZoom && st.mode != com.fieldsurvey.app.camera.ZoomMode.PHYSICAL_LOCK) {
             // logarithmic so 0.6x-1x and 10x-30x get comparable travel
             val lo = ln(st.minZoom); val hi = ln(st.maxZoom)
             Slider(((ln(st.zoom) - lo) / (hi - lo)).toFloat().coerceIn(0f, 1f), { t -> onZoom(Math.exp(lo + t * (hi - lo))) },
                 modifier = Modifier.padding(horizontal = 32.dp).fillMaxWidth())
         }
         Row(Modifier.background(HudColors.Panel, RoundedCornerShape(20.dp)).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            st.chips.forEach { chip ->
+            // with lens buttons shown, the zoom-stop chips would duplicate them; keep only the readout (tap = slider)
+            if (st.lensOptions.size < 2) st.chips.forEach { chip ->
                 val active = kotlin.math.abs(st.zoom - chip.zoom) < 0.05
-                Text(chip.label, color = if (active) Color.Black else Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                Text(chip.label, color = if (active) Color.Black else HudColors.Control, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(3.dp).size(40.dp).clip(CircleShape).background(if (active) HudColors.Accent else Color.Transparent)
                         .clickable { onZoom(chip.zoom) }.padding(top = 10.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             }
@@ -738,21 +760,34 @@ private fun QuickToggles(
 
 @Composable
 private fun ShutterButton(enabled: Boolean, busy: Boolean, video: Boolean, recording: Boolean, onClick: () -> Unit) {
-    val fill = when { !enabled -> Color(0xFF8A8A8A); video -> Color(0xFFE53935); else -> Color.White }
+    val night = HudColors.night
+    // Night mode keeps dark adaptation: no white or bright red discs. Video becomes a black button with a red play/stop glyph.
+    val fill = when {
+        !enabled -> if (night) Color(0xFF301010) else Color(0xFF8A8A8A)
+        video && night -> Color.Black
+        video -> Color(0xFFE53935)
+        night -> Color(0xFF6A1010)
+        else -> Color.White
+    }
     val desc = when { video && recording -> "Stop recording"; video -> "Start video"; else -> "Take photo" }
+    val glyphShape = video && night
     Box(Modifier.semantics { role = Role.Button; contentDescription = desc; if (busy) stateDescription = "Saving"; if (!enabled) disabled() }
-        .size(78.dp).border(4.dp, Color.White, CircleShape).padding(if (recording) 20.dp else 7.dp).clip(if (recording) RoundedCornerShape(6.dp) else CircleShape)
+        .size(78.dp).border(4.dp, HudColors.Control, CircleShape).padding(if (recording && !glyphShape) 20.dp else 7.dp)
+        .clip(if (recording && !glyphShape) RoundedCornerShape(6.dp) else CircleShape)
         .background(fill).clickable(enabled = enabled, onClick = onClick), contentAlignment = Alignment.Center) {
-        if (busy) Text("…", color = Color.Black, fontSize = 22.sp)
+        when {
+            busy -> Text("…", color = if (night) HudColors.Control else Color.Black, fontSize = 22.sp)
+            glyphShape -> Text(if (recording) "■" else "▶", color = HudColors.Control, fontSize = if (recording) 26.sp else 30.sp)
+        }
     }
 }
 
 @Composable
 private fun GalleryButton(thumb: Bitmap?, onClick: () -> Unit) {
-    Box(Modifier.semantics { role = Role.Button; contentDescription = "Open gallery" }.size(54.dp).clip(RoundedCornerShape(10.dp)).border(2.dp, Color.White, RoundedCornerShape(10.dp)).background(HudColors.Panel).clickable(onClick = onClick),
+    Box(Modifier.semantics { role = Role.Button; contentDescription = "Open gallery" }.size(54.dp).clip(RoundedCornerShape(10.dp)).border(2.dp, HudColors.Control, RoundedCornerShape(10.dp)).background(HudColors.Panel).clickable(onClick = onClick),
         contentAlignment = Alignment.Center) {
         if (thumb != null) Image(thumb.asImageBitmap(), "Gallery", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        else GalleryIcon(Color.White)
+        else GalleryIcon(HudColors.Control)
     }
 }
 
@@ -813,7 +848,7 @@ private fun ProPanel(
                 val min = lens?.minFocusDiopters ?: 0f
                 if (min <= 0f) Text("This camera has fixed focus.", color = Color.LightGray, fontSize = 12.sp) else {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Focus ${focusLabel(pro.focusDiopters)}", color = Color.White, modifier = Modifier.weight(1f))
+                        Text("Focus ${focusLabel(pro.focusDiopters)}", color = HudColors.Control, modifier = Modifier.weight(1f))
                         Chip("∞", active = pro.focusDiopters == 0f) { c.engine.setPro(pro.copy(focusDiopters = 0f)) }
                         Chip("Auto", active = pro.focusDiopters == null) { c.engine.setPro(pro.copy(focusDiopters = null)) }
                     }
@@ -845,7 +880,7 @@ private fun ProPanel(
 @Composable
 private fun ValueRow(label: String, onAuto: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = Color.White, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
+        Text(label, color = HudColors.Control, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
         Chip("Auto", onClick = onAuto)
     }
 }

@@ -358,11 +358,31 @@ private fun DiagnosticsTab(c: AppContainer) {
             delay(1500)
         }
     }
+    var caps by remember { mutableStateOf<String?>(null) }
     Column(Modifier.verticalScroll(rememberScrollState())) {
         TextButton({
             (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("diagnostics", text))
             Toast.makeText(ctx, "Diagnostics copied", Toast.LENGTH_SHORT).show()
         }) { Text("Copy as text") }
+        // every rear camera (including lenses hidden inside a logical camera) and which lens buttons the app offers; for checking a phone
+        TextButton({ caps = if (caps == null) c.engine.capabilitiesReport() else null }) { Text(if (caps == null) "Camera capabilities report" else "Hide camera capabilities report") }
+        caps?.let { report ->
+            Row {
+                TextButton({
+                    ctx.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                        type = "text/plain"; putExtra(android.content.Intent.EXTRA_SUBJECT, "Camera capabilities ${android.os.Build.MODEL}"); putExtra(android.content.Intent.EXTRA_TEXT, report)
+                    }, "Share camera report"))
+                }) { Text("Share") }
+                TextButton({
+                    (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("camera capabilities", report))
+                    Toast.makeText(ctx, "Camera report copied", Toast.LENGTH_SHORT).show()
+                }) { Text("Copy") }
+            }
+            Text(report, fontFamily = FontFamily.Monospace, fontSize = 10.sp, lineHeight = 13.sp)
+        }
+        if (c.engine.hiddenLensCount > 0) TextButton({ c.engine.resetHiddenLenses(); Toast.makeText(ctx, "Hidden lenses will be offered again", Toast.LENGTH_SHORT).show() }) {
+            Text("Show ${c.engine.hiddenLensCount} hidden lens button(s) again")
+        }
         Text(text, fontFamily = FontFamily.Monospace, fontSize = 10.sp, lineHeight = 13.sp)
     }
 }

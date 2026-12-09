@@ -168,6 +168,28 @@ class CapturePipeline(
             )
         )
 
+        // Equivalent focal length: the engine's lens model × digital zoom. Under a logical multi-camera the HAL may have switched the
+        // physical lens; CameraX's zoom ratio is defined relative to the logical camera's 1x, so the product is still the effective
+        // focal length. The per-capture LENS_FOCAL_LENGTH is recorded separately (camera.focalLengthMm) for cross-checking.
+        frame.settings.equivalentFocalMm?.let { eq ->
+            val (h, v) = com.fieldsurvey.core.ViewGeometry.fovForImage(eq, record.image.uprightWidthPx, record.image.uprightHeightPx, frame.sensorAspect)
+            record = record.copy(camera = record.camera.copy(horizontalFovDeg = h, verticalFovDeg = v))
+        }
+        // Full lens / zoom / FOV metadata from THIS still's capture result. When it yields a field of view, it replaces the
+        // estimate above (same fields, so measuring, AR overlays and exports use the better value).
+        frame.request?.let { req ->
+            try {
+                val optics = engine.probe.buildOptics(req, camResult, frame.widthPx, frame.heightPx, finalOrientation, engine.state.value.lensOptions)
+                val f = optics.calculated.fov
+                record = record.copy(camera = record.camera.copy(optics = optics,
+                    horizontalFovDeg = f?.horizontalDeg?.takeIf { f.method != com.fieldsurvey.core.FovMethod.UNKNOWN } ?: record.camera.horizontalFovDeg,
+                    verticalFovDeg = f?.verticalDeg?.takeIf { f.method != com.fieldsurvey.core.FovMethod.UNKNOWN } ?: record.camera.verticalFovDeg))
+            } catch (e: Exception) {
+                DiagnosticLog.add("Lens metadata failed for $base: ${e.message}")
+                warnings += "Lens/field-of-view metadata could not be assembled (${e.message})"
+            }
+        }
+
         // ---- 8. EXIF (best effort; failure does not lose the photo) ---------------------------------------------------
         try {
             val after = ExifWriter.write(part.path, record, "${appInfo.name} ${appInfo.version}", if (existing == null) finalOrientation else null)
@@ -177,13 +199,6 @@ class CapturePipeline(
             DiagnosticLog.add("EXIF write failed for $base: ${e.message}")
         }
         record = record.copy(image = record.image.copy(sizeBytes = part.length()), user = record.user.copy(tags = tags, group = group?.first, groupAngleDeg = group?.second))
-        // Equivalent focal length: the engine's lens model × digital zoom. Under a logical multi-camera the HAL may have switched the
-        // physical lens; CameraX's zoom ratio is defined relative to the logical camera's 1x, so the product is still the effective
-        // focal length. The per-capture LENS_FOCAL_LENGTH is recorded separately (camera.focalLengthMm) for cross-checking.
-        frame.settings.equivalentFocalMm?.let { eq ->
-            val (h, v) = com.fieldsurvey.core.ViewGeometry.fovForImage(eq, record.image.uprightWidthPx, record.image.uprightHeightPx, frame.sensorAspect)
-            record = record.copy(camera = record.camera.copy(horizontalFovDeg = h, verticalFovDeg = v))
-        }
         // Repeat Photo: link to the reference and record how closely the sensors say it matched (visual alignment only)
         if (reference != null) record = record.copy(repeat = com.fieldsurvey.core.RepeatPhoto.compare(reference, record))
 

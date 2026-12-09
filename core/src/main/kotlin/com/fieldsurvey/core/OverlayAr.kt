@@ -10,7 +10,7 @@ import kotlin.math.tan
 enum class HudElement(val label: String, val graphic: Boolean = false) {
     TITLE("Title"), LOCATION("GPS position"), BEARING("Bearing"), CARDINAL("Bearing: cardinal (N, NE…)"), NORTH_REF("Bearing: north reference"),
     ELEVATION("Elevation angle"), ROLL("Roll"), ALTITUDE("Altitude"), GPS_ACCURACY("GPS accuracy"), COMPASS_ACCURACY("Compass accuracy"),
-    DATE_TIME("Date and time"), CALIBRATION("Calibration note"), NOTES("Notes"),
+    DATE_TIME("Date and time"), CALIBRATION("Calibration note"), NOTES("Notes"), LENS("Lens, zoom, FOV"),
     CROSSHAIR("Crosshair", true), HEADING_TAPE("Compass heading tape", true), HORIZON("Horizon line", true), PITCH_LADDER("Pitch ladder", true),
     MARKER_PINS("Marker pins (AR)", true), SKY_PINS("Sun, Moon, planets (calculated)", true), GRID("Thirds grid", true),
 }
@@ -24,6 +24,7 @@ object HudElements {
         if (c.showCalibrationNote) add(HudElement.CALIBRATION); if (c.showNotes) add(HudElement.NOTES); if (c.showCrosshair) add(HudElement.CROSSHAIR)
         if (c.showHeadingTape) add(HudElement.HEADING_TAPE); if (c.showHorizon) add(HudElement.HORIZON); if (c.showPitchLadder) add(HudElement.PITCH_LADDER)
         if (c.showMarkerPins) add(HudElement.MARKER_PINS); if (c.showSkyPins) add(HudElement.SKY_PINS); if (c.showGrid) add(HudElement.GRID)
+        if (c.showLens) add(HudElement.LENS)
     }
 
     /** [c] with exactly the elements in [e] switched on; look settings (colours, sizes, units, order) are kept. */
@@ -34,7 +35,7 @@ object HudElements {
         showCompassAccuracy = HudElement.COMPASS_ACCURACY in e, showDateTime = HudElement.DATE_TIME in e, showCalibrationNote = HudElement.CALIBRATION in e,
         showNotes = HudElement.NOTES in e, showCrosshair = HudElement.CROSSHAIR in e, showHeadingTape = HudElement.HEADING_TAPE in e,
         showHorizon = HudElement.HORIZON in e, showPitchLadder = HudElement.PITCH_LADDER in e, showMarkerPins = HudElement.MARKER_PINS in e,
-        showSkyPins = HudElement.SKY_PINS in e, showGrid = HudElement.GRID in e,
+        showSkyPins = HudElement.SKY_PINS in e, showGrid = HudElement.GRID in e, showLens = HudElement.LENS in e,
     )
 
     /** The style as it applies to this photo: the photo's own element set wins when it has one. */
