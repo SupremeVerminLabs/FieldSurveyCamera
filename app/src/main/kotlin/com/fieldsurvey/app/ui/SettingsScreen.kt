@@ -69,7 +69,7 @@ import java.util.Locale
 private enum class Tab(val label: String) { SETTINGS("Settings"), DIAGNOSTICS("Diagnostics") }
 
 @Composable
-fun SettingsScreen(c: AppContainer, onBack: () -> Unit, onTest: () -> Unit = {}) {
+fun SettingsScreen(c: AppContainer, onBack: () -> Unit, onTest: () -> Unit = {}, onGuide: () -> Unit = {}) {
     var tab by remember { mutableStateOf(Tab.SETTINGS) }
     Surface {
         Column(Modifier.safeDrawingPadding().padding(8.dp)) {
@@ -80,7 +80,7 @@ fun SettingsScreen(c: AppContainer, onBack: () -> Unit, onTest: () -> Unit = {})
                 }
             }
             when (tab) {
-                Tab.SETTINGS -> SettingsTab(c, onTest)
+                Tab.SETTINGS -> SettingsTab(c, onTest, onGuide)
                 Tab.DIAGNOSTICS -> DiagnosticsTab(c)
             }
         }
@@ -88,7 +88,7 @@ fun SettingsScreen(c: AppContainer, onBack: () -> Unit, onTest: () -> Unit = {})
 }
 
 @Composable
-private fun SettingsTab(c: AppContainer, onTest: () -> Unit) {
+private fun SettingsTab(c: AppContainer, onTest: () -> Unit, onGuide: () -> Unit) {
     val ctx = LocalContext.current
     val s by c.settings.state.collectAsStateWithLifecycle()
     var calH by remember(s.calibration) { mutableStateOf(fmt(s.calibration.headingDeg)) }
@@ -126,6 +126,8 @@ private fun SettingsTab(c: AppContainer, onTest: () -> Unit) {
     }
 
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onGuide, modifier = Modifier.fillMaxWidth().testTag("open_guide")) { Text("User guide") }
+        Text("What each screen does, how photos are saved, and what the labels measured / calculated / estimated mean.", fontSize = 11.sp)
         Button(onTest, modifier = Modifier.testTag("open_test")) { Text("Guided hardware test…") }
         Text("Steps through the field checklist, records pass/fail, and builds one report ZIP to send back.", fontSize = 11.sp)
         Section("Capture", defaultOpen = true) {
@@ -169,6 +171,24 @@ private fun SettingsTab(c: AppContainer, onTest: () -> Unit) {
             OutlinedTextField(project, { project = it }, label = { Text("Project name for new captures") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             TextButton({ c.settings.update { it.copy(project = project.trim()) } }) { Text("Save project name") }
 
+        }
+        Section("HUD tracking and extra items", defaultOpen = false) {
+            Text("HUD tracking: how the live preview graphics follow the phone. Saved photos always use the sensor sample from the moment of exposure, whatever you pick here.", fontSize = 12.sp)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                com.fieldsurvey.core.HudTracking.values().forEach { m ->
+                    FilterChip(s.hudTracking == m, { c.settings.update { it.copy(hudTracking = m) } }, { Text(m.label) }, modifier = Modifier.testTag("tracking_${m.name}"))
+                }
+            }
+            Text(s.hudTracking.blurb, fontSize = 11.sp)
+            val pct = com.fieldsurvey.core.HudCoverage.percent(s.hudConfig, s.liveHudItems, s.showHeadingTape)
+            val over = pct > com.fieldsurvey.core.HudCoverage.TARGET_PERCENT
+            Text(String.format(Locale.ROOT, "Estimated HUD coverage: %.0f%% of a portrait screen (aim for %.0f%% or less)", pct, com.fieldsurvey.core.HudCoverage.TARGET_PERCENT) + if (over) ". Over the target: switch some items off." else "",
+                fontSize = 12.sp, color = if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface, modifier = Modifier.testTag("hud_coverage"))
+            Text("An estimate from typical line lengths; it ignores title, notes and the thin horizon and reticle lines. Extra items appear on the live camera screen only, under the normal HUD text.", fontSize = 11.sp)
+            com.fieldsurvey.core.LiveHudItem.values().forEach { item ->
+                CheckRow(item.label, item in s.liveHudItems, tag = "live_${item.name}") { v -> c.settings.update { it.copy(liveHudItems = if (v) it.liveHudItems + item else it.liveHudItems - item) } }
+                Text(item.blurb, fontSize = 11.sp, modifier = Modifier.padding(start = 48.dp))
+            }
         }
         Section("Custom HUD styles", defaultOpen = false) {
             Text("HUD copies are always a separate _HUD.jpg; the original is never modified.", fontSize = 11.sp)
@@ -448,9 +468,9 @@ private fun SwitchRow(label: String, value: Boolean, onChange: (Boolean) -> Unit
 }
 
 @Composable
-private fun CheckRow(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
+private fun CheckRow(label: String, value: Boolean, tag: String? = null, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        androidx.compose.material3.Checkbox(value, onChange)
+        androidx.compose.material3.Checkbox(value, onChange, modifier = if (tag != null) Modifier.testTag(tag) else Modifier)
         Text(label, Modifier.weight(1f), fontSize = 14.sp)
     }
 }

@@ -67,7 +67,8 @@ import kotlin.math.pow
 private enum class FollowMode(val label: String) { FREE("Free"), FOLLOW("Follow"), HEADING("Heading up") }
 private enum class MapTool { NONE, MEASURE, PROFILE }
 private data class Selection(val kind: String, val id: String, val name: String, val lat: Double, val lon: Double)
-private data class Label(val text: String, val lat: Double, val lon: Double, val colour: Int, val minZoom: Double = 13.0, val maxZoom: Double = 99.0)
+/** [priority]: 0 = always drawn first; roads (1) and peaks (2) are skipped if they would sit on top of a label already drawn. */
+private data class Label(val text: String, val lat: Double, val lon: Double, val colour: Int, val minZoom: Double = 13.0, val maxZoom: Double = 99.0, val priority: Int = 0)
 
 /** Distances in the user's unit system (m/km or ft/mi). */
 internal fun fmtLen(m: Double, u: UnitSystem): String = if (u == UnitSystem.METRIC) {
@@ -299,12 +300,36 @@ fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenP
         }.getOrDefault(emptyList()) }
     }
     val baseOn = cfg.layers.any { it.id == "base:usa" && it.visible }
+    // major road numbers (one label per route segment, at its middle) and peak names with elevation; loaded only once the layer is on
+    val detailOn = cfg.layers.any { it.id == "base:detail" && it.visible }
+    val detailLabels by produceState(emptyList<Label>(), detailOn, units) {
+        value = if (!detailOn) emptyList() else withContext(Dispatchers.IO) { runCatching {
+            val out = ArrayList<Label>()
+            val roads = org.json.JSONObject(ctx.assets.open("basemap/roads.geojson").bufferedReader().readText()).getJSONArray("features")
+            for (i in 0 until roads.length()) {
+                val f = roads.getJSONObject(i); val p = f.getJSONObject("properties"); val name = p.optString("name")
+                if (name.isEmpty()) continue
+                val g = f.getJSONObject("geometry"); var line = g.getJSONArray("coordinates")
+                if (g.getString("type") == "MultiLineString") { var best = line.getJSONArray(0); for (k in 1 until line.length()) if (line.getJSONArray(k).length() > best.length()) best = line.getJSONArray(k); line = best }
+                val mid = line.getJSONArray(line.length() / 2)
+                val colour = when (p.optString("cls")) { "interstate" -> 0xFFFFB74D; "us" -> 0xFFCFD8DC; else -> 0xFF90A4AE }.toInt()
+                out += Label(name, mid.getDouble(1), mid.getDouble(0), colour, p.optDouble("lz", 9.0), 99.0, 1)
+            }
+            val peaks = org.json.JSONObject(ctx.assets.open("basemap/peaks.geojson").bufferedReader().readText()).getJSONArray("features")
+            for (i in 0 until peaks.length()) {
+                val f = peaks.getJSONObject(i); val p = f.getJSONObject("properties"); val g = f.getJSONObject("geometry").getJSONArray("coordinates")
+                val elev = p.getDouble("elev"); val e = if (units == UnitSystem.METRIC) "${elev.toInt()} m" else "${Units.metersToFeet(elev).toInt()} ft"
+                out += Label("▲ ${p.getString("name")} $e", g.getDouble(1), g.getDouble(0), 0xFFFFCC80.toInt(), p.optDouble("z", 6.5), 99.0, 2)
+            }
+            out.sortedBy { it.minZoom }
+        }.getOrDefault(emptyList()) }
+    }
 
     // ---- labels drawn by the app (no online glyphs) ----
-    val labels = remember(markerPts, photos, datasets, layersOpen, baseLabels, baseOn) {
+    val labels = remember(markerPts, photos, datasets, layersOpen, baseLabels, baseOn, detailLabels) {
         val vec = datasets.filter { it.kind == DatasetKind.VECTOR && it.enabled && cfg.layers.any { l -> l.id == "vec:${it.id}" && l.visible } }
             .flatMap { d -> c.datasets.names(d.id).filter { it.isPoint }.map { Label(it.name, it.lat, it.lon, 0xFF00E5FF.toInt()) } }
-        markerPts.map { Label(it.name, it.lat, it.lon, 0xFFFF8A80.toInt()) } + vec + (if (baseOn) baseLabels else emptyList())
+        markerPts.map { Label(it.name, it.lat, it.lon, 0xFFFF8A80.toInt()) } + vec + (if (baseOn) baseLabels else emptyList()) + detailLabels
     }
 
     Box(Modifier.fillMaxSize().background(Color(0xFF1E2328))) {
@@ -319,13 +344,21 @@ fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenP
             run {
                 val paint = Paint().apply { textSize = 12 * density; isAntiAlias = true; setShadowLayer(3f, 0f, 0f, android.graphics.Color.BLACK) }
                 var drawn = 0
+                val placed = ArrayList<android.graphics.RectF>()
                 for (l in labels) {
                     if (drawn > 80) break
                     if (z < l.minZoom || z > l.maxZoom) continue
                     val p = m.projection.toScreenLocation(LatLng(l.lat, l.lon))
                     if (p.x < 0 || p.y < 0 || p.x > size.width || p.y > size.height) continue
+                    val x = p.x + 9 * density; val y = p.y - 6 * density
+                    if (l.priority > 0) {
+                        // road numbers and peaks never overprint another label (the same route repeats along its length)
+                        val r = android.graphics.RectF(x, y - paint.textSize, x + paint.measureText(l.text), y + 4 * density)
+                        if (placed.any { android.graphics.RectF.intersects(it, r) }) continue
+                        placed += r
+                    } else placed += android.graphics.RectF(x, y - paint.textSize, x + paint.measureText(l.text), y + 4 * density)
                     paint.color = l.colour
-                    drawContext.canvas.nativeCanvas.drawText(l.text, p.x + 9 * density, p.y - 6 * density, paint); drawn++
+                    drawContext.canvas.nativeCanvas.drawText(l.text, x, y, paint); drawn++
                 }
             }
             val cx = size.width / 2; val cy = size.height / 2; val r = 9 * density

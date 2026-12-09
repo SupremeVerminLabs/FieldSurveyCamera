@@ -46,6 +46,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -97,6 +99,12 @@ import com.fieldsurvey.core.distanceBearing
 import kotlin.math.ln
 import kotlin.math.pow
 import kotlin.math.roundToInt
+
+/** An AR pin kept as a world direction (TRUE bearing, elevation) so it can be re-projected every frame. */
+private data class PinTarget(val label: String, val bearingDeg: Double, val elevationDeg: Double, val noHeight: Boolean, val active: Boolean)
+/** The Repeat Photo reference's centre direction, in whichever of true/magnetic bearing the reference has. */
+private data class RefTarget(val trueDeg: Double?, val magDeg: Double?, val elevationDeg: Double)
+private class PinHolder { @Volatile var pins: List<PinTarget> = emptyList(); @Volatile var ref: RefTarget? = null }
 
 private fun flashToCameraX(f: FlashSetting) = when (f) {
     FlashSetting.OFF -> androidx.camera.core.ImageCapture.FLASH_MODE_OFF
@@ -214,18 +222,81 @@ fun CameraScreen(
     LaunchedEffect(settings.jpegQuality, settings.fastShutter, settings.resolutionByLens, settings.flash) { c.engine.applyConfig(bindConfig(settings)) }
     LaunchedEffect(st.bound) { if (st.bound) evIndex = c.engine.exposureIndex() }
 
+    // ---- live HUD ------------------------------------------------------------------------------------------------------
+    // Two loops. The POSE loop runs once per display frame and does only cheap work: read the orientation sensor, filter it
+    // (see HudTracking), and re-project the AR pins. The SLOW loop (10 Hz) does everything heavier: the live record behind the
+    // text, Sun/Moon, guidance, Repeat Photo comparison, orbit and the optional extra lines. Saved photos never use either loop:
+    // they use the orientation sample matched to the exposure time.
+    val pinHolder = remember { PinHolder() }
+    var steady by remember { mutableStateOf(false) }
+    var extraLines by remember { mutableStateOf(listOf<com.fieldsurvey.core.LiveHudLine>()) }
+    val hudFps = remember { doubleArrayOf(0.0) }
+    val lastPhotoPoint by rememberUpdatedState(remember(repo.records.size) {
+        repo.records.maxByOrNull { it.time.epochMs }?.let { r ->
+            val la = r.location.latitude; val lo = r.location.longitude
+            if (la != null && lo != null) com.fieldsurvey.core.ReturnPoint("last photo", la, lo) else null
+        }
+    })
+    val poseFilter = remember(settings.hudTracking) { com.fieldsurvey.core.PoseFilter(settings.hudTracking) }
+
+    fun reproject(d: HudState) {
+        val fv = c.engine.fieldOfView(); val el = d.elevation; val rl = d.roll
+        if (fv == null || el == null || rl == null) { pins = emptyList(); refPin = null; return }
+        val land = ctx.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val (hF, vF) = com.fieldsurvey.core.ScreenMapping.screenFov(fv.first, fv.second, land)
+        val tb = d.trueBearing
+        pins = if (tb == null) emptyList() else pinHolder.pins.mapNotNull { t ->
+            com.fieldsurvey.core.ViewGeometry.project(tb, el, rl, hF, vF, t.bearingDeg, t.elevationDeg)?.let { (u, v) -> ArPin(t.label, u, v, t.noHeight, t.active) }
+        }
+        refPin = pinHolder.ref?.let { r ->
+            val useT = r.trueDeg != null && tb != null
+            val rb = if (useT) r.trueDeg else r.magDeg
+            val cb = if (useT) tb else d.magneticBearing
+            if (rb == null || cb == null) null else com.fieldsurvey.core.ViewGeometry.project(cb, el, rl, hF, vF, rb, r.elevationDeg)?.let { (u, v) -> ArPin("reference centre", u, v, false, true) }
+        }
+    }
+
+    fun moved(a: HudState, b: HudState): Boolean {
+        fun d(x: Double?, y: Double?, wrap: Boolean): Boolean {
+            if (x == null || y == null) return x != y
+            var diff = x - y; if (wrap) { diff %= 360.0; if (diff > 180) diff -= 360; if (diff < -180) diff += 360 }
+            return kotlin.math.abs(diff) >= 0.01
+        }
+        return d(a.magneticBearing, b.magneticBearing, true) || d(a.elevation, b.elevation, false) || d(a.roll, b.roll, true) || a.bearingStatus != b.bearingStatus
+    }
+
+    LaunchedEffect(poseFilter) {
+        var lastFrameNs = 0L; var lastShownNs = 0L
+        while (true) {
+            val frameNs = withFrameNanos { it }
+            val raw = HudModel.compute(c, ScreenRotation.fromSurfaceRotation(surfaceRotation()))
+            val p = poseFilter.update(frameNs, raw.magneticBearing, raw.elevation, raw.roll)
+            val d = if (p == null || settings.hudTracking == com.fieldsurvey.core.HudTracking.FAST) raw
+                else raw.copy(magneticBearing = p.bearingDeg, trueBearing = com.fieldsurvey.core.Declination.trueBearing(p.bearingDeg, raw.declination), elevation = p.elevationDeg, roll = p.rollDeg)
+            // only redraw when something moved (or a quarter second has passed, to refresh age/accuracy flags): a still phone costs nothing
+            if (moved(display, d) || frameNs - lastShownNs > 250_000_000L) { display = d; lastShownNs = frameNs; reproject(d) }
+            if (lastFrameNs != 0L) { val dt = (frameNs - lastFrameNs) / 1e9; if (dt > 0 && dt < 0.5) hudFps[0] = if (hudFps[0] == 0.0) 1.0 / dt else hudFps[0] * 0.95 + 0.05 / dt }
+            lastFrameNs = frameNs
+        }
+    }
+
+    LaunchedEffect(settings.liveHudItems) {
+        c.orientation.setMagnetometerWanted(com.fieldsurvey.core.LiveHudItem.MAG_WARNING in settings.liveHudItems)
+    }
+    DisposableEffect(Unit) { onDispose { c.orientation.setMagnetometerWanted(false) } }
+
     LaunchedEffect(Unit) {
         while (true) {
-            record = HudModel.liveRecord(c, c.rotationProvider())
+            val sNow = c.settings.current
+            val precise = sNow.hudTracking == com.fieldsurvey.core.HudTracking.PRECISE
+            // Precise: the text shows the mean of the last half second, and 'steady' says the phone has barely moved in that time
+            val mean = if (precise) c.orientation.meanSample(500) else null
+            steady = precise && (c.orientation.spreadDeg(500)?.let { it < 0.25 } == true)
+            record = HudModel.liveRecord(c, c.rotationProvider(), mean)
             captureHud = HudModel.compute(c, c.rotationProvider())
-            display = HudModel.compute(c, ScreenRotation.fromSurfaceRotation(surfaceRotation()))
             // AR pins + guidance (markers are in TRUE bearings)
             val here = currentPoint(c)
-            val sNow = c.settings.current
-            // Everything drawn over the preview uses the pose of the DISPLAYED frame (display rotation): the preview is drawn
-            // upright for the display, so its axes match the display pose, whatever rotation the capture will use.
-            val tb = display.trueBearing; val el = display.elevation; val rl = display.roll; val fv = c.engine.fieldOfView()
-            val land = ctx.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+            val tb = display.trueBearing; val el = display.elevation; val rl = display.roll
             // Demo layers: Sun/Moon/planets are CALCULATED from the clock and GPS fix (never measured); only those above the horizon are drawn
             val sky = if (here != null && (sNow.layerSun || sNow.layerMoon || sNow.layerPlanets))
                 com.fieldsurvey.core.Celestial.positions(System.currentTimeMillis(), here.lat, here.lon, includePlanets = sNow.layerPlanets)
@@ -233,37 +304,44 @@ fun CameraScreen(
             else emptyList()
             skyBodies = sky
             activeLens = c.engine.activeLensLabel()
-            val skyPins = if (tb == null || el == null || rl == null || fv == null) emptyList() else sky.mapNotNull { b ->
-                val (hF, vF) = com.fieldsurvey.core.ScreenMapping.screenFov(fv.first, fv.second, land)
-                com.fieldsurvey.core.ViewGeometry.project(tb, el, rl, hF, vF, b.azimuthDeg, b.elevationDeg)?.let { (u, v) -> ArPin("${b.name} (calc) ${Math.round(b.elevationDeg)}°", u, v, false, false) }
-            }
-            pins = skyPins + if (here == null || tb == null || el == null || rl == null || fv == null || !sNow.arMarkers) emptyList() else c.markers.markers.value.mapNotNull { m ->
+            // pins are stored as world directions here and projected every frame by the pose loop, so they track as fast as the horizon does
+            val skyTargets = sky.map { b -> PinTarget("${b.name} (calc) ${Math.round(b.elevationDeg)}°", b.azimuthDeg, b.elevationDeg, false, false) }
+            val markerTargets = if (here == null || !sNow.arMarkers) emptyList() else c.markers.markers.value.mapNotNull { m ->
                 val la = com.fieldsurvey.core.MarkerMath.lookAngle(here.lat, here.lon, here.altMsl, m.latitude, m.longitude, m.altitudeMslM)
                 if (!sNow.rangeLimits.isVisible(m, la.distanceM, m.id == c.markers.active.value)) return@mapNotNull null
-                val (hF, vF) = com.fieldsurvey.core.ScreenMapping.screenFov(fv.first, fv.second, land)
-                com.fieldsurvey.core.ViewGeometry.project(tb, el, rl, hF, vF, la.bearingDeg, la.elevationDeg ?: 0.0)?.let { (u, v) ->
-                    ArPin("${m.name} ${distLabel(la.distanceM)}", u, v, la.elevationDeg == null, m.id == c.markers.active.value)
-                }
+                PinTarget("${m.name} ${distLabel(la.distanceM)}", la.bearingDeg, la.elevationDeg ?: 0.0, la.elevationDeg == null, m.id == c.markers.active.value)
             }
+            pinHolder.pins = skyTargets + markerTargets
             // Repeat Photo: live differences from the reference (capture-rotation pose, like the saved roll) and where its centre is
             val ref = c.pipeline.repeatReference.value
             repeatLive = ref?.let { rf -> record?.let { com.fieldsurvey.core.RepeatPhoto.compare(rf, it) } }
-            refPin = if (ref == null || el == null || rl == null || fv == null) null else {
-                val useT = ref.orientation.trueBearingCorrectedDeg != null && tb != null
-                val rb = if (useT) ref.orientation.trueBearingCorrectedDeg else ref.orientation.magneticBearingCorrectedDeg
-                val cb = if (useT) tb else display.magneticBearing
-                val re = ref.orientation.elevationCorrectedDeg
-                if (rb == null || cb == null || re == null) null else {
-                    val (hF, vF) = com.fieldsurvey.core.ScreenMapping.screenFov(fv.first, fv.second, land)
-                    com.fieldsurvey.core.ViewGeometry.project(cb, el, rl, hF, vF, rb, re)?.let { (u, v) -> ArPin("reference centre", u, v, false, true) }
-                }
-            }
+            pinHolder.ref = if (ref == null || ref.orientation.elevationCorrectedDeg == null) null
+                else RefTarget(ref.orientation.trueBearingCorrectedDeg, ref.orientation.magneticBearingCorrectedDeg, ref.orientation.elevationCorrectedDeg!!)
+            reproject(display)
             guideLine = c.markers.active.value?.let { id -> c.markers.markers.value.firstOrNull { it.id == id } }?.let { m ->
                 if (here == null) "→ ${m.name}: waiting for GPS" else {
                     val la = com.fieldsurvey.core.MarkerMath.lookAngle(here.lat, here.lon, here.altMsl, m.latitude, m.longitude, m.altitudeMslM)
                     val turn = tb?.let { var d = (la.bearingDeg - it) % 360.0; if (d > 180) d -= 360; if (d < -180) d += 360; d }
                     "→ ${m.name} ${distLabel(la.distanceM)} ${Math.round(la.bearingDeg)}°" + (turn?.let { " (turn ${Math.round(kotlin.math.abs(it))}° ${if (it >= 0) "R" else "L"})" } ?: "")
                 }
+            }
+            // optional extra HUD lines (all off by default)
+            extraLines = if (sNow.liveHudItems.isEmpty()) emptyList() else {
+                val fix = c.location.latest; val mo = c.location.motion
+                val nowNs = android.os.SystemClock.elapsedRealtimeNanos()
+                val target = c.markers.active.value?.let { id -> c.markers.markers.value.firstOrNull { it.id == id } }
+                    ?.let { m -> com.fieldsurvey.core.ReturnPoint(m.name, m.latitude, m.longitude) } ?: lastPhotoPoint
+                val now = System.currentTimeMillis()
+                com.fieldsurvey.core.LiveHud.lines(sNow.liveHudItems, com.fieldsurvey.core.LiveHudInputs(
+                    nowMs = now, utcOffsetMinutes = java.util.TimeZone.getDefault().getOffset(now) / 60_000,
+                    latitude = fix?.latitude, longitude = fix?.longitude,
+                    accuracyM = fix?.horizontalAccuracyM, fixAgeMs = fix?.let { (nowNs - it.fixElapsedRealtimeNs) / 1_000_000L },
+                    satsUsed = c.location.satsUsed, satsVisible = c.location.satsVisible,
+                    speedMps = mo?.takeIf { nowNs - it.elapsedRealtimeNs < 5_000_000_000L }?.speedMps, courseDeg = mo?.takeIf { nowNs - it.elapsedRealtimeNs < 5_000_000_000L }?.courseDeg,
+                    magneticFieldUt = c.orientation.magneticFieldUt(),
+                    trueBearingDeg = tb, elevationDeg = el, rollDeg = rl, returnPoint = target,
+                    hudFps = hudFps[0].takeIf { it > 0 }, sensorHz = c.orientation.recentRateHz(), sensorAgeMs = captureHud.orientationAgeMs,
+                    units = sNow.unitSystem, coordMode = sNow.coordinateMode))
             }
             // guided orbit: auto-shoot at each stop once the phone is steady
             val ob = captureHud.magneticBearing; val oe = captureHud.elevation
@@ -375,6 +453,9 @@ fun CameraScreen(
     val tapeBearing = if (useTrue) display.trueBearing else display.magneticBearing
     val tapeSuffix = if (tapeBearing == null) "" else if (useTrue) "T" else "M"
     val tapeWarn = display.bearingStatus != BearingStatus.MEASURED || display.orientationStale
+    // Precise tracking: the number is the half-second mean the HUD text uses; the tape graphics still move every frame
+    val readoutBearing = if (settings.hudTracking == com.fieldsurvey.core.HudTracking.PRECISE)
+        record?.orientation?.let { o -> if (useTrue) o.trueBearingCorrectedDeg else o.magneticBearingCorrectedDeg } ?: tapeBearing else tapeBearing
     val fov = c.engine.fieldOfView()
     val res = st.resolution?.size
     val imageAspect = when {
@@ -395,6 +476,7 @@ fun CameraScreen(
         if (record?.location?.latitude == null && settings.showHud) out += (if (locationGranted) "GPS: waiting for fix" else "Location permission off") to HudColors.Warn
         liveTarget?.let { out += it to (if (it.startsWith("Target≈")) HudColors.Accent else HudColors.Warn) }
         guideLine?.let { out += it to HudColors.Accent }
+        extraLines.forEach { out += it.text to (if (it.warn) HudColors.Warn else HudColors.Accent) }
         if (frozenLines != null) out += "HUD FROZEN (photos use live sensors)" to Color(0xFF80D8FF)
         out
     }
@@ -430,6 +512,10 @@ fun CameraScreen(
                 focusPoint = focusPoint, focusLocked = st.focusLocked,
                 pins = pins + listOfNotNull(refPin), night = settings.nightMode,
             )
+            val level = com.fieldsurvey.core.LiveHud.level(settings.liveHudItems, com.fieldsurvey.core.LiveHudInputs(
+                0L, 0, null, null, null, null, null, null, null, null, null, display.trueBearing, display.elevation, display.roll, null, null, null, null,
+                settings.unitSystem, settings.coordinateMode))
+            if (level != null) LevelReadoutBox(level, Modifier.align(Alignment.CenterStart).padding(start = 6.dp))
             if (shutterFlash) Box(Modifier.fillMaxSize().background(if (HudColors.night) Color(0x44FF2020) else Color(0x55FFFFFF)))
             if (countdown > 0) Text("$countdown", color = HudColors.Control, fontSize = 96.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center))
         } else {
@@ -445,7 +531,8 @@ fun CameraScreen(
                     Box {
                         HeadingTape(tapeBearing, tapeSuffix, tapeWarn,
                             marks = (if (useTrue && settings.arMarkers) { val h = currentPoint(c); if (h == null) emptyList() else markers.mapNotNull { m -> Geo.distanceBearing(h.lat, h.lon, m.latitude, m.longitude).let { (d, b) -> if (settings.rangeLimits.isVisible(m, d, m.id == activeMarker)) Triple(m.name, b, m.id == activeMarker) else null } } } else emptyList()) + (if (useTrue) skyBodies.map { Triple(it.name, it.azimuthDeg, false) } else emptyList()))
-                        Text(bearingReadout(tapeBearing, tapeSuffix), color = if (tapeWarn) HudColors.Warn else HudColors.Accent, fontFamily = FontFamily.Monospace,
+                        Text(bearingReadout(readoutBearing, tapeSuffix) + (if (settings.hudTracking == com.fieldsurvey.core.HudTracking.PRECISE) (if (steady) " ● steady" else " ○ moving") else ""),
+                            color = if (tapeWarn) HudColors.Warn else if (steady) HudColors.Good else HudColors.Accent, fontFamily = FontFamily.Monospace,
                             fontSize = 13.sp, fontWeight = FontWeight.Bold,
                             modifier = Modifier.align(Alignment.TopCenter).padding(top = 1.dp).background(HudColors.PanelStrong, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp))
                     }
@@ -638,6 +725,17 @@ private fun liveCameraSection(c: AppContainer): com.fieldsurvey.core.CameraSecti
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
+/** Large pitch and roll numbers for setting the phone up level; green when both are within half a degree. */
+@Composable
+private fun LevelReadoutBox(l: com.fieldsurvey.core.LevelReadout, modifier: Modifier = Modifier) {
+    val col = if (l.level) HudColors.Good else HudColors.Text
+    Column(modifier.background(HudColors.Panel, RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 6.dp)) {
+        Text("PITCH ${l.pitch}", color = col, fontSize = 20.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+        Text("ROLL  ${l.roll}", color = col, fontSize = 20.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+        if (l.level) Text("LEVEL", color = HudColors.Good, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
 @Composable
 private fun HudTextPanel(lines: List<Pair<String, Color>>, modifier: Modifier = Modifier) {
     Column(modifier.background(HudColors.Panel, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 5.dp)) {

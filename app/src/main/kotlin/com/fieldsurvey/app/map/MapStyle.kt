@@ -38,6 +38,26 @@ object MapStyle {
                     layers.put(JSONObject().put("id", "base-city").put("type", "circle").put("source", "s-base").put("filter", k("city")).put("minzoom", 4.5).put("layout", vis(st.visible))
                         .put("paint", JSONObject().put("circle-color", if (night) "#FF5252" else "#ECEFF1").put("circle-radius", 3).put("circle-opacity", op)))
                 }
+                id == "base:detail" -> {
+                    // major roads (interstates, US and state highways) and named peaks from Natural Earth (public domain). Route numbers and peak names are drawn by the app.
+                    sources.put("s-roads", JSONObject().put("type", "geojson").put("data", "${LocalTileServer.BASE}/base/roads.geojson"))
+                    sources.put("s-peaks", JSONObject().put("type", "geojson").put("data", "${LocalTileServer.BASE}/base/peaks.geojson"))
+                    fun cls(c: String) = JSONArray(listOf("==", JSONArray(listOf("get", "cls")), c))
+                    fun width(a: Double, b: Double) = JSONArray(listOf("interpolate", JSONArray(listOf("linear")), JSONArray(listOf("zoom")), 4, a, 10, b, 14, b * 2))
+                    val roadStyles = listOf(
+                        Triple("other", if (night) "#4A1414" else "#5A6672", Triple(7.5, 0.6, 1.2)),
+                        Triple("state", if (night) "#6A1A1A" else "#7B8794", Triple(7.0, 0.8, 1.6)),
+                        Triple("us", if (night) "#8A2424" else "#A9B4C0", Triple(6.0, 1.0, 2.0)),
+                        Triple("interstate", if (night) "#C03030" else "#FFB74D", Triple(4.5, 1.2, 2.6)),
+                    )
+                    for ((c, colour, w) in roadStyles) {
+                        layers.put(JSONObject().put("id", "base-road-$c").put("type", "line").put("source", "s-roads").put("filter", cls(c)).put("minzoom", w.first)
+                            .put("layout", JSONObject().put("visibility", if (st.visible) "visible" else "none").put("line-join", "round").put("line-cap", "round"))
+                            .put("paint", JSONObject().put("line-color", colour).put("line-width", width(w.second, w.third)).put("line-opacity", op)))
+                    }
+                    layers.put(JSONObject().put("id", "base-peak").put("type", "circle").put("source", "s-peaks").put("minzoom", 4.5).put("layout", vis(st.visible))
+                        .put("paint", JSONObject().put("circle-color", if (night) "#FF8A80" else "#FFCC80").put("circle-radius", 3.5).put("circle-stroke-color", "#000000").put("circle-stroke-width", 1).put("circle-opacity", op).put("circle-stroke-opacity", op)))
+                }
                 id.startsWith("img:") -> {
                     val d = datasets.firstOrNull { it.id == id.substring(4) && it.enabled } ?: continue
                     val src = JSONObject().put("type", "raster").put("tiles", JSONArray().put("${LocalTileServer.BASE}/mbt/${d.id}/{z}/{x}/{y}")).put("tileSize", 256)

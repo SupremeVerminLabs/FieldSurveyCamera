@@ -49,6 +49,9 @@ class SensorHistory(private val capacity: Int = 512) {
 
     fun clear() = samples.clear()
 
+    /** Samples at or after [sinceNs], oldest first (a copy, safe to use after the caller releases its lock). */
+    fun samplesSince(sinceNs: Long): List<OrientationSample> = samples.filter { it.timestampNs >= sinceNs }
+
     fun newestAgeMs(nowNs: Long): Long? = newestTimestampNs?.let { (nowNs - it) / 1_000_000L }
 
     fun select(targetNs: Long): SampleSelection? {

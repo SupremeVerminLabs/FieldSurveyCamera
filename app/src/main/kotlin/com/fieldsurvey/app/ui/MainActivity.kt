@@ -22,13 +22,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.core.content.ContextCompat
 import com.fieldsurvey.app.AppContainer
 import com.fieldsurvey.app.FieldSurveyApp
 import com.fieldsurvey.core.CaptureRotation
 import com.fieldsurvey.core.ScreenRotation
 
-private enum class Screen { CAMERA, GALLERY, SETTINGS, MARKERS, TEST, TRACKS, MAP, OFFLINE_DATA }
+private enum class Screen { CAMERA, GALLERY, SETTINGS, MARKERS, TEST, TRACKS, MAP, OFFLINE_DATA, GUIDE }
 
 class MainActivity : ComponentActivity() {
     private val container: AppContainer get() = (application as FieldSurveyApp).container
@@ -111,7 +112,23 @@ private fun AppRoot(c: AppContainer, surfaceRotation: () -> Int, start: Screen) 
     LaunchedEffect(locationGranted) { if (locationGranted) c.location.start() }
     LaunchedEffect(Unit) { c.repository.refresh() }
 
-    BackHandler(enabled = screen != Screen.CAMERA) { screen = Screen.CAMERA }
+    BackHandler(enabled = screen != Screen.CAMERA) { screen = if (screen == Screen.GUIDE) Screen.SETTINGS else Screen.CAMERA }
+
+    // One-time reminder, shown over the camera the first time the app opens (not when a test opens a screen directly).
+    val guideSeen = c.settings.state.collectAsState().value.guideSeen
+    if (!guideSeen && screen == Screen.CAMERA && start == Screen.CAMERA) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { c.settings.update { it.copy(guideSeen = true) } },
+            title = { androidx.compose.material3.Text(com.fieldsurvey.core.UserGuide.FIRST_RUN_TITLE) },
+            text = { androidx.compose.material3.Text(com.fieldsurvey.core.UserGuide.FIRST_RUN_TEXT) },
+            confirmButton = {
+                androidx.compose.material3.TextButton({ c.settings.update { it.copy(guideSeen = true) }; screen = Screen.GUIDE }, modifier = Modifier.testTag("guide_open")) { androidx.compose.material3.Text("Open the user guide") }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton({ c.settings.update { it.copy(guideSeen = true) } }, modifier = Modifier.testTag("guide_dismiss")) { androidx.compose.material3.Text("Got it") }
+            },
+        )
+    }
 
     Box(Modifier.fillMaxSize()) {
         when (screen) {
@@ -123,7 +140,8 @@ private fun AppRoot(c: AppContainer, surfaceRotation: () -> Int, start: Screen) 
             )
             Screen.GALLERY -> GalleryScreen(c, onBack = { screen = Screen.CAMERA },
                 onRepeat = { ref -> c.pipeline.repeatReference.value = ref; screen = Screen.CAMERA })
-            Screen.SETTINGS -> SettingsScreen(c, onBack = { screen = Screen.CAMERA }, onTest = { screen = Screen.TEST })
+            Screen.SETTINGS -> SettingsScreen(c, onBack = { screen = Screen.CAMERA }, onTest = { screen = Screen.TEST }, onGuide = { screen = Screen.GUIDE })
+            Screen.GUIDE -> UserGuideScreen(onBack = { screen = Screen.SETTINGS })
             Screen.MARKERS -> MarkersScreen(c, onBack = { screen = Screen.CAMERA })
             Screen.TEST -> TestModeScreen(c, onBack = { screen = Screen.CAMERA })
             Screen.TRACKS -> TracksScreen(c, onBack = { screen = Screen.CAMERA })

@@ -46,6 +46,7 @@ class NewScreensTest {
 
     private fun launch(screen: String?): ActivityScenario<MainActivity> {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        container.settings.update { it.copy(guideSeen = true) }      // a fresh install shows the first-run reminder over the camera
         return ActivityScenario.launch(Intent(ctx, MainActivity::class.java).apply { if (screen != null) putExtra("screen", screen) })
     }
 

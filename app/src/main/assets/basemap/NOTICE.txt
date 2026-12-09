@@ -1,1 +1,3 @@
 usa.geojson: derived from Natural Earth 1:50m states/countries/lakes and 1:10m populated places (public domain, naturalearthdata.com). Coordinates rounded to ~100 m; cities over 75k people plus state capitals.
+
+roads.geojson, peaks.geojson: derived from Natural Earth 1:10m roads and elevation points (public domain, naturalearthdata.com) by tools/build_basemap_extras.py. Roads: interstates, US and state highways in the USA, simplified to about 150 m. Peaks: the 56 named summits Natural Earth lists inside the 50 states; this is a short list of famous peaks, not a complete gazetteer. For local detail import your own MBTiles or KML.

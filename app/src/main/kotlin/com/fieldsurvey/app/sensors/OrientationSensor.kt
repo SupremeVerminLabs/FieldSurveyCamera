@@ -12,6 +12,9 @@ import com.fieldsurvey.core.OrientationSample
 import com.fieldsurvey.core.Quaternion
 import com.fieldsurvey.core.SampleSelection
 import com.fieldsurvey.core.SensorHistory
+import com.fieldsurvey.core.mean
+import com.fieldsurvey.core.spreadDeg
+import kotlin.math.sqrt
 
 /**
  * Feeds TYPE_ROTATION_VECTOR (gyro/accel/magnetometer fusion, referenced to magnetic north) into a [SensorHistory].
@@ -30,6 +33,12 @@ class OrientationSensor(context: Context) : SensorEventListener {
     /** Optional tap for the field-test sensor recorder; null when not recording. */
     @Volatile var tap: ((OrientationSample) -> Unit)? = null
 
+    // Calibrated magnetometer, used only for the optional "magnetic interference" HUD line, so it is registered only while that line is on.
+    private val magSensor: Sensor? = sm.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD)
+    private var wantMagnetometer = false
+    @Volatile private var fieldUt: Double? = null
+    @Volatile private var fieldNs = 0L
+
     val isAvailable: Boolean get() = sensor != null
     val sensorName: String? get() = sensor?.name
     val sensorVendor: String? get() = sensor?.vendor
@@ -42,6 +51,23 @@ class OrientationSensor(context: Context) : SensorEventListener {
         thread = t
         // 10 ms requested; the system may deliver slower. Rates above 200 Hz would need HIGH_SAMPLING_RATE_SENSORS.
         sm.registerListener(this, sensor, 10_000, 0, Handler(t.looper))
+        applyMagnetometer()
+    }
+
+    /** Switches the magnetometer on or off (it costs a little battery, so it only runs while the interference line is shown). */
+    @Synchronized
+    fun setMagnetometerWanted(on: Boolean) { wantMagnetometer = on; applyMagnetometer() }
+
+    private fun applyMagnetometer() {
+        val t = thread ?: return; val m = magSensor ?: return
+        if (wantMagnetometer) sm.registerListener(this, m, SensorManager.SENSOR_DELAY_UI, 0, Handler(t.looper))
+        else { sm.unregisterListener(this, m); fieldUt = null }
+    }
+
+    /** Magnitude of the magnetic field in microtesla, or null when the sensor is off, missing or has not reported in the last 2 s. */
+    fun magneticFieldUt(): Double? {
+        val v = fieldUt ?: return null
+        return if (SystemClock.elapsedRealtimeNanos() - fieldNs > 2_000_000_000L) null else v
     }
 
     @Synchronized
@@ -51,6 +77,11 @@ class OrientationSensor(context: Context) : SensorEventListener {
     }
 
     override fun onSensorChanged(event: SensorEvent) {
+        if (event.sensor.type == Sensor.TYPE_MAGNETIC_FIELD) {
+            val m = event.values
+            fieldUt = sqrt((m[0] * m[0] + m[1] * m[1] + m[2] * m[2]).toDouble()); fieldNs = event.timestamp
+            return
+        }
         val v = event.values
         val q = Quaternion.fromRotationVector(v[0], v[1], v[2], if (v.size > 3) v[3] else null)
         val s = OrientationSample(event.timestamp, q, event.accuracy)
@@ -67,6 +98,20 @@ class OrientationSensor(context: Context) : SensorEventListener {
     fun select(targetNs: Long): SampleSelection? = synchronized(history) { history.select(targetNs) }
     fun newestAgeMs(): Long? = synchronized(history) { history.newestAgeMs(SystemClock.elapsedRealtimeNanos()) }
     fun historySize(): Int = synchronized(history) { history.size }
+
+    /** Mean of the last [windowMs] of samples (worst accuracy kept), for the "Precise" HUD readout. Null when there are none. */
+    fun meanSample(windowMs: Long): OrientationSample? = synchronized(history) { history.mean(SystemClock.elapsedRealtimeNanos() - windowMs * 1_000_000L) }
+
+    /** How far (degrees) the phone has wandered from its mean orientation over the last [windowMs]; null with no samples. */
+    fun spreadDeg(windowMs: Long): Double? = synchronized(history) { history.spreadDeg(SystemClock.elapsedRealtimeNanos() - windowMs * 1_000_000L) }
+
+    /** Delivery rate over the last second, for the HUD rate line. Null with fewer than two samples. */
+    fun recentRateHz(): Double? {
+        val s = synchronized(history) { history.samplesSince(SystemClock.elapsedRealtimeNanos() - 1_000_000_000L) }
+        if (s.size < 2) return null
+        val span = s.last().timestampNs - s.first().timestampNs
+        return if (span > 0) (s.size - 1) * 1e9 / span else null
+    }
 
     /** Observed delivery rate in Hz over the whole run (diagnostics). */
     fun observedRateHz(): Double? {
