@@ -177,4 +177,18 @@ class NewScreensTest {
             compose.onNodeWithText("Import files…").assertExists()
         }
     }
+
+    @Test fun mapOpensWithDefaultSettingsAndNoImportsAndAutoContoursSurviveReload() {
+        // regression: opening the map saved NaN (auto contours) and Android's JSONObject threw, killing the app
+        container.mapLayers.update { it.copy(terrain = it.terrain.copy(contourM = 5.0)) }
+        container.mapLayers.update { it.copy(terrain = it.terrain.copy(contourM = null)) }
+        org.junit.Assert.assertNull(com.fieldsurvey.app.map.MapLayerStore(container.app).config.value.terrain.contourM)
+        container.mapLayers.update { it.copy(terrain = it.terrain.copy(contourM = 2.0)) }
+        org.junit.Assert.assertEquals(2.0, com.fieldsurvey.app.map.MapLayerStore(container.app).config.value.terrain.contourM!!, 0.0)
+        container.mapLayers.update { it.copy(terrain = it.terrain.copy(contourM = null)) }
+        runOn("MAP") {
+            compose.waitUntil(30_000) { compose.onAllNodes(hasTestTag("map_ready")).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNode(hasTestTag("map_layers")).assertExists()
+        }
+    }
 }

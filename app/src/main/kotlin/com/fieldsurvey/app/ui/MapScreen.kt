@@ -118,10 +118,11 @@ fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenP
     var status by remember { mutableStateOf<String?>(null) }
     var initialCameraDone by remember { mutableStateOf(false) }
     var heading by remember { mutableStateOf<Double?>(null) }
+    var mapReady by remember { mutableStateOf(false) }
     var trackJson by remember { mutableStateOf(MapFeatures.empty()) }
     var liveJson by remember { mutableStateOf(MapFeatures.empty()) }
 
-    LaunchedEffect(datasets) { c.mapLayers.reconcile(datasets) }
+    LaunchedEffect(datasets) { runCatching { c.mapLayers.reconcile(datasets) }.onFailure { com.fieldsurvey.app.data.DiagnosticLog.add("Map layers: ${it.message}") } }
 
     // ---- survey data as GeoJSON (project filter applies to photos and tracks) ----
     val records = remember(snap, cfg.project) { snap.records.filter { cfg.project == null || it.user.project == cfg.project } }
@@ -209,8 +210,10 @@ fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenP
     // ---- (re)build the style whenever layers or datasets change ----
     LaunchedEffect(map, cfg, datasets, terrainVersion, settings.nightMode) {
         val m = map ?: return@LaunchedEffect
-        val json = withContext(Dispatchers.IO) { MapStyle.build(cfg, datasets, c.tileServer, c.datasets, settings.nightMode) }
-        m.setStyle(Style.Builder().fromJson(json)) { st -> style = st }
+        val json = runCatching { withContext(Dispatchers.IO) { MapStyle.build(cfg, datasets, c.tileServer, c.datasets, settings.nightMode) } }.getOrElse {
+            com.fieldsurvey.app.data.DiagnosticLog.add("Map style failed: ${it.javaClass.simpleName}: ${it.message}"); status = "Map layers could not be built: ${it.message}"; return@LaunchedEffect
+        }
+        m.setStyle(Style.Builder().fromJson(json)) { st -> style = st; mapReady = true }
     }
     // push data into the (new) style
     LaunchedEffect(style, photos, cfg.coneLengthM) { setSource("photos", MapFeatures.photos(photos)); setSource("cones", MapFeatures.cones(photos, cfg.coneLengthM)) }
@@ -300,6 +303,7 @@ fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenP
 
     Box(Modifier.fillMaxSize().background(Color(0xFF1E2328))) {
         AndroidView({ mapView }, Modifier.fillMaxSize().testTag("map_view"))
+        if (mapReady) Box(Modifier.size(1.dp).testTag("map_ready"))
 
         // labels + centre cross + scale bar
         Canvas(Modifier.fillMaxSize()) {
