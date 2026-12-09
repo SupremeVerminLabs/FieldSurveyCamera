@@ -1,0 +1,11 @@
+# FieldSurveyCamera sensor log v1
+# correction chain: raw pose -> user offsets -> declination -> true bearing -> target estimate; also the age of the fix
+loc,10000000000,38.9,-120.8,830.5,839.5,6.5
+ori,10000000000,0.256528772,0.165302588,0.549240369,0.777947981,3
+ori,10020000000,0.256528772,0.165302588,0.549240369,0.777947981,3
+ori,70000000000,0.256528772,0.165302588,0.549240369,0.777947981,3
+evt,10020000000,probe name=no_calibration rot=ROT_0 truth=215.0/-20.0/1.5 decl=13.2 camh=1.6
+evt,10020000000,probe name=with_calibration rot=ROT_0 calib=5.0/-0.5/0.0 decl=13.2 camh=1.6
+evt,10020000000,probe name=wrap_through_north rot=ROT_0 calib=160.0/0.0/0.0 decl=13.2 camh=1.6
+evt,70000000000,probe name=stale_fix_60s rot=ROT_0 calib=5.0/-0.5/0.0 decl=13.2 camh=1.6
+evt,10020000000,probe name=known_elev rot=ROT_0 calib=5.0/-0.5/0.0 decl=13.2 camh=1.6 alt=800.0

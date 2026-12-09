@@ -1,0 +1,8 @@
+# FieldSurveyCamera sensor log v1
+# one attitude (heading 135, elevation -8, roll 0) probed in all four display rotations
+ori,10000000000,0.288814853,0.251062921,-0.606119509,-0.697260734,3
+ori,10020000000,0.288814853,0.251062921,-0.606119509,-0.697260734,3
+evt,10020000000,probe name=rot_ROT_0 rot=ROT_0 truth=135.0/-8.0/0.0
+evt,10020000000,probe name=rot_ROT_90 rot=ROT_90
+evt,10020000000,probe name=rot_ROT_180 rot=ROT_180
+evt,10020000000,probe name=rot_ROT_270 rot=ROT_270

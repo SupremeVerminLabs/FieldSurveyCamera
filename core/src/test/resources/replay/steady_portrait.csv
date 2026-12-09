@@ -1,0 +1,14 @@
+# FieldSurveyCamera sensor log v1
+# steady portrait: poses held exactly; probes land on a sample and mid-gap (slerp)
+loc,10000000000,38.9,-120.8,830.5,839.5,6.5
+ori,10000000000,0.625275029,0.775696428,-0.047443626,-0.071241091,3
+ori,10020000000,0.433195571,0.563721763,-0.534951979,-0.456492883,3
+ori,10040000000,0.125466306,0.114869487,0.768609684,0.616686598,3
+ori,10060000000,0.629224543,0.776672545,0.027122003,-0.010983155,3
+evt,10000000000,probe name=exact0 rot=ROT_0 truth=10.0/12.0/3.0
+evt,10020000000,probe name=exact1 rot=ROT_0 truth=90.0/12.0/3.0
+evt,10040000000,probe name=exact2 rot=ROT_0 truth=200.0/12.0/3.0
+evt,10060000000,probe name=exact3 rot=ROT_0 truth=359.0/12.0/3.0
+evt,10010000000,probe name=midgap_10_90 rot=ROT_0
+evt,10030000000,probe name=midgap_90_200 rot=ROT_0
+evt,10050000000,probe name=midgap_200_359_wrap rot=ROT_0

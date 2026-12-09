@@ -17,6 +17,25 @@ The test discipline was test-first (red, then green), and mutation checks were d
 implementation (sign flips, off-by-one in wraparound, dropped staleness check, etc.) and confirming a test fails.
 Every mutant tried is caught; sources were restored afterwards.
 
+## Sensor-replay regression (protects validated measurement behaviour)
+`core/src/test/resources/replay/*.csv` are sensor logs in the same format the app records. Each carries `probe` events
+(see the header of `tools/make_replay_fixtures.py` for the grammar). `ReplayRegressionTest` runs every probe through the shipped
+code - sample selection and interpolation, pose for each display rotation, user offsets, declination, and the ground-plane and
+known-elevation target estimates from the recorded fix - and compares the text with the committed `<name>.golden.txt`.
+
+* A change that alters any validated number fails the test and shows the first differing line.
+* A deliberate change regenerates the goldens in the same commit so the diff is reviewed:
+  `REPLAY_UPDATE=1 REPLAY_GOLDEN_DIR=core/src/test/resources/replay tools/core-test.sh com.fieldsurvey.core.ReplayRegressionTest`
+* Probes with `truth=` are checked against values built independently by the generator, so a golden file cannot just enshrine a wrong answer.
+* The checked-in fixtures are synthetic. Real phone recordings (Test mode, sensor log) can be added as a new `.csv` with probe events,
+  its name added to `replay/index.txt`, and goldens regenerated. A real recording is evidence about the phone's sensors; a synthetic one is not.
+* Known gap the goldens make visible: the target estimate does not change with the age of the location fix (`stale_fix_60s`
+  equals the fresh-fix result); staleness is labelled elsewhere in the record, not in the estimator.
+* Mutation checks done: widening the interpolation gap limit, and flipping the sign of the elevation offset, each fail the test.
+
+`tools/core-test.sh` now compiles tests with friend access to `internal` members and puts `src/test/resources` on the classpath, so it
+runs the whole suite (449 tests), including `CelestialTest` and the GeoTIFF resource tests.
+
 ## Instrumented tests (emulator, in CI)
 `app/src/androidTest` holds 16 tests that run in the `emulator-tests` CI job on an API 34 x86_64 Google APIs emulator
 (`./gradlew :app:connectedDebugAndroidTest`; needs a device or emulator, so they are not run in the offline sandbox):
