@@ -21,6 +21,7 @@ object RecordText {
             appendLine("  altitude  ${d(l.altitudeMslM, "%.1f")} m MSL (±${d(l.altitudeMslAccuracyM, "%.1f")})   ${d(l.altitudeM, "%.1f")} m ellipsoid (GPS raw)   vert ±${d(l.verticalAccuracyM, "%.1f")} m")
             appendLine("  horiz ±   ${d(l.horizontalAccuracyM, "%.1f")} m   provider ${l.provider ?: Units.NONE}")
             appendLine("  fix       ${l.fixUtcIso ?: Units.NONE}   age ${l.fixAgeMs?.let { "$it ms" } ?: Units.NONE}")
+            appendLine("  source    " + com.fieldsurvey.core.LocationSourceInfo.describe(l))
             appendLine()
             appendLine("BEARING   [${v.bearing}] status ${o.bearingStatus}   true-north validity [${v.trueBearing}]")
             appendLine("  magnetic  raw ${d(o.magneticBearingRawDeg)}°   corrected ${d(o.magneticBearingCorrectedDeg)}°")
@@ -29,6 +30,7 @@ object RecordText {
             appendLine("ELEVATION [${v.elevation}]  raw ${d(o.elevationRawDeg)}°   corrected ${d(o.elevationCorrectedDeg)}°")
             appendLine("ROLL      [${v.roll}]  raw ${d(o.rollRawDeg)}°   corrected ${d(o.rollCorrectedDeg)}°")
             appendLine("SENSOR    ${o.sensorType ?: Units.NONE}  accuracy ${o.sensorAccuracyLabel ?: Units.NONE} (${o.sensorAccuracy ?: Units.NONE})   display rotation ${o.displayRotationDeg ?: Units.NONE}°")
+            appendLine("MAGNETIC  " + (o.magnetic?.let { com.fieldsurvey.core.MagneticAssessment.summary(it) } ?: "not recorded (photo taken before this was added)"))
             appendLine()
             val k = r.calibration
             appendLine("CALIBRATION now  heading ${d(k.offsets.headingDeg)}  elevation ${d(k.offsets.elevationDeg)}  roll ${d(k.offsets.rollDeg)}")

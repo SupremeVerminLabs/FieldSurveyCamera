@@ -49,9 +49,6 @@ data class LiveHudLine(val text: String, val warn: Boolean = false)
 data class LevelReadout(val pitch: String, val roll: String, val level: Boolean)
 
 object LiveHud {
-    /** Earth's field is 25-65 µT everywhere on the surface; outside about 20-75 something nearby is distorting it. */
-    private const val NORMAL_LOW = 25.0; private const val NORMAL_HIGH = 65.0
-    private const val CAUTION_LOW = 20.0; private const val CAUTION_HIGH = 75.0
     private const val POOR_ACCURACY_M = 20.0; private const val OLD_FIX_MS = 10_000L
     private const val MOVING_MPS = 0.5
     private const val LEVEL_DEG = 0.5
@@ -86,9 +83,10 @@ object LiveHud {
     private fun magnetic(i: LiveHudInputs): LiveHudLine {
         val f = i.magneticFieldUt ?: return LiveHudLine("Magnetic field: no reading", warn = true)
         val v = Math.round(f)
-        return when {
-            f in NORMAL_LOW..NORMAL_HIGH -> LiveHudLine("Magnetic field $v µT (normal)")
-            f in CAUTION_LOW..CAUTION_HIGH -> LiveHudLine("Magnetic field $v µT: check for metal nearby", warn = true)
+        // The bands describe the field strength only. "Within range" is not a statement that the bearing is right.
+        return when (MagneticAssessment.bandOf(f)) {
+            MagneticBand.WITHIN_EARTH_RANGE -> LiveHudLine("Magnetic field $v µT, within Earth's range")
+            MagneticBand.CHECK_NEARBY -> LiveHudLine("Magnetic field $v µT: check for metal nearby", warn = true)
             else -> LiveHudLine("Magnetic interference? $v µT (Earth is 25-65): bearing may be wrong", warn = true)
         }
     }

@@ -11,7 +11,11 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tan
 
-enum class TargetMethodId { GROUND_PLANE, KNOWN_ELEVATION, TERRAIN, TRIANGULATION }
+enum class TargetMethodId { GROUND_PLANE, KNOWN_ELEVATION, TERRAIN, TRIANGULATION,
+    /** The distance came from the user (a rangefinder, a map, pacing it off), not from the app. */
+    MANUAL_RANGE }
+
+enum class RangeKind { SLANT, HORIZONTAL }
 
 /** What the crosshair pointed at, as measured: position, camera MSL altitude (if known), TRUE bearing and elevation, with 1-sigma errors. */
 data class Observation(
@@ -109,6 +113,30 @@ object TargetEstimator {
         val along = maxOf(abs(dist(eLo, cameraHeightM) - d), abs(dist(eHi, cameraHeightM) - d), abs(dist(o.elevationDeg, cameraHeightM + HEIGHT_SIGMA_M) - d))
         return result(TargetMethodId.GROUND_PLANE, o, d, o.altitudeMslM?.let { it - cameraHeightM }, combine(d, along, o),
             "ground plane; camera ${"%.2f".format(cameraHeightM)} m above flat ground")
+    }
+
+    // ---- manual range: the user supplies the distance, the app supplies the direction ---------------------------------
+    /**
+     * Places a point at a USER-ENTERED distance along the measured direction. [rangeSigmaM] is the user's own estimate of the distance error;
+     * when null nothing is assumed and the note says so, so the stated uncertainty covers bearing and position error only.
+     */
+    fun manualRange(o: Observation, rangeM: Double, kind: RangeKind, rangeSigmaM: Double?): TargetResult {
+        if (!rangeM.isFinite() || rangeM <= 0.0) return TargetResult.NotApplicable("Enter a positive distance in metres")
+        if (rangeM > MAX_RANGE_M) return TargetResult.NotApplicable("Distances over ${(MAX_RANGE_M / 1000).toInt()} km are not supported")
+        if (rangeSigmaM != null && (!rangeSigmaM.isFinite() || rangeSigmaM < 0.0)) return TargetResult.NotApplicable("Distance uncertainty must be zero or positive")
+        val cosE = cos(Math.toRadians(o.elevationDeg))
+        val d = when (kind) {
+            RangeKind.HORIZONTAL -> rangeM
+            RangeKind.SLANT -> {
+                if (cosE < 0.02) return TargetResult.NotApplicable("A slant distance aimed almost straight up or down says little about where on the ground; enter a horizontal distance instead")
+                rangeM * cosE
+            }
+        }
+        val alt = o.altitudeMslM?.let { rayHeight(it, o.elevationDeg, d) }
+        val kindText = if (kind == RangeKind.SLANT) "slant" else "horizontal"
+        val sigmaText = rangeSigmaM?.let { "±${"%.1f".format(it)} m" } ?: "range uncertainty not given"
+        return result(TargetMethodId.MANUAL_RANGE, o, d, alt, combine(d, rangeSigmaM ?: 0.0, o),
+            "user-entered $kindText distance ${"%.1f".format(rangeM)} m ($sigmaText) along the measured bearing and elevation")
     }
 
     // ---- known target elevation: e.g. a summit/ridge height read from a topo map --------------------------------------

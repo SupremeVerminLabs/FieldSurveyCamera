@@ -45,6 +45,13 @@ class TargetService(private val context: Context) {
         }
     }
 
+    /** A point at a distance the user entered, along this photo's measured direction. */
+    fun manualRange(r: CaptureRecord, rangeM: Double, kind: com.fieldsurvey.core.RangeKind, rangeSigmaM: Double?): TargetResult {
+        val o = TargetEstimator.observationOf(r)
+            ?: return TargetResult.NotApplicable("Needs a GPS position and a measured TRUE bearing (not near-vertical) in this record")
+        return TargetEstimator.manualRange(o, rangeM, kind, rangeSigmaM)
+    }
+
     fun triangulate(a: CaptureRecord, b: CaptureRecord): TargetResult {
         val oa = TargetEstimator.observationOf(a) ?: return TargetResult.NotApplicable("This photo has no usable position/true bearing")
         val ob = TargetEstimator.observationOf(b) ?: return TargetResult.NotApplicable("The other photo has no usable position/true bearing")

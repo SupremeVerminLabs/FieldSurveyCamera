@@ -33,7 +33,8 @@ class OrientationSensor(context: Context) : SensorEventListener {
     /** Optional tap for the field-test sensor recorder; null when not recording. */
     @Volatile var tap: ((OrientationSample) -> Unit)? = null
 
-    // Calibrated magnetometer, used only for the optional "magnetic interference" HUD line, so it is registered only while that line is on.
+    // Calibrated magnetometer: its field strength is recorded with each photo and drives the optional "magnetic interference" HUD line.
+    // It is registered only while the camera screen is open. It never feeds the heading; that comes from the rotation vector.
     private val magSensor: Sensor? = sm.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD)
     private var wantMagnetometer = false
     @Volatile private var fieldUt: Double? = null
@@ -62,6 +63,12 @@ class OrientationSensor(context: Context) : SensorEventListener {
         val t = thread ?: return; val m = magSensor ?: return
         if (wantMagnetometer) sm.registerListener(this, m, SensorManager.SENSOR_DELAY_UI, 0, Handler(t.looper))
         else { sm.unregisterListener(this, m); fieldUt = null }
+    }
+
+    /** Latest magnetometer magnitude (microtesla) and its sensor timestamp, with no age limit (the caller judges the age); null if none yet. */
+    fun magneticReading(): Pair<Double, Long>? {
+        val v = fieldUt ?: return null
+        return v to fieldNs
     }
 
     /** Magnitude of the magnetic field in microtesla, or null when the sensor is off, missing or has not reported in the last 2 s. */

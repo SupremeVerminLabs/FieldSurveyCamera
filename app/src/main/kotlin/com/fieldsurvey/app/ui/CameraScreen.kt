@@ -285,9 +285,8 @@ fun CameraScreen(
         }
     }
 
-    LaunchedEffect(settings.liveHudItems) {
-        c.orientation.setMagnetometerWanted(com.fieldsurvey.core.LiveHudItem.MAG_WARNING in settings.liveHudItems)
-    }
+    // On while the camera is open so every photo records its magnetic environment, whether or not the HUD line is shown.
+    LaunchedEffect(Unit) { c.orientation.setMagnetometerWanted(true) }
     DisposableEffect(Unit) { onDispose { c.orientation.setMagnetometerWanted(false) } }
 
     LaunchedEffect(Unit) {

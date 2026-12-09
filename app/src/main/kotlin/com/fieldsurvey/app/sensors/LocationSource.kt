@@ -115,6 +115,8 @@ class LocationSource(private val context: Context) : LocationListener {
             fixElapsedRealtimeNs = l.elapsedRealtimeNanos,
             fixUtcMs = l.time,
             altitudeMslM = mslM, altitudeMslAccuracyM = mslAcc,
+            isMock = l.isMock,                      // API 31+ (minSdk 31). Recorded, never used to filter fixes.
+            satellitesUsed = satsUsed, satellitesInView = satsVisible,
         )
         motion = Motion(if (l.hasSpeed()) l.speed.toDouble() else null, if (l.hasBearing()) l.bearing.toDouble() else null, l.elapsedRealtimeNanos)
         latest = f
@@ -130,6 +132,13 @@ class LocationSource(private val context: Context) : LocationListener {
             if (fix == null) return null
             val g = GeomagneticField(fix.latitude.toFloat(), fix.longitude.toFloat(), (fix.altitudeM ?: 0.0).toFloat(), timeMs)
             return g.declination.toDouble()
+        }
+
+        /** Expected total magnetic field strength in microtesla from the same model; null without a position (never guessed). */
+        fun expectedFieldUt(fix: LocationFix?, timeMs: Long): Double? {
+            if (fix == null) return null
+            val g = GeomagneticField(fix.latitude.toFloat(), fix.longitude.toFloat(), (fix.altitudeM ?: 0.0).toFloat(), timeMs)
+            return g.fieldStrength / 1000.0   // nanotesla -> microtesla
         }
     }
 }

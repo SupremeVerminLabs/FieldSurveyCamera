@@ -14,6 +14,11 @@ data class LocationFix(
     /** Height above mean sea level (Android getMslAltitudeMeters / AltitudeConverter). Null when not provided: never copied from [altitudeM]. */
     val altitudeMslM: Double? = null,
     val altitudeMslAccuracyM: Double? = null,
+    /** Android Location.isMock: true when another app supplied the position. Null when the platform did not say. */
+    val isMock: Boolean? = null,
+    /** Satellites used in the fix / in view, from the GNSS status callback at the time the fix arrived (approximate pairing); null if unknown. */
+    val satellitesUsed: Int? = null,
+    val satellitesInView: Int? = null,
 )
 
 enum class LocationStatus { CURRENT, LAST_KNOWN, NONE }

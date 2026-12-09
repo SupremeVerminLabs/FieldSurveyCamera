@@ -30,9 +30,10 @@ Written from the actual state of the code and evidence, not from intent.
 
 ## Storage and data safety
 * Photos live in the app-private folder and are deleted on uninstall. Updating the app requires the **same signing key** as the installed build.
-  CI builds restore the release key from the repository secret (the build log says "Release key restored"), but the certificate fingerprint was
-  never actually printed until the apksigner step was fixed (it silently printed nothing), so "same key every build" is unconfirmed until two
-  builds show the same SHA-256 in their logs. The `signing` field in `version.json` reflects whether the secret exists, not what signed the APK.
+  CI builds restore the release key from the repository secret (the build log says "Release key restored"). Since the apksigner step was fixed
+  (2026-12-09), three builds in a row (a PR build, the merge build on main and a later PR build) printed the identical certificate SHA-256
+  `ddb80f48...f79389`, so CI is signing consistently. Whether that key matches the build installed on your phone is only known once you
+  install a CI build over it (see `VALIDATION_PLAN.md` item 5). The `signing` field in `version.json` reflects whether the secret exists, not what signed the APK.
   Debug-signed builds from other machines will not install over a release-signed one (and vice versa).
 * Sidecar JSON files are the source of truth (no database). If a sidecar is damaged the photo stays but is listed as unreadable.
 * The optional archive mirror is best effort; failures are shown in diagnostics, not retried indefinitely.

@@ -15,6 +15,7 @@ object TestRecords {
         instant: Instant = Instant.parse("2026-12-07T03:25:30.250Z"),
         calibration: CalibrationOffsets = CalibrationOffsets.NONE,
         captureId: String = "id-$base",
+        magnetic: MagneticEnvironment? = null,
     ): CaptureRecord {
         val sel = heading?.let {
             SampleSelection(TestPoses.quaternionOf(TestPoses.portraitMatrix(it, elev, roll)), 3, 10_000 * MS, false, 0, null, SelectionEdge.WITHIN)
@@ -27,6 +28,6 @@ object TestRecords {
             displayRotation = ScreenRotation.ROT_0, location = LocationPolicy.assess(location, 10_000 * MS),
             declinationDeg = declination, declinationSource = "GeomagneticField", calibration = calibration,
             camera = CameraSection("0", "back", null, 5.4, 1.0, 90, 0.02, 50, 1.8), image = ImageSection(4000, 3000, 6, 3_900_000L, "4000x3000"),
-            title = title, notes = notes, project = project))
+            title = title, notes = notes, project = project, magnetic = magnetic))
     }
 }

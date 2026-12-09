@@ -39,6 +39,8 @@ elevation angle), `horizontal_accuracy_m`, `vertical_accuracy_m`, `provider`, `f
 `altitude_msl_m` / `altitude_msl_accuracy_m` (height above **mean sea level**, from Android's own MSL value or its offline
 `AltitudeConverter` geoid model on Android 14+; `null` when unavailable, never copied from `altitude_m`). Added after the first
 pass as optional keys; sidecars without them read as `null`.
+`is_mock` (Android `Location.isMock`: another app supplied the position; recorded, never used to filter), `satellites_used` / `satellites_in_view`
+(GNSS status callback at the moment the fix arrived: an approximate pairing, `null` when unknown). Optional; older sidecars read them as `null`.
 
 ## `orientation`
 
@@ -56,6 +58,12 @@ All values describe the **camera's optical axis** (the direction the lens points
   East, North (magnetic), Up. Device axes: x right, y toward the top edge, z out of the screen; the rear camera looks along −z.
 * `sensor_type`, `sensor_accuracy` (Android 0-3), `sensor_accuracy_label`.
 * `timing_uncertainty_ms`: conservative bound from the sensor sample spacing; **not** a claim of exact camera/sensor synchronisation.
+* `magnetic_environment` (optional object, `null` or absent on older photos; readers must tolerate its absence and unknown keys inside it):
+  `field_ut` MEASURED total field magnitude in microtesla from the magnetometer (null if not measured or the reading was more than 2 s from the capture),
+  `reading_age_ms`, `expected_ut` CALCULATED expected total field from the device geomagnetic model at the fix position (null without a fix),
+  `expected_source`, `deviation_ut` and `deviation_pct` CALCULATED measured minus expected (no threshold is applied), and `band`
+  (`NOT_MEASURED` | `WITHIN_EARTH_RANGE` 25-65 uT | `CHECK_NEARBY` 20-75 uT | `ABNORMAL`). The band describes the field strength only. It is **not** a
+  statement that the compass is accurate, and recalibration never changes this block. Added without a schema_version bump (additive).
 
 ## `timing`
 
@@ -91,7 +99,7 @@ date/time stamps are the **fix** time, so its age is visible from EXIF alone. Re
 `focus_distance_diopters` (manual focus; 0 = infinity), `white_balance`, `flash_mode`, `capture_mode` (minimize_latency/maximize_quality).
 
 `target_estimate` (or `null`): an **estimate** of where the crosshair pointed, computed after capture, never a measurement:
-`method` (ground_plane / known_elevation / terrain / triangulation), `latitude`, `longitude`, `altitude_msl_m`, `slant_range_m`,
+`method` (ground_plane / known_elevation / terrain / triangulation / manual_range: the distance was typed in by the user and the note says so; readers that do not know a method value must ignore the estimate, as older app versions do), `latitude`, `longitude`, `altitude_msl_m`, `slant_range_m`,
 `horizontal_range_m`, `uncertainty_m` (rough 1-sigma horizontal radius), `note` (inputs used), `computed_utc_iso`, `status` = "estimated".
 It is removed automatically when the photo's calibration offsets change, because it was derived from the old corrected angles.
 

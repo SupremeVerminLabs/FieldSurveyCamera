@@ -119,6 +119,13 @@ class CapturePipeline(
         val fix = location.latest
         val assessment = LocationPolicy.assess(fix, frame.pressElapsedNs)
         val declination = LocationSource.declinationDeg(assessment.fix, frame.pressWallMs)
+        val magReading = orientation.magneticReading()
+        val magnetic = com.fieldsurvey.core.MagneticAssessment.assess(
+            fieldUt = magReading?.first,
+            readingAgeMs = magReading?.let { Math.abs(timing.targetNs - it.second) / 1_000_000L },
+            expectedUt = LocationSource.expectedFieldUt(assessment.fix, frame.pressWallMs),
+            expectedSource = LocationSource.DECLINATION_SOURCE,
+        )
 
         // ---- 4. Names, time ----------------------------------------------------------------------------------------------
         val instant = Instant.ofEpochMilli(frame.pressWallMs)
@@ -165,6 +172,7 @@ class CapturePipeline(
                 image = ImageSection(frame.widthPx, frame.heightPx, finalOrientation, null, frame.requestedResolution),
                 title = title?.takeIf { it.isNotBlank() }, notes = notes?.takeIf { it.isNotBlank() },
                 project = cfg.project.takeIf { it.isNotBlank() },
+                magnetic = magnetic,
             )
         )
 
