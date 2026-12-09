@@ -56,7 +56,12 @@ jobs:
         run: |
           APK=$(ls dist/*.apk | head -1)
           echo "APK: $APK"; ls -l "$APK"
-          "$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs "$APK" | grep -E "SHA-256|Verified" || true
+          # Several build-tools versions are installed; a bare glob expands to several paths and apksigner then rejects the extra
+          # arguments (that is how this step silently printed nothing before). Use the newest one.
+          APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          echo "apksigner: $APKSIGNER"
+          "$APKSIGNER" verify --print-certs "$APK" | grep -E "SHA-256|Verified" \
+            || echo "::warning::apksigner printed no certificate line; signing key could not be confirmed"
 
       # Rolling "latest" release: the app's "Check for update" downloads version.json + the APK from here.
       - name: PC script tests (stub client, offline)
