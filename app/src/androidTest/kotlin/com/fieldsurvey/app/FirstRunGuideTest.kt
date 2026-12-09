@@ -1,5 +1,6 @@
 package com.fieldsurvey.app
 
+import androidx.compose.ui.test.performSemanticsAction
 import android.Manifest
 import android.app.Application
 import android.content.Intent
