@@ -35,8 +35,15 @@ sealed interface UpdateCheck {
  * system installer. Network is used ONLY when the user presses the button. Android itself refuses an update signed with a
  * different key, so the downloaded APK's certificate is compared with the installed one first to give a clear message.
  */
-class Updater(private val context: Context) {
-    private val base = BuildConfig.UPDATE_BASE_URL.trimEnd('/')
+/** Download channels, each a rolling GitHub release. Alpha = every merged build (tag "latest", unchanged for older installs). */
+enum class UpdateChannel(val label: String, val tag: String, val blurb: String) {
+    STABLE("Stable", "stable", "builds you promoted after testing"),
+    BETA("Beta", "beta", "builds promoted for wider testing"),
+    ALPHA("Alpha", "latest", "every merged build, newest first; may be broken"),
+}
+
+class Updater(private val context: Context, private val channel: () -> UpdateChannel = { UpdateChannel.ALPHA }) {
+    private val base get() = BuildConfig.UPDATE_BASE_URL.trimEnd('/').substringBeforeLast('/') + "/" + channel().tag
 
     private fun open(url: String): HttpURLConnection {
         var u = URL(url)
@@ -55,7 +62,7 @@ class Updater(private val context: Context) {
 
     fun check(): UpdateCheck = try {
         val c = open("$base/version.json")
-        if (c.responseCode == 404) UpdateCheck.Failed("No 'latest' release found (is the repository public, and has CI published a build?)")
+        if (c.responseCode == 404) UpdateCheck.Failed("No ${channel().label} build has been published yet" + if (channel() != UpdateChannel.ALPHA) " (promote one in GitHub → Actions → Promote build)" else "")
         else if (c.responseCode != 200) UpdateCheck.Failed("Server answered HTTP ${c.responseCode}")
         else {
             val j = Json.parseToJsonElement(c.inputStream.bufferedReader().use { it.readText() }) as JsonObject

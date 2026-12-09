@@ -25,6 +25,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -264,6 +265,13 @@ private fun SettingsTab(c: AppContainer, onTest: () -> Unit) {
         Section("Updates", defaultOpen = false) {
             Text("Installed: ${com.fieldsurvey.app.BuildConfig.VERSION_NAME} (build ${com.fieldsurvey.app.BuildConfig.VERSION_CODE}). " +
                 "Checks the newest CI build on GitHub; uses the network only when you press the button.", fontSize = 11.sp)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                com.fieldsurvey.app.update.UpdateChannel.values().forEach { ch ->
+                    FilterChip(s.updateChannel == ch.name, { c.settings.update { it.copy(updateChannel = ch.name) }; updateMsg = null; available = null }, { Text(ch.label) })
+                }
+            }
+            Text("Channel: " + (runCatching { com.fieldsurvey.app.update.UpdateChannel.valueOf(s.updateChannel) }.getOrDefault(com.fieldsurvey.app.update.UpdateChannel.ALPHA).let { "${it.label}, ${it.blurb}" }) +
+                ". Moving to an older channel only installs once it has a newer build than yours.", fontSize = 11.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Button(enabled = !updateBusy, onClick = {
                     updateBusy = true; updateMsg = "Checking…"; available = null

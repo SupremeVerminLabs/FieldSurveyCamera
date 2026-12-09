@@ -40,6 +40,8 @@ data class AppSettings(
     val wideElevationLadder: Boolean = true,
     /** Requested GPS track sampling (TrackPreset name). */
     val trackPreset: String = "STANDARD",
+    /** In-app update channel (UpdateChannel name). Testers default to Alpha, the only channel that existed before. */
+    val updateChannel: String = "ALPHA",
     /** Demo layers: calculated sky bodies drawn as AR pins. All off by default; labelled as calculated, never as survey markers. */
     val layerSun: Boolean = false,
     val layerMoon: Boolean = false,
@@ -120,6 +122,7 @@ class SettingsStore(context: Context) {
             showGrid = prefs.getBoolean("grid", d.showGrid),
             wideElevationLadder = prefs.getBoolean("wide_elevation_ladder", d.wideElevationLadder),
             trackPreset = prefs.getString("track_preset", d.trackPreset) ?: d.trackPreset,
+            updateChannel = prefs.getString("update_channel", d.updateChannel) ?: d.updateChannel,
             layerSun = prefs.getBoolean("layer_sun", d.layerSun),
             layerMoon = prefs.getBoolean("layer_moon", d.layerMoon),
             layerPlanets = prefs.getBoolean("layer_planets", d.layerPlanets),
@@ -156,7 +159,7 @@ class SettingsStore(context: Context) {
             putBoolean("keep_screen_on", s.keepScreenOn).putBoolean("show_hud", s.showHud)
             putString("hud_style", s.hudStyle).putBoolean("save_hud_copy", s.saveHudCopy).remove("auto_overlay")
             putString("reticle", s.reticle.name).putBoolean("heading_tape", s.showHeadingTape).putBoolean("horizon", s.showHorizon)
-            putBoolean("grid", s.showGrid).putBoolean("wide_elevation_ladder", s.wideElevationLadder).putString("track_preset", s.trackPreset).putBoolean("layer_sun", s.layerSun).putBoolean("layer_moon", s.layerMoon).putBoolean("layer_planets", s.layerPlanets).putInt("timer_s", s.timerSeconds).putBoolean("volume_shutter", s.volumeKeyShutter)
+            putBoolean("grid", s.showGrid).putBoolean("wide_elevation_ladder", s.wideElevationLadder).putString("track_preset", s.trackPreset).putString("update_channel", s.updateChannel).putBoolean("layer_sun", s.layerSun).putBoolean("layer_moon", s.layerMoon).putBoolean("layer_planets", s.layerPlanets).putInt("timer_s", s.timerSeconds).putBoolean("volume_shutter", s.volumeKeyShutter)
             putString("flash", s.flash.name)
             putString("north_ref", s.northReference.name).putString("coord_mode", s.coordinateMode.name)
             putString("unit_system", s.unitSystem.name).putString("grade_mode", s.gradeMode.name)

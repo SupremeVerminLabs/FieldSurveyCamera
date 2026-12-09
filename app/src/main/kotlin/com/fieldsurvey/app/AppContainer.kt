@@ -37,7 +37,7 @@ class AppContainer(val app: Application) {
     /** Set by the map to open one photo in the gallery. */
     val openPhotoRequest = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     init { targets.highResTerrain = { datasets.terrain() } }
-    val updater = com.fieldsurvey.app.update.Updater(app)
+    val updater = com.fieldsurvey.app.update.Updater(app) { runCatching { com.fieldsurvey.app.update.UpdateChannel.valueOf(settings.current.updateChannel) }.getOrDefault(com.fieldsurvey.app.update.UpdateChannel.ALPHA) }
     val voice = com.fieldsurvey.app.capture.VoiceNotes(app, storage, repository)
     val markers = com.fieldsurvey.app.data.MarkerStore(app)
     val tracks = com.fieldsurvey.app.track.TrackStore(app)
@@ -58,8 +58,39 @@ class FieldSurveyApp : Application() {
     lateinit var container: AppContainer; private set
     override fun onCreate() {
         super.onCreate()
+        CrashCapture.install(this)
         container = AppContainer(this)
         container.exporter.clearShareCache()
         container.tracks.recoverInterrupted(com.fieldsurvey.app.track.TrackState.state.value.trackId)
+    }
+}
+
+/**
+ * Records crashes so they can be shared from Settings → diagnostics after restarting: Java exceptions via the uncaught-exception
+ * handler, and native crashes (e.g. in the map's graphics code) via Android's process exit records.
+ */
+object CrashCapture {
+    fun install(app: Application) {
+        val prefs = app.getSharedPreferences("crash", android.content.Context.MODE_PRIVATE)
+        val file = java.io.File(app.filesDir, "last_crash.txt")
+        runCatching { if (file.exists()) { com.fieldsurvey.app.data.DiagnosticLog.add("Previous crash: " + file.readText().take(4000)); file.delete() } }
+        runCatching {
+            val am = app.getSystemService(android.app.ActivityManager::class.java)
+            val seen = prefs.getLong("seen", 0L); var newest = seen
+            for (e in am.getHistoricalProcessExitReasons(app.packageName, 0, 5)) {
+                if (e.timestamp <= seen) continue
+                newest = maxOf(newest, e.timestamp)
+                if (e.reason != android.app.ApplicationExitInfo.REASON_CRASH_NATIVE && e.reason != android.app.ApplicationExitInfo.REASON_CRASH) continue
+                val trace = runCatching { e.traceInputStream?.use { it.readBytes().decodeToString().take(3000) } }.getOrNull()
+                com.fieldsurvey.app.data.DiagnosticLog.add("Earlier ${if (e.reason == android.app.ApplicationExitInfo.REASON_CRASH_NATIVE) "native" else "Java"} crash at " +
+                    java.util.Date(e.timestamp) + " on ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} Android ${android.os.Build.VERSION.RELEASE}: ${e.description}" + (trace?.let { "\n$it" } ?: ""))
+            }
+            prefs.edit().putLong("seen", newest).apply()
+        }
+        val prev = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, ex ->
+            runCatching { file.writeText("${java.util.Date()} ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} Android ${android.os.Build.VERSION.RELEASE} thread ${t.name}\n" + ex.stackTraceToString()) }
+            prev?.uncaughtException(t, ex)
+        }
     }
 }
