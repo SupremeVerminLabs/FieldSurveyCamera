@@ -17,6 +17,16 @@ class TargetService(private val context: Context) {
 
     fun tileNames(): List<String> = tiles.tileNames()
 
+    /** Imported LiDAR/DEM layers (set by AppContainer); used before SRTM wherever they cover. */
+    @Volatile var highResTerrain: () -> com.fieldsurvey.core.CompositeTerrain? = { null }
+
+    /** SRTM tiles with the lat/lon box they cover (south, west, north, east), or null when none are imported. */
+    fun srtm(): Pair<com.fieldsurvey.core.ElevationModel, DoubleArray>? {
+        val boxes = tileNames().mapNotNull { HgtTiles.parseName(it) }
+        if (boxes.isEmpty()) return null
+        return tiles to doubleArrayOf(boxes.minOf { it.first }.toDouble(), boxes.minOf { it.second }.toDouble(), boxes.maxOf { it.first } + 1.0, boxes.maxOf { it.second } + 1.0)
+    }
+
     /** [direction] overrides the crosshair with another (true bearing, elevation), e.g. a point tapped on the photo. */
     fun estimate(r: CaptureRecord, method: TargetMethod, cameraHeightM: Double, knownTargetElevationM: Double?, direction: Pair<Double, Double>? = null): TargetResult {
         val o0 = TargetEstimator.observationOf(r)
@@ -26,8 +36,12 @@ class TargetService(private val context: Context) {
             TargetMethod.GROUND -> TargetEstimator.groundPlane(o, cameraHeightM)
             TargetMethod.KNOWN_ELEVATION -> knownTargetElevationM?.let { TargetEstimator.knownElevation(o, it) }
                 ?: TargetResult.NotApplicable("Enter the target's elevation (metres above sea level) first")
-            TargetMethod.TERRAIN -> if (tileNames().isEmpty()) TargetResult.NotApplicable("Import terrain tiles (.hgt) in Settings first")
-                else TargetEstimator.terrain(o, tiles, cameraHeightM)
+            TargetMethod.TERRAIN -> {
+                // imported LiDAR/DEMs first (finest wins), SRTM elsewhere; the composite already includes SRTM as its fallback
+                val t = highResTerrain()?.takeIf { it.layers.isNotEmpty() }
+                if (t == null && tileNames().isEmpty()) TargetResult.NotApplicable("Import terrain first: SRTM tiles (.hgt) in Settings, or a LiDAR DEM in Map → Offline data")
+                else TargetEstimator.terrain(o, t ?: tiles, cameraHeightM)
+            }
         }
     }
 

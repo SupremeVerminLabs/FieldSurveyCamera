@@ -1,0 +1,94 @@
+package com.fieldsurvey.app.map
+
+import android.content.Context
+import com.fieldsurvey.core.TerrainParams
+import com.fieldsurvey.core.TerrainStyle
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** One entry in the layer manager. Ids: img:<dataset>, ter:<STYLE>, vec:<dataset>, srv:<photos|cones|targets|markers|tracks>. */
+data class LayerState(val id: String, val visible: Boolean, val opacity: Float)
+
+data class MapConfig(
+    /** Bottom to top. */
+    val layers: List<LayerState>,
+    val terrain: TerrainParams,
+    /** Show only this project's photos and tracks (null = all). */
+    val project: String?,
+    val coneLengthM: Double,
+)
+
+/** Persisted layer manager state; reconciles with the datasets that exist (new datasets appear, deleted ones disappear). */
+class MapLayerStore(context: Context) {
+    private val prefs = context.getSharedPreferences("map_layers", Context.MODE_PRIVATE)
+    private val _cfg = MutableStateFlow(load())
+    val config: StateFlow<MapConfig> = _cfg
+
+    companion object {
+        val SURVEY = listOf("srv:tracks", "srv:cones", "srv:photos", "srv:targets", "srv:markers")
+        fun label(id: String, datasets: List<DatasetInfo>): String = when {
+            id == "base:usa" -> "Basic USA map (states, lakes, cities)"
+            id.startsWith("ter:") -> runCatching { TerrainStyle.valueOf(id.removePrefix("ter:")).label }.getOrDefault(id)
+            id.startsWith("img:") || id.startsWith("vec:") -> datasets.firstOrNull { it.id == id.substring(4) }?.name ?: id
+            else -> when (id) { "srv:tracks" -> "GPS tracks"; "srv:cones" -> "Photo view cones"; "srv:photos" -> "Photo positions"; "srv:targets" -> "Estimated targets and points"; "srv:markers" -> "Markers"; else -> id }
+        }
+    }
+
+    private fun defaults(): List<LayerState> = listOf(LayerState("base:usa", true, 1f)) +
+        TerrainStyle.values().map { LayerState("ter:${it.name}", it == TerrainStyle.HILLSHADE, if (it == TerrainStyle.HILLSHADE) 0.6f else 0.7f) } +
+            SURVEY.map { LayerState(it, true, 1f) }
+
+    private fun load(): MapConfig {
+        val layers = runCatching { JSONArray(prefs.getString("layers", null) ?: "").let { a -> (0 until a.length()).map { val o = a.getJSONObject(it); LayerState(o.getString("id"), o.getBoolean("visible"), o.getDouble("opacity").toFloat()) } } }.getOrNull() ?: defaults()
+        val t = runCatching { JSONObject(prefs.getString("terrain", null) ?: "") }.getOrNull()
+        val tp = if (t == null) TerrainParams() else TerrainParams(t.optDouble("az", 315.0), t.optDouble("alt", 45.0), t.optDouble("ex", 1.0),
+            contourM = t.optDouble("contour", Double.NaN).takeIf { !it.isNaN() }, reliefRadiusM = t.optDouble("reliefR", 15.0), reliefRangeM = t.optDouble("reliefRange", 1.0))
+        return MapConfig(layers, tp, prefs.getString("project", null), prefs.getFloat("cone", 50f).toDouble())
+    }
+
+    private fun save(c: MapConfig) {
+        prefs.edit().putString("layers", JSONArray(c.layers.map { JSONObject().put("id", it.id).put("visible", it.visible).put("opacity", it.opacity.toDouble()) }).toString())
+            .putString("terrain", JSONObject().put("az", c.terrain.azimuthDeg).put("alt", c.terrain.altitudeDeg).put("ex", c.terrain.exaggeration)
+                .put("contour", c.terrain.contourM ?: Double.NaN).put("reliefR", c.terrain.reliefRadiusM).put("reliefRange", c.terrain.reliefRangeM).toString())
+            .putString("project", c.project).putFloat("cone", c.coneLengthM.toFloat()).apply()
+    }
+
+    fun update(f: (MapConfig) -> MapConfig) { val n = f(_cfg.value); _cfg.value = n; save(n) }
+
+    /** Adds layers for new datasets (imagery at the bottom, vectors under the survey layers) and drops layers of deleted ones. */
+    fun reconcile(datasets: List<DatasetInfo>) = update { c ->
+        val ids = datasets.map { (if (it.kind == DatasetKind.IMAGERY) "img:" else if (it.kind == DatasetKind.VECTOR) "vec:" else "dem:") + it.id }.toSet()
+        var l0 = c.layers
+        if (l0.none { it.id == "base:usa" }) l0 = listOf(LayerState("base:usa", true, 1f)) + l0      // older saved layouts: add the built-in map at the bottom
+        var l = l0.filter { !(it.id.startsWith("img:") || it.id.startsWith("vec:")) || it.id in ids }
+        for (d in datasets) when (d.kind) {
+            DatasetKind.IMAGERY -> if (l.none { it.id == "img:${d.id}" }) l = listOf(LayerState("img:${d.id}", true, 1f)) + l
+            DatasetKind.VECTOR -> if (l.none { it.id == "vec:${d.id}" }) { val i = l.indexOfFirst { it.id.startsWith("srv:") }.let { if (it < 0) l.size else it }; l = l.take(i) + LayerState("vec:${d.id}", true, 1f) + l.drop(i) }
+            DatasetKind.DEM -> {}
+        }
+        c.copy(layers = l)
+    }
+
+    fun set(id: String, visible: Boolean? = null, opacity: Float? = null) = update { c -> c.copy(layers = c.layers.map { if (it.id == id) it.copy(visible = visible ?: it.visible, opacity = opacity ?: it.opacity) else it }) }
+
+    fun move(id: String, up: Boolean) = update { c ->
+        val l = c.layers.toMutableList(); val i = l.indexOfFirst { it.id == id }; val j = if (up) i + 1 else i - 1
+        if (i < 0 || j < 0 || j >= l.size) c else { java.util.Collections.swap(l, i, j); c.copy(layers = l) }
+    }
+
+    /** Quick presets: which raster layers are on. Vector and survey layers are left as they are. */
+    fun quick(mode: String) = update { c -> c.copy(layers = c.layers.map { s ->
+        val img = s.id.startsWith("img:"); val ter = s.id.removePrefix("ter:")
+        when (mode) {
+            "imagery" -> if (img) s.copy(visible = true) else if (s.id.startsWith("ter:")) s.copy(visible = false) else s
+            "hillshade" -> if (img) s.copy(visible = false) else if (s.id.startsWith("ter:")) s.copy(visible = ter == TerrainStyle.MULTI_HILLSHADE.name, opacity = 1f) else s
+            "terrain" -> if (img) s.copy(visible = false) else if (s.id.startsWith("ter:")) s.copy(visible = ter == TerrainStyle.ELEVATION.name || ter == TerrainStyle.HILLSHADE.name || ter == TerrainStyle.CONTOURS.name,
+                opacity = if (ter == TerrainStyle.HILLSHADE.name) 0.5f else s.opacity) else s
+            "combined" -> if (img) s.copy(visible = true) else if (s.id.startsWith("ter:")) s.copy(visible = ter == TerrainStyle.HILLSHADE.name || ter == TerrainStyle.CONTOURS.name,
+                opacity = if (ter == TerrainStyle.HILLSHADE.name) 0.45f else s.opacity) else s
+            else -> s
+        }
+    }) }
+}

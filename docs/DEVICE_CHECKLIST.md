@@ -120,3 +120,30 @@ Easiest way to run this whole checklist: Settings › Guided hardware test (or c
 ## I. Stability
 - [ ] 15 minutes of continuous camera use with the screen on: no crash, no heating warning, HUD keeps updating.
 - [ ] Background/foreground the app several times: camera re-binds, HUD resumes, GPS resumes.
+
+## Q. GPS track recording
+- [ ] Tracks → Start recording (allow location + notifications). A persistent notification appears; the camera shows "● REC track".
+- [ ] Lock the screen and walk ~10 minutes outdoors. Unlock: the point count kept rising; the track shows a continuous line.
+- [ ] Take photos while recording; recording is not interrupted and photos still save.
+- [ ] Pause 1 minute, resume: the saved track has 2 segments and no straight line across the pause (check GPX/KML in Google Earth).
+- [ ] Switch GPS off in quick settings for a minute: the Tracks screen shows the GPS-off warning and the saved track reports a gap.
+- [ ] Force-stop the app mid-recording, reopen: the track is listed as "interrupted (recovered)" with data up to the stop.
+- [ ] Stand still 5 minutes: distance stays near 0 (raw sum is larger).
+- [ ] Compare the real interval shown for High / Standard / Battery saver with the request.
+- [ ] Export GPX and open in QGIS / Google Earth; positions and waypoints match.
+- [ ] Battery drain over 1 hour on Standard.
+
+## R. Offline map and terrain
+- [ ] Camera → More → Map opens; blue dot at your position with accuracy disc and heading wedge.
+- [ ] Airplane mode (location on): map, layers and terrain still work.
+- [ ] Follow / Heading up / N buttons behave; dragging the map stops following.
+- [ ] Offline data → import a USGS 3DEP 1 m GeoTIFF: details (resolution, CRS, heights) look right; hillshade lines up with known features.
+- [ ] Import an MBTiles imagery file and a Google Earth KMZ project: positions match Google Earth.
+- [ ] Import an unsupported file (e.g. State Plane GeoTIFF): refused with a clear reason, nothing shown.
+- [ ] Each terrain style draws; light sliders change hillshade; panning stays usable.
+- [ ] Centre elevation names its source; profile between two points looks plausible.
+- [ ] Photos show at capture spots with cones in the right direction; tap → Open photo.
+- [ ] Measure a known distance.
+- [ ] Record a track while on the map; the red line follows you.
+- [ ] Crosshair terrain estimate inside LiDAR coverage uses it (Settings → Crosshair coordinates).
+

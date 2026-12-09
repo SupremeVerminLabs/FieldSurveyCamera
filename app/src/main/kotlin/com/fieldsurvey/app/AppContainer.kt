@@ -14,7 +14,7 @@ import com.fieldsurvey.app.settings.SettingsStore
 import com.fieldsurvey.core.ScreenRotation
 
 /** Hand-wired dependency holder (no DI framework: fewer moving parts for a single-user app). */
-class AppContainer(app: Application) {
+class AppContainer(val app: Application) {
     val settings = SettingsStore(app)
     val storage = CaptureStorage(app)
     val repository = CaptureRepository(storage)
@@ -31,9 +31,16 @@ class AppContainer(app: Application) {
     val overlays = OverlayService(storage, appLabel)
     val exporter = Exporter(app, storage)
     val targets = com.fieldsurvey.app.target.TargetService(app)
+    val datasets = com.fieldsurvey.app.map.DatasetStore(app) { targets.srtm() }
+    val tileServer = com.fieldsurvey.app.map.LocalTileServer(app, datasets)
+    val mapLayers = com.fieldsurvey.app.map.MapLayerStore(app)
+    /** Set by the map to open one photo in the gallery. */
+    val openPhotoRequest = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    init { targets.highResTerrain = { datasets.terrain() } }
     val updater = com.fieldsurvey.app.update.Updater(app)
     val voice = com.fieldsurvey.app.capture.VoiceNotes(app, storage, repository)
     val markers = com.fieldsurvey.app.data.MarkerStore(app)
+    val tracks = com.fieldsurvey.app.track.TrackStore(app)
     val video = com.fieldsurvey.app.capture.VideoSession(this)
     val ai = com.fieldsurvey.app.data.AiImport(app, storage, repository)
 
@@ -53,5 +60,6 @@ class FieldSurveyApp : Application() {
         super.onCreate()
         container = AppContainer(this)
         container.exporter.clearShareCache()
+        container.tracks.recoverInterrupted(com.fieldsurvey.app.track.TrackState.state.value.trackId)
     }
 }

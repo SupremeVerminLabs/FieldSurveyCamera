@@ -29,6 +29,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -70,6 +71,7 @@ fun GalleryScreen(c: AppContainer, onBack: () -> Unit, onRepeat: (CaptureRecord)
     var project by remember { mutableStateOf<String?>(null) }       // null = all projects
     var selected by remember { mutableStateOf(setOf<String>()) }
     var detailId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { c.openPhotoRequest.value?.let { detailId = it; c.openPhotoRequest.value = null } }
     var showVideos by remember { mutableStateOf(false) }
     var overflow by remember { mutableStateOf(false) }
     var aiStatus by remember { mutableStateOf<String?>(null) }

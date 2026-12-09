@@ -32,6 +32,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }   // MapLibre native libs: phone + emulator only
         applicationId = "com.fieldsurvey.camera"
         minSdk = 31
         targetSdk = 36
@@ -84,6 +85,8 @@ android {
 kotlin { jvmToolchain(17) }
 
 dependencies {
+    implementation(libs.maplibre.android)
+    implementation(libs.okhttp)
     implementation(project(":core"))
     implementation(libs.kotlinx.coroutines.android)
 
