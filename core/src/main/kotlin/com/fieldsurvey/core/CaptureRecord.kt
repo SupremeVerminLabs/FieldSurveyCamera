@@ -156,6 +156,9 @@ data class UserSection(
     val hudOrder: List<HudField>? = null,
     /** This photo's own set of HUD elements (display only). Null = use the HUD style's switches. */
     val hudElements: Set<HudElement>? = null,
+    /** The feature (site, structure, adit...) this photo documents, and its name when assigned, so a photo stays self-describing if features.json is lost. */
+    val featureId: String? = null,
+    val featureName: String? = null,
 )
 
 /** Everything needed to build a record at capture time; produced by the Android layer, assembled by pure code. */
