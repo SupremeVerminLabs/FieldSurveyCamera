@@ -115,6 +115,8 @@ class LocationSource(private val context: Context) : LocationListener {
             fixElapsedRealtimeNs = l.elapsedRealtimeNanos,
             fixUtcMs = l.time,
             altitudeMslM = mslM, altitudeMslAccuracyM = mslAcc,
+            isMock = l.isMock,                      // API 31+ (minSdk 31). Recorded, never used to filter fixes.
+            satellitesUsed = satsUsed, satellitesInView = satsVisible,
         )
         motion = Motion(if (l.hasSpeed()) l.speed.toDouble() else null, if (l.hasBearing()) l.bearing.toDouble() else null, l.elapsedRealtimeNanos)
         latest = f

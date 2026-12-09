@@ -68,6 +68,10 @@ data class LocationSection(
     /** Height above mean sea level (geoid), when Android provided or converted it; null otherwise. */
     val altitudeMslM: Double? = null,
     val altitudeMslAccuracyM: Double? = null,
+    /** Source facts recorded with the fix; null on photos made before they existed (never assumed). See [LocationSourceInfo]. */
+    val isMock: Boolean? = null,
+    val satellitesUsed: Int? = null,
+    val satellitesInView: Int? = null,
 )
 
 data class OrientationSection(
@@ -203,6 +207,7 @@ object CaptureRecordFactory {
             fixAgeMs = i.location.ageMs,
             isLastKnown = i.location.isLastKnown,
             altitudeMslM = fix?.altitudeMslM, altitudeMslAccuracyM = fix?.altitudeMslAccuracyM,
+            isMock = fix?.isMock, satellitesUsed = fix?.satellitesUsed, satellitesInView = fix?.satellitesInView,
         )
 
         val sel = i.selection

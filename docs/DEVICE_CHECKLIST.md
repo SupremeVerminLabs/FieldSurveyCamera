@@ -199,3 +199,4 @@ Easiest way to run this whole checklist: Settings › Guided hardware test (or c
 - [ ] Take a photo with the phone held against a laptop, speaker or car body: the details line warns that the bearing may be wrong. Compare the reading with the live HUD line.
 - [ ] A photo taken with location off shows the measured field but no expected value.
 - [ ] Photos taken before this version show "not recorded" and still open normally.
+- [ ] Location source per photo: details show "source" with GPS, a satellites-used-of-in-view count that looks plausible next to a GPS status app, the accuracy labelled as the receiver's estimate, and "not a mock location". Indoors with no fix it says no location was available.

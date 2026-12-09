@@ -39,6 +39,8 @@ elevation angle), `horizontal_accuracy_m`, `vertical_accuracy_m`, `provider`, `f
 `altitude_msl_m` / `altitude_msl_accuracy_m` (height above **mean sea level**, from Android's own MSL value or its offline
 `AltitudeConverter` geoid model on Android 14+; `null` when unavailable, never copied from `altitude_m`). Added after the first
 pass as optional keys; sidecars without them read as `null`.
+`is_mock` (Android `Location.isMock`: another app supplied the position; recorded, never used to filter), `satellites_used` / `satellites_in_view`
+(GNSS status callback at the moment the fix arrived: an approximate pairing, `null` when unknown). Optional; older sidecars read them as `null`.
 
 ## `orientation`
 
