@@ -66,7 +66,10 @@ object MapStyle {
                 }
                 id.startsWith("vec:") -> {
                     val d = datasets.firstOrNull { it.id == id.substring(4) && it.enabled } ?: continue
-                    sources.put("s-$id", JSONObject().put("type", "geojson").put("data", JSONObject(store.features(d.id))))
+                    val data = runCatching { JSONObject(store.features(d.id)) }.getOrElse {
+                        com.fieldsurvey.app.data.DiagnosticLog.add("Imported layer ${d.name} could not be read: ${it.message}"); continue
+                    }
+                    sources.put("s-$id", JSONObject().put("type", "geojson").put("data", data))
                     store.overlays(d.id).forEachIndexed { i, o ->
                         sources.put("s-$id-o$i", JSONObject().put("type", "image").put("url", "${LocalTileServer.BASE}/img/${d.id}/${o.file}").put("coordinates", JSONArray(o.corners.map { JSONArray(it) })))
                         layers.put(JSONObject().put("id", "$id-o$i").put("type", "raster").put("source", "s-$id-o$i").put("layout", vis(st.visible)).put("paint", JSONObject().put("raster-opacity", op)))

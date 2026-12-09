@@ -118,10 +118,11 @@ fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenP
     var status by remember { mutableStateOf<String?>(null) }
     var initialCameraDone by remember { mutableStateOf(false) }
     var heading by remember { mutableStateOf<Double?>(null) }
+    var mapReady by remember { mutableStateOf(false) }
     var trackJson by remember { mutableStateOf(MapFeatures.empty()) }
     var liveJson by remember { mutableStateOf(MapFeatures.empty()) }
 
-    LaunchedEffect(datasets) { c.mapLayers.reconcile(datasets) }
+    LaunchedEffect(datasets) { runCatching { c.mapLayers.reconcile(datasets) }.onFailure { com.fieldsurvey.app.data.DiagnosticLog.add("Map layers: ${it.message}") } }
 
     // ---- survey data as GeoJSON (project filter applies to photos and tracks) ----
     val records = remember(snap, cfg.project) { snap.records.filter { cfg.project == null || it.user.project == cfg.project } }
@@ -161,7 +162,12 @@ fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenP
         onDispose { lifecycle.removeObserver(obs); mapView.onPause(); mapView.onStop(); mapView.onDestroy() }
     }
 
-    fun setSource(id: String, json: String) { runCatching { style?.getSourceAs<GeoJsonSource>(id)?.setGeoJson(json) } }
+    val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+    fun setSource(id: String, json: String) {
+        val st = style ?: return
+        val apply = { runCatching { st.getSourceAs<GeoJsonSource>(id)?.setGeoJson(json) }; Unit }
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) apply() else mainHandler.post { apply() }
+    }
 
     fun selectAt(ll: LatLng) {
         val m = map ?: return
@@ -209,8 +215,11 @@ fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenP
     // ---- (re)build the style whenever layers or datasets change ----
     LaunchedEffect(map, cfg, datasets, terrainVersion, settings.nightMode) {
         val m = map ?: return@LaunchedEffect
-        val json = withContext(Dispatchers.IO) { MapStyle.build(cfg, datasets, c.tileServer, c.datasets, settings.nightMode) }
-        m.setStyle(Style.Builder().fromJson(json)) { st -> style = st }
+        val json = runCatching { withContext(Dispatchers.IO) { MapStyle.build(cfg, datasets, c.tileServer, c.datasets, settings.nightMode) } }.getOrElse {
+            com.fieldsurvey.app.data.DiagnosticLog.add("Map style failed: ${it.javaClass.simpleName}: ${it.message}"); status = "Map layers could not be built: ${it.message}"; return@LaunchedEffect
+        }
+        // MapLibre must be called on the UI thread
+        withContext(Dispatchers.Main) { m.setStyle(Style.Builder().fromJson(json)) { st -> style = st; mapReady = true } }
     }
     // push data into the (new) style
     LaunchedEffect(style, photos, cfg.coneLengthM) { setSource("photos", MapFeatures.photos(photos)); setSource("cones", MapFeatures.cones(photos, cfg.coneLengthM)) }
@@ -241,10 +250,10 @@ fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenP
             if (f != null) {
                 setSource("position", MapFeatures.position(f.latitude, f.longitude, f.horizontalAccuracyM, heading, a.isLastKnown))
                 val m = map
-                if (m != null && !initialCameraDone) { m.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(f.latitude, f.longitude), 15.0)); initialCameraDone = true }
+                if (m != null && !initialCameraDone) withContext(Dispatchers.Main) { m.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(f.latitude, f.longitude), 15.0)); initialCameraDone = true }
                 if (m != null && follow != FollowMode.FREE) {
                     val cp = CameraPosition.Builder().target(LatLng(f.latitude, f.longitude)).bearing(if (follow == FollowMode.HEADING) (heading ?: m.cameraPosition.bearing) else m.cameraPosition.bearing).build()
-                    m.easeCamera(CameraUpdateFactory.newCameraPosition(cp), 250)
+                    withContext(Dispatchers.Main) { m.easeCamera(CameraUpdateFactory.newCameraPosition(cp), 250) }
                 }
             }
             delay(250)
@@ -256,7 +265,7 @@ fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenP
         delay(1500)
         if (initialCameraDone) return@LaunchedEffect
         val pts = photos.map { it.lat to it.lon } + markerPts.map { it.lat to it.lon } + datasets.mapNotNull { d -> d.bounds?.let { listOf(it[0] to it[1], it[2] to it[3]) } }.flatten()
-        if (pts.isNotEmpty()) zoomTo(m, pts, density) else m.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(39.5, -98.35), 3.0))   // whole USA
+        withContext(Dispatchers.Main) { if (pts.isNotEmpty()) zoomTo(m, pts, density) else m.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(39.5, -98.35), 3.0)) }   // whole USA
         initialCameraDone = true
     }
 
@@ -300,6 +309,7 @@ fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenP
 
     Box(Modifier.fillMaxSize().background(Color(0xFF1E2328))) {
         AndroidView({ mapView }, Modifier.fillMaxSize().testTag("map_view"))
+        if (mapReady) Box(Modifier.size(1.dp).testTag("map_ready"))
 
         // labels + centre cross + scale bar
         Canvas(Modifier.fillMaxSize()) {

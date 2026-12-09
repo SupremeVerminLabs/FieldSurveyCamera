@@ -51,11 +51,15 @@ class MapLayerStore(context: Context) {
     private fun save(c: MapConfig) {
         prefs.edit().putString("layers", JSONArray(c.layers.map { JSONObject().put("id", it.id).put("visible", it.visible).put("opacity", it.opacity.toDouble()) }).toString())
             .putString("terrain", JSONObject().put("az", c.terrain.azimuthDeg).put("alt", c.terrain.altitudeDeg).put("ex", c.terrain.exaggeration)
-                .put("contour", c.terrain.contourM ?: Double.NaN).put("reliefR", c.terrain.reliefRadiusM).put("reliefRange", c.terrain.reliefRangeM).toString())
+                // Android's JSONObject refuses NaN: "auto" contours are stored as an absent key, which load() reads back as null
+                .apply { c.terrain.contourM?.let { put("contour", it) } }.put("reliefR", c.terrain.reliefRadiusM).put("reliefRange", c.terrain.reliefRangeM).toString())
             .putString("project", c.project).putFloat("cone", c.coneLengthM.toFloat()).apply()
     }
 
-    fun update(f: (MapConfig) -> MapConfig) { val n = f(_cfg.value); _cfg.value = n; save(n) }
+    fun update(f: (MapConfig) -> MapConfig) {
+        val n = f(_cfg.value); _cfg.value = n
+        runCatching { save(n) }.onFailure { com.fieldsurvey.app.data.DiagnosticLog.add("Map layer settings not saved: ${it.message}") }   // never crash the map over a preference
+    }
 
     /** Adds layers for new datasets (imagery at the bottom, vectors under the survey layers) and drops layers of deleted ones. */
     fun reconcile(datasets: List<DatasetInfo>) = update { c ->
