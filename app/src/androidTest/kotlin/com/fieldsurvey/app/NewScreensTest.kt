@@ -39,6 +39,7 @@ import org.junit.runner.RunWith
 class NewScreensTest {
     @get:Rule(order = 0) val perms: GrantPermissionRule = GrantPermissionRule.grant(Manifest.permission.CAMERA, Manifest.permission.ACCESS_FINE_LOCATION)
     @get:Rule(order = 1) val compose = createEmptyComposeRule()
+    init { com.fieldsurvey.app.ui.UiTestHooks.calmPoseLoop = true }   // a per-frame HUD loop would keep Compose busy forever
 
     private val container: AppContainer get() = (ApplicationProvider.getApplicationContext<Application>() as FieldSurveyApp).container
 

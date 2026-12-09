@@ -101,6 +101,9 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /** An AR pin kept as a world direction (TRUE bearing, elevation) so it can be re-projected every frame. */
+/** Test-only switch (see the pose loop). Always false in the shipped app. */
+object UiTestHooks { @Volatile var calmPoseLoop = false }
+
 private data class PinTarget(val label: String, val bearingDeg: Double, val elevationDeg: Double, val noHeight: Boolean, val active: Boolean)
 /** The Repeat Photo reference's centre direction, in whichever of true/magnetic bearing the reference has. */
 private data class RefTarget(val trueDeg: Double?, val magDeg: Double?, val elevationDeg: Double)
@@ -268,7 +271,9 @@ fun CameraScreen(
     LaunchedEffect(poseFilter) {
         var lastFrameNs = 0L; var lastShownNs = 0L
         while (true) {
-            val frameNs = withFrameNanos { it }
+            // Instrumented UI tests set UiTestHooks.calmPoseLoop: a loop that waits on every display frame keeps Compose permanently
+            // 'busy' and no test could ever go idle, so under test the loop ticks at 20 Hz instead. Real use is always per frame.
+            val frameNs = if (UiTestHooks.calmPoseLoop) { delay(50); System.nanoTime() } else withFrameNanos { it }
             val raw = HudModel.compute(c, ScreenRotation.fromSurfaceRotation(surfaceRotation()))
             val p = poseFilter.update(frameNs, raw.magneticBearing, raw.elevation, raw.roll)
             val d = if (p == null || settings.hudTracking == com.fieldsurvey.core.HudTracking.FAST) raw
