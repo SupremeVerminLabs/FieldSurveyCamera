@@ -56,6 +56,12 @@ All values describe the **camera's optical axis** (the direction the lens points
   East, North (magnetic), Up. Device axes: x right, y toward the top edge, z out of the screen; the rear camera looks along −z.
 * `sensor_type`, `sensor_accuracy` (Android 0-3), `sensor_accuracy_label`.
 * `timing_uncertainty_ms`: conservative bound from the sensor sample spacing; **not** a claim of exact camera/sensor synchronisation.
+* `magnetic_environment` (optional object, `null` or absent on older photos; readers must tolerate its absence and unknown keys inside it):
+  `field_ut` MEASURED total field magnitude in microtesla from the magnetometer (null if not measured or the reading was more than 2 s from the capture),
+  `reading_age_ms`, `expected_ut` CALCULATED expected total field from the device geomagnetic model at the fix position (null without a fix),
+  `expected_source`, `deviation_ut` and `deviation_pct` CALCULATED measured minus expected (no threshold is applied), and `band`
+  (`NOT_MEASURED` | `WITHIN_EARTH_RANGE` 25-65 uT | `CHECK_NEARBY` 20-75 uT | `ABNORMAL`). The band describes the field strength only. It is **not** a
+  statement that the compass is accurate, and recalibration never changes this block. Added without a schema_version bump (additive).
 
 ## `timing`
 

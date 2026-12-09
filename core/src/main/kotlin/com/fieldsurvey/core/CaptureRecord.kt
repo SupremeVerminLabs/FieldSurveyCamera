@@ -86,6 +86,8 @@ data class OrientationSection(
     val rotationMatrixRowMajor: List<Double>?,
     val sensorType: String?, val sensorAccuracy: Int?, val sensorAccuracyLabel: String?,
     val timingUncertaintyMs: Double?,
+    /** MEASURED field strength and the model's expected value at capture (see [MagneticEnvironment]); null on records made before it existed. */
+    val magnetic: MagneticEnvironment? = null,
 ) {
     fun withCorrections(c: CalibrationOffsets) = copy(
         magneticBearingCorrectedDeg = c.correctHeading(magneticBearingRawDeg),
@@ -177,6 +179,7 @@ data class AssemblyInput(
     val notes: String?,
     val project: String?,
     val sensorType: String = "TYPE_ROTATION_VECTOR",
+    val magnetic: MagneticEnvironment? = null,
 )
 
 object CaptureRecordFactory {
@@ -211,7 +214,7 @@ object CaptureRecordFactory {
         val orientation: OrientationSection
         if (sel == null) {
             orientation = OrientationSection(null, null, null, null, BearingStatus.UNAVAILABLE.name, i.declinationDeg, i.declinationSource,
-                null, null, null, null, null, null, null, i.sensorType, null, null, null)
+                null, null, null, null, null, null, null, i.sensorType, null, null, null, i.magnetic)
         } else {
             val q = sel.quaternion.normalized()
             val m = q.toRotationMatrix()
@@ -235,6 +238,7 @@ object CaptureRecordFactory {
                 rotationMatrixRowMajor = m.toList(),
                 sensorType = i.sensorType, sensorAccuracy = sel.accuracy, sensorAccuracyLabel = CompassAccuracy.fromAndroid(sel.accuracy).label,
                 timingUncertaintyMs = sel.timingUncertaintyMs,
+                magnetic = i.magnetic,
             )
         }
 

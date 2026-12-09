@@ -193,3 +193,9 @@ Easiest way to run this whole checklist: Settings › Guided hardware test (or c
 - [ ] Big level readout on a tripod or a flat surface: turns green and says LEVEL within half a degree.
 - [ ] Turn everything on: the HUD gets crowded (Settings warns about 48%); turn it off again and it returns to normal.
 - [ ] Map: zoom into a region with a highway; interstate numbers (I-80) appear around zoom 8, US and state numbers a little later, famous peaks (for example Mount Whitney, Mount Shasta) show a triangle with name and elevation. Layers › "Major roads and mountain peaks" turns them off and on. Labels do not overprint each other.
+
+## V. Batch 1: measurement integrity (checks added as features land)
+- [ ] Magnetic environment per photo: take a photo outdoors away from metal, open its details: "MAGNETIC" shows a field near 25 to 65 µT, the model's expected value and a small percentage difference, plus the line saying this does not show the compass is accurate.
+- [ ] Take a photo with the phone held against a laptop, speaker or car body: the details line warns that the bearing may be wrong. Compare the reading with the live HUD line.
+- [ ] A photo taken with location off shows the measured field but no expected value.
+- [ ] Photos taken before this version show "not recorded" and still open normally.

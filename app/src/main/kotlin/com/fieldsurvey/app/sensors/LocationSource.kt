@@ -131,5 +131,12 @@ class LocationSource(private val context: Context) : LocationListener {
             val g = GeomagneticField(fix.latitude.toFloat(), fix.longitude.toFloat(), (fix.altitudeM ?: 0.0).toFloat(), timeMs)
             return g.declination.toDouble()
         }
+
+        /** Expected total magnetic field strength in microtesla from the same model; null without a position (never guessed). */
+        fun expectedFieldUt(fix: LocationFix?, timeMs: Long): Double? {
+            if (fix == null) return null
+            val g = GeomagneticField(fix.latitude.toFloat(), fix.longitude.toFloat(), (fix.altitudeM ?: 0.0).toFloat(), timeMs)
+            return g.fieldStrength / 1000.0   // nanotesla -> microtesla
+        }
     }
 }

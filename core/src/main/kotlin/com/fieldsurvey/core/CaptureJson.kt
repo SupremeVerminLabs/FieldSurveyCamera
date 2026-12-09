@@ -56,7 +56,11 @@ object CaptureJson {
             "display_rotation_deg" to i(r.orientation.displayRotationDeg),
             "quaternion_wxyz" to lst(r.orientation.quaternionWxyz), "rotation_matrix_row_major" to lst(r.orientation.rotationMatrixRowMajor),
             "sensor_type" to s(r.orientation.sensorType), "sensor_accuracy" to i(r.orientation.sensorAccuracy),
-            "sensor_accuracy_label" to s(r.orientation.sensorAccuracyLabel), "timing_uncertainty_ms" to d(r.orientation.timingUncertaintyMs)),
+            "sensor_accuracy_label" to s(r.orientation.sensorAccuracyLabel), "timing_uncertainty_ms" to d(r.orientation.timingUncertaintyMs),
+            "magnetic_environment" to (r.orientation.magnetic?.let { m -> obj(
+                "field_ut" to d(m.fieldUt), "reading_age_ms" to (m.readingAgeMs?.let { JsonPrimitive(it) } ?: JsonNull),
+                "expected_ut" to d(m.expectedUt), "expected_source" to s(m.expectedSource),
+                "deviation_ut" to d(m.deviationUt), "deviation_pct" to d(m.deviationPct), "band" to s(m.band.name)) } ?: JsonNull)),
         "calibration" to obj(
             "offsets_deg" to offsets(r.calibration.offsets), "offsets_at_capture_deg" to offsets(r.calibration.offsetsAtCapture),
             "modified_after_capture" to b(r.calibration.modifiedAfterCapture)),
@@ -123,6 +127,13 @@ object CaptureJson {
     private fun offsets(o: CalibrationOffsets) = obj("heading" to d(o.headingDeg), "elevation" to d(o.elevationDeg), "roll" to d(o.rollDeg))
 
     // ---------- read ----------
+    private fun readMagnetic(ori: JsonObject): MagneticEnvironment? {
+        val m = ori["magnetic_environment"] as? JsonObject ?: return null
+        val band = m.str("band")?.let { n -> MagneticBand.values().firstOrNull { it.name == n } } ?: MagneticBand.NOT_MEASURED
+        return MagneticEnvironment(m.dbl("field_ut"), m.lng("reading_age_ms"), m.dbl("expected_ut"), m.str("expected_source"),
+            m.dbl("deviation_ut"), m.dbl("deviation_pct"), band)
+    }
+
     private fun JsonObject.o(k: String): JsonObject = (this[k] as? JsonObject) ?: JsonObject(emptyMap())
     private fun JsonObject.str(k: String): String? = (this[k] as? JsonPrimitive)?.contentOrNull
     private fun JsonObject.dbl(k: String): Double? = (this[k] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()
@@ -157,7 +168,8 @@ object CaptureJson {
                     ori.dbl("declination_deg"), ori.str("declination_source"),
                     ori.dbl("elevation_raw_deg"), ori.dbl("elevation_corrected_deg"), ori.dbl("roll_raw_deg"), ori.dbl("roll_corrected_deg"),
                     ori.int("display_rotation_deg"), ori.list("quaternion_wxyz"), ori.list("rotation_matrix_row_major"),
-                    ori.str("sensor_type"), ori.int("sensor_accuracy"), ori.str("sensor_accuracy_label"), ori.dbl("timing_uncertainty_ms")),
+                    ori.str("sensor_type"), ori.int("sensor_accuracy"), ori.str("sensor_accuracy_label"), ori.dbl("timing_uncertainty_ms"),
+                    readMagnetic(ori)),
                 calibration = CalibrationSection(readOffsets(cal.o("offsets_deg")), atCap, cal.bool("modified_after_capture") ?: false),
                 timing = TimingSection(tm.str("sync_method") ?: "", tm.str("sync_note") ?: "", tm.lng("press_elapsed_ns"), tm.lng("camera_timestamp_ns"),
                     tm.lng("exposure_time_ns"), tm.lng("target_ns"), tm.str("camera_timestamp_source"), tm.bool("timestamp_compatible"),

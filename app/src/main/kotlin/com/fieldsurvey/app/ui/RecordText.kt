@@ -29,6 +29,7 @@ object RecordText {
             appendLine("ELEVATION [${v.elevation}]  raw ${d(o.elevationRawDeg)}°   corrected ${d(o.elevationCorrectedDeg)}°")
             appendLine("ROLL      [${v.roll}]  raw ${d(o.rollRawDeg)}°   corrected ${d(o.rollCorrectedDeg)}°")
             appendLine("SENSOR    ${o.sensorType ?: Units.NONE}  accuracy ${o.sensorAccuracyLabel ?: Units.NONE} (${o.sensorAccuracy ?: Units.NONE})   display rotation ${o.displayRotationDeg ?: Units.NONE}°")
+            appendLine("MAGNETIC  " + (o.magnetic?.let { com.fieldsurvey.core.MagneticAssessment.summary(it) } ?: "not recorded (photo taken before this was added)"))
             appendLine()
             val k = r.calibration
             appendLine("CALIBRATION now  heading ${d(k.offsets.headingDeg)}  elevation ${d(k.offsets.elevationDeg)}  roll ${d(k.offsets.rollDeg)}")
