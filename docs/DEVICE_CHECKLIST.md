@@ -147,3 +147,15 @@ Easiest way to run this whole checklist: Settings › Guided hardware test (or c
 - [ ] Record a track while on the map; the red line follows you.
 - [ ] Crosshair terrain estimate inside LiDAR coverage uses it (Settings → Crosshair coordinates).
 
+## S. Tester notes pass (AR spots, range limit, camera polish)
+- [ ] Fresh install and updated install: Settings › HUD › AR spots is OFF; no marker pins or tape marks until it is turned on.
+- [ ] Turn AR spots on with a few markers: pins appear. Markers › AR range limits: set a group limit smaller than the distance to a marker; its pin and tape mark disappear, others stay.
+- [ ] Per-marker Range → "Always show" inside a limited group: that one stays. Tag a marker, set a tag limit: all markers with that tag follow it.
+- [ ] Guide to a marker beyond its limit: its pin still shows. Map and Markers list still show everything.
+- [ ] Import a Google My Maps KML with named layers: layers appear under Tags.
+- [ ] Long-press and tap in the black bars beside/above the live image: no focus ring, no AE/AF-L chip. Inside the image still works.
+- [ ] Point the camera past 80° up and down: the elevation gauge shows with the value and "roll n/a"; the normal ladder returns below 80°.
+- [ ] Repeat Photo › Guide to spot, then "Stop guide ✕" (or leave Repeat): the HUD arrow line goes away.
+- [ ] Lens chips: 0.6 → wide, 1× → main, 3× (not 2.9×) → telephoto. Drag the slider across 0.6 to 10: lens switches by itself, digital zoom between stops. Note any case where it differs (this is the verification still owed).
+- [ ] Night mode on: Settings, Gallery, Markers, Map and dialogs are all dark red, not only the camera; brightness drops and comes back when turned off.
+

@@ -198,13 +198,7 @@ fun CameraScreen(
         onDispose { view.keepScreenOn = false }
     }
     DisposableEffect(Unit) { c.cameraVisible = true; onDispose { c.cameraVisible = false } }
-    DisposableEffect(settings.nightMode) {
-        HudColors.night = settings.nightMode
-        val w = (ctx as? android.app.Activity)?.window
-        val old = w?.attributes?.screenBrightness
-        if (settings.nightMode) w?.let { it.attributes = it.attributes.apply { screenBrightness = 0.05f } }
-        onDispose { w?.let { it.attributes = it.attributes.apply { screenBrightness = old ?: -1f } } }
-    }
+    // night mode (colours and screen brightness) is applied app-wide by FieldSurveyTheme
 
     // Bind while visible and permitted; release when leaving for the gallery/settings.
     DisposableEffect(cameraGranted) {
@@ -240,6 +234,7 @@ fun CameraScreen(
             }
             pins = skyPins + if (here == null || tb == null || el == null || rl == null || fv == null || !sNow.arMarkers) emptyList() else c.markers.markers.value.mapNotNull { m ->
                 val la = com.fieldsurvey.core.MarkerMath.lookAngle(here.lat, here.lon, here.altMsl, m.latitude, m.longitude, m.altitudeMslM)
+                if (!sNow.rangeLimits.isVisible(m, la.distanceM, m.id == c.markers.active.value)) return@mapNotNull null
                 val (hF, vF) = com.fieldsurvey.core.ScreenMapping.screenFov(fv.first, fv.second, land)
                 com.fieldsurvey.core.ViewGeometry.project(tb, el, rl, hF, vF, la.bearingDeg, la.elevationDeg ?: 0.0)?.let { (u, v) ->
                     ArPin("${m.name} ${distLabel(la.distanceM)}", u, v, la.elevationDeg == null, m.id == c.markers.active.value)
@@ -382,6 +377,7 @@ fun CameraScreen(
         landscape -> maxOf(res.width, res.height).toFloat() / minOf(res.width, res.height)
         else -> minOf(res.width, res.height).toFloat() / maxOf(res.width, res.height)
     }
+    val aspectNow by androidx.compose.runtime.rememberUpdatedState(imageAspect)
     val hudLines: List<Pair<String, Color>> = run {
         val out = ArrayList<Pair<String, Color>>()
         val base = frozenLines ?: (if (settings.showHud && record != null) OverlayLayout.lines(record!!, settings.hudConfig) else emptyList())
@@ -404,9 +400,11 @@ fun CameraScreen(
                 factory = { previewView },
                 modifier = Modifier.fillMaxSize()
                     .pointerInput(Unit) {
+                        // taps in the black bars around the live image are ignored (no focus/AE/AF lock outside the picture)
+                        fun inImage(o: Offset) = contentRect(size.width.toFloat(), size.height.toFloat(), aspectNow).contains(o)
                         detectTapGestures(
-                            onTap = { o -> c.engine.focusAt(previewView, o.x, o.y, lock = false); focusPoint = o; focusTick++ },
-                            onLongPress = { o -> c.engine.focusAt(previewView, o.x, o.y, lock = true); focusPoint = o; focusTick++ },
+                            onTap = { o -> if (inImage(o)) { c.engine.focusAt(previewView, o.x, o.y, lock = false); focusPoint = o; focusTick++ } },
+                            onLongPress = { o -> if (inImage(o)) { c.engine.focusAt(previewView, o.x, o.y, lock = true); focusPoint = o; focusTick++ } },
                         )
                     }
                     .pointerInput(Unit) {
@@ -441,7 +439,7 @@ fun CameraScreen(
                 if (settings.showHeadingTape) {
                     Box {
                         HeadingTape(tapeBearing, tapeSuffix, tapeWarn,
-                            marks = (if (useTrue && settings.arMarkers) markers.map { m -> Triple(m.name, currentPoint(c)?.let { h -> Geo.distanceBearing(h.lat, h.lon, m.latitude, m.longitude).second } ?: -999.0, m.id == activeMarker) }.filter { it.second > -900 } else emptyList()) + (if (useTrue) skyBodies.map { Triple(it.name, it.azimuthDeg, false) } else emptyList()))
+                            marks = (if (useTrue && settings.arMarkers) { val h = currentPoint(c); if (h == null) emptyList() else markers.mapNotNull { m -> Geo.distanceBearing(h.lat, h.lon, m.latitude, m.longitude).let { (d, b) -> if (settings.rangeLimits.isVisible(m, d, m.id == activeMarker)) Triple(m.name, b, m.id == activeMarker) else null } } } else emptyList()) + (if (useTrue) skyBodies.map { Triple(it.name, it.azimuthDeg, false) } else emptyList()))
                         Text(bearingReadout(tapeBearing, tapeSuffix), color = if (tapeWarn) HudColors.Warn else HudColors.Accent, fontFamily = FontFamily.Monospace,
                             fontSize = 13.sp, fontWeight = FontWeight.Bold,
                             modifier = Modifier.align(Alignment.TopCenter).padding(top = 1.dp).background(HudColors.PanelStrong, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp))
@@ -449,7 +447,7 @@ fun CameraScreen(
                 }
                 Row(Modifier.fillMaxWidth().padding(6.dp), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.SpaceBetween) {
                     if (hudLines.isNotEmpty()) HudTextPanel(hudLines, Modifier.weight(1f, fill = false).widthIn(max = 420.dp)) else Spacer(Modifier.width(1.dp))
-                    StatusChips(st, pro, settings, onLens = { proOpen = !proOpen }, trackStatus = trackRec.status, onTracks = onTracks)
+                    StatusChips(st, pro, settings, onLens = { proOpen = !proOpen }, trackStatus = trackRec.status, onTracks = onTracks, guiding = activeMarker != null, onStopGuide = { c.markers.setActive(null) })
                 }
             }
         }
@@ -482,7 +480,13 @@ fun CameraScreen(
                                 message = "Guiding to where the reference was taken (${r.marker.name}): follow the HUD arrow"
                             }
                         },
-                        onExit = { c.pipeline.repeatReference.value = null; message = "Repeat Photo off" })
+                        onExit = {
+                            // leaving Repeat Photo also ends a "guide to spot" it started, so the HUD arrow does not linger
+                            com.fieldsurvey.core.PhotoPin.from(rf)?.let { spec ->
+                                c.markers.markers.value.firstOrNull { it.source == spec.source }?.let { m -> if (c.markers.active.value == m.id) c.markers.setActive(null) }
+                            }
+                            c.pipeline.repeatReference.value = null; message = "Repeat Photo off"
+                        })
                 }
                 message?.let { Banner(it, HudColors.Text) }
                 orbit?.let { tr ->
@@ -652,8 +656,9 @@ private fun Chip(text: String, active: Boolean = false, warn: Boolean = false, o
 }
 
 @Composable
-private fun StatusChips(st: EngineState, pro: ProSettings, s: AppSettings, onLens: () -> Unit, trackStatus: com.fieldsurvey.app.track.RecStatus = com.fieldsurvey.app.track.RecStatus.IDLE, onTracks: () -> Unit = {}) {
+private fun StatusChips(st: EngineState, pro: ProSettings, s: AppSettings, onLens: () -> Unit, trackStatus: com.fieldsurvey.app.track.RecStatus = com.fieldsurvey.app.track.RecStatus.IDLE, onTracks: () -> Unit = {}, guiding: Boolean = false, onStopGuide: () -> Unit = {}) {
     Column(horizontalAlignment = Alignment.End) {
+        if (guiding) Chip("Stop guide ✕", warn = true, onClick = onStopGuide)
         if (trackStatus != com.fieldsurvey.app.track.RecStatus.IDLE) Chip(if (trackStatus == com.fieldsurvey.app.track.RecStatus.RECORDING) "● REC track" else "❚❚ track paused", warn = true, onClick = onTracks)
         if (!pro.isAuto) Chip("PRO", warn = true, onClick = onLens)
         if (st.focusLocked) Chip("AE/AF-L", warn = true)
@@ -678,7 +683,8 @@ private fun ZoomBar(st: EngineState, sliderOpen: Boolean, onToggleSlider: () -> 
                     modifier = Modifier.padding(3.dp).size(40.dp).clip(CircleShape).background(if (active) HudColors.Accent else Color.Transparent)
                         .clickable { onZoom(chip.zoom) }.padding(top = 10.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             }
-            Text(String.format(Locale.ROOT, "%.1f×", st.zoom), color = HudColors.Accent, fontSize = 13.sp, fontFamily = FontFamily.Monospace,
+            // at a lens base show the chip's label (3× not 2.9×); in between, the true ratio
+            Text(st.chips.firstOrNull { kotlin.math.abs(st.zoom - it.zoom) < 0.05 }?.label?.let { if (it.endsWith("×")) it else "$it×" } ?: String.format(Locale.ROOT, "%.1f×", st.zoom), color = HudColors.Accent, fontSize = 13.sp, fontFamily = FontFamily.Monospace,
                 modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onToggleSlider).padding(horizontal = 10.dp, vertical = 10.dp))
         }
     }

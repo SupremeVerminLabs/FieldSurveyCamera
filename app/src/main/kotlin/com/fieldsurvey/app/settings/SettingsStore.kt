@@ -11,6 +11,8 @@ import com.fieldsurvey.core.NorthReference
 import com.fieldsurvey.core.OverlayConfig
 import com.fieldsurvey.core.OverlayConfigJson
 import com.fieldsurvey.core.OverlayPresets
+import com.fieldsurvey.core.RangeLimits
+import com.fieldsurvey.core.RangeLimitsJson
 import com.fieldsurvey.core.UnitSystem
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -65,8 +67,10 @@ data class AppSettings(
     val cameraHeightM: Double = 1.5,
     val knownTargetElevationM: Double? = null,
     /** One-tap field tags offered on the camera screen. */
-    /** Show markers in the camera view (AR pins) and on the heading tape. */
-    val arMarkers: Boolean = true,
+    /** Show markers in the camera view (AR pins) and on the heading tape. Off by default; stored under "ar_spots" so installs that saved the old default (on) start off too. */
+    val arMarkers: Boolean = false,
+    /** Optional distance limits for AR pins, per marker, group or tag. Nothing is limited until a rule is added. */
+    val rangeLimits: RangeLimits = RangeLimits(),
     /** Red low-brightness display for night use. */
     val nightMode: Boolean = false,
     /** Show the live camera settings as one line on the camera screen (and the reference's in Repeat Photo). */
@@ -143,7 +147,8 @@ class SettingsStore(context: Context) {
             liveTargetEstimate = prefs.getBoolean("live_target", d.liveTargetEstimate),
             targetMethod = enumOf("target_method", d.targetMethod),
             cameraHeightM = prefs.getFloat("camera_height_m", d.cameraHeightM.toFloat()).toDouble(),
-            arMarkers = prefs.getBoolean("ar_markers", d.arMarkers),
+            arMarkers = prefs.getBoolean("ar_spots", d.arMarkers),
+            rangeLimits = prefs.getString("range_limits", null)?.let { RangeLimitsJson.decode(it) } ?: d.rangeLimits,
             nightMode = prefs.getBoolean("night_mode", d.nightMode),
             cameraSettingsDisplay = prefs.getBoolean("camera_settings_display", d.cameraSettingsDisplay),
             cameraDisplayItems = prefs.getString("camera_display_items", null)?.let { CameraDisplayItem.parse(it) } ?: d.cameraDisplayItems,
@@ -170,7 +175,7 @@ class SettingsStore(context: Context) {
             putString("custom_overlays", OverlayConfigJson.encodeList(s.customOverlays))
             putBoolean("target_estimation", s.targetEstimation).putBoolean("live_target", s.liveTargetEstimate)
             putString("quick_tags", s.quickTags.joinToString("|"))
-            putBoolean("ar_markers", s.arMarkers).putBoolean("night_mode", s.nightMode)
+            putBoolean("ar_spots", s.arMarkers).remove("ar_markers").putString("range_limits", RangeLimitsJson.encode(s.rangeLimits)).putBoolean("night_mode", s.nightMode)
             putBoolean("camera_settings_display", s.cameraSettingsDisplay).putString("camera_display_items", CameraDisplayItem.encode(s.cameraDisplayItems))
             putString("target_method", s.targetMethod.name).putFloat("camera_height_m", s.cameraHeightM.toFloat())
             if (s.knownTargetElevationM != null) putFloat("known_target_elev_m", s.knownTargetElevationM.toFloat()) else remove("known_target_elev_m")

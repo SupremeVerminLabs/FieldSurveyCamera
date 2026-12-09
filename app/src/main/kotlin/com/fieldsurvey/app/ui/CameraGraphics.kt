@@ -183,6 +183,23 @@ fun PreviewGraphics(
             }
         }
 
+        // Near vertical (beyond about ±80°) roll, and with it the horizon direction, is undefined, so the ladder cannot be drawn.
+        // Show a plain elevation gauge instead of nothing, labelled so it is clear why the horizon is gone.
+        if (showHorizon && elevation != null && roll == null) {
+            val gx = r.left + r.width * 0.08f
+            val top = r.center.y - r.height * 0.28f; val bot = r.center.y + r.height * 0.28f
+            val lp = min(r.width, r.height) * 0.032f
+            fun gy(a: Double) = bot - ((a.coerceIn(-90.0, 90.0) + 90.0) / 180.0 * (bot - top)).toFloat()
+            drawLine(Color.White.copy(alpha = 0.5f), Offset(gx, top), Offset(gx, bot), 2f)
+            for (a in -90..90 step 30) {
+                drawLine(Color.White.copy(alpha = 0.7f), Offset(gx - 8f, gy(a.toDouble())), Offset(gx + 8f, gy(a.toDouble())), 1.5f)
+                text(String.format(Locale.ROOT, "%+d", a), gx + 14f, gy(a.toDouble()) + lp * 0.35f, lp, Color.White.copy(alpha = 0.8f), center = false)
+            }
+            drawCircle(HudColors.Warn, 8f, Offset(gx, gy(elevation)))
+            text(String.format(Locale.ROOT, "%+.1f°", elevation), gx + 14f, gy(elevation) - lp * 0.8f, lp * 1.2f, HudColors.Warn, center = false, bold = true)
+            text("near vertical: roll n/a", gx - 8f, bot + lp * 1.6f, lp * 0.9f, HudColors.Warn, center = false)
+        }
+
         val rc = HudColors.Accent
         when (reticle) {
             ReticleStyle.SIMPLE -> {
