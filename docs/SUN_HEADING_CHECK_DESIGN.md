@@ -28,7 +28,7 @@ The reference direction is essentially exact. The uncertainty of the proposed of
 | Source | Typical size | How handled |
 |---|---|---|
 | Aiming along a blurred shadow edge | 1 to 3 degrees | Fixed floor on the stated uncertainty; shorter shadows are worse |
-| Ground not level | can exceed 10 degrees | Person confirms "ground is level"; refused at high Sun elevation where a slope matters least is not the same as safe, so the warning stays |
+| Ground not level | can exceed 10 degrees | Person must confirm "ground is level"; the stated uncertainty says a slope is not detected by the app |
 | Object not vertical | 1 to 5 degrees | Plumb line option; stated in the notes |
 | Phone steadiness | measured spread | Reported, same limit as landmark calibration |
 | Sun elevation | refused below 10 degrees (long, blurred shadows, refraction) and above 70 degrees (very short shadows) | Hard refusal with the reason |
