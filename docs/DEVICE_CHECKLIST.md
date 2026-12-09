@@ -200,3 +200,4 @@ Easiest way to run this whole checklist: Settings › Guided hardware test (or c
 - [ ] A photo taken with location off shows the measured field but no expected value.
 - [ ] Photos taken before this version show "not recorded" and still open normally.
 - [ ] Location source per photo: details show "source" with GPS, a satellites-used-of-in-view count that looks plausible next to a GPS status app, the accuracy labelled as the receiver's estimate, and "not a mock location". Indoors with no fix it says no location was available.
+- [ ] Known distance: Settings > Crosshair coordinates on, open a photo of a landmark whose distance you know (map or rangefinder), Estimate > Known distance, enter it. The placed point lands near the landmark if the compass was good; the saved note says "user-entered". Compare horizontal vs slant for an uphill aim.

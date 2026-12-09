@@ -99,7 +99,7 @@ date/time stamps are the **fix** time, so its age is visible from EXIF alone. Re
 `focus_distance_diopters` (manual focus; 0 = infinity), `white_balance`, `flash_mode`, `capture_mode` (minimize_latency/maximize_quality).
 
 `target_estimate` (or `null`): an **estimate** of where the crosshair pointed, computed after capture, never a measurement:
-`method` (ground_plane / known_elevation / terrain / triangulation), `latitude`, `longitude`, `altitude_msl_m`, `slant_range_m`,
+`method` (ground_plane / known_elevation / terrain / triangulation / manual_range: the distance was typed in by the user and the note says so; readers that do not know a method value must ignore the estimate, as older app versions do), `latitude`, `longitude`, `altitude_msl_m`, `slant_range_m`,
 `horizontal_range_m`, `uncertainty_m` (rough 1-sigma horizontal radius), `note` (inputs used), `computed_utc_iso`, `status` = "estimated".
 It is removed automatically when the photo's calibration offsets change, because it was derived from the old corrected angles.
 

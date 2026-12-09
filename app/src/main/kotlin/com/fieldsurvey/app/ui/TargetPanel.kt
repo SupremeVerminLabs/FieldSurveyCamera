@@ -28,6 +28,7 @@ import com.fieldsurvey.app.AppContainer
 import com.fieldsurvey.app.settings.TargetMethod
 import com.fieldsurvey.core.CaptureRecord
 import com.fieldsurvey.core.CoordFormat
+import com.fieldsurvey.core.RangeKind
 import com.fieldsurvey.core.TargetEstimate
 import com.fieldsurvey.core.TargetEstimator
 import com.fieldsurvey.core.TargetResult
@@ -50,6 +51,10 @@ fun TargetPanel(c: AppContainer, record: CaptureRecord) {
     var otherMenu by remember { mutableStateOf(false) }
     var result by remember(record.captureId) { mutableStateOf<TargetResult?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var manual by remember { mutableStateOf(false) }          // "Known distance": the user supplies the range, the app supplies the direction
+    var rangeText by remember { mutableStateOf("") }
+    var rangeKind by remember { mutableStateOf(RangeKind.HORIZONTAL) }
+    var rangeSigma by remember { mutableStateOf("") }
     var status by remember { mutableStateOf<String?>(null) }
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -57,10 +62,19 @@ fun TargetPanel(c: AppContainer, record: CaptureRecord) {
         Text("Estimates where the crosshair pointed, from the recorded bearing/elevation. Accuracy is limited mainly by the compass " +
             "(±3° ≈ ±50 m per km). Saved separately from the measurements and always labelled ESTIMATED.", fontSize = 11.sp)
         Row {
-            TargetMethod.values().forEach { m -> TextButton({ method = m; result = null }) { Text(shortLabel(m), color = if (method == m) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, fontSize = 13.sp) } }
-            TextButton({ method = null; result = null }) { Text("Triangulate", color = if (method == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, fontSize = 13.sp) }
+            TargetMethod.values().forEach { m -> TextButton({ manual = false; method = m; result = null }) { Text(shortLabel(m), color = if (!manual && method == m) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, fontSize = 13.sp) } }
+            TextButton({ manual = true; result = null }) { Text("Known distance", color = if (manual) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, fontSize = 13.sp) }
+            TextButton({ manual = false; method = null; result = null }) { Text("Triangulate", color = if (!manual && method == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, fontSize = 13.sp) }
         }
-        when (method) {
+        if (manual) {
+            Text("Use a distance you already know (a rangefinder, a map, pacing). The app adds the direction it measured. The distance is used exactly as you enter it and the result is saved as user-entered.", fontSize = 11.sp)
+            Num("Distance (m)", rangeText) { rangeText = it; result = null }
+            Row {
+                TextButton({ rangeKind = RangeKind.HORIZONTAL; result = null }) { Text("Horizontal", color = if (rangeKind == RangeKind.HORIZONTAL) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, fontSize = 13.sp) }
+                TextButton({ rangeKind = RangeKind.SLANT; result = null }) { Text("Slant (line of sight)", color = if (rangeKind == RangeKind.SLANT) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, fontSize = 13.sp) }
+            }
+            Num("Distance uncertainty ± (m, optional)", rangeSigma) { rangeSigma = it; result = null }
+        } else when (method) {
             TargetMethod.GROUND, TargetMethod.TERRAIN -> Num("Camera height above ground (m)", height) { height = it }
             TargetMethod.KNOWN_ELEVATION -> Num("Target elevation (m above sea level, e.g. from a topo map)", targetElev) { targetElev = it }
             null -> {
@@ -73,14 +87,16 @@ fun TargetPanel(c: AppContainer, record: CaptureRecord) {
                 }
             }
         }
-        if (method == TargetMethod.TERRAIN) Text("Terrain tiles imported: ${c.targets.tileNames().size} (Settings › Crosshair coordinates)", fontSize = 11.sp)
+        if (!manual && method == TargetMethod.TERRAIN) Text("Terrain tiles imported: ${c.targets.tileNames().size} (Settings › Crosshair coordinates)", fontSize = 11.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(enabled = !busy, onClick = {
                 busy = true
                 scope.launch {
                     result = withContext(Dispatchers.Default) {
                         val m = method
-                        if (m == null) other?.let { c.targets.triangulate(record, it) } ?: TargetResult.NotApplicable("Choose a second photo first")
+                        if (manual) c.targets.manualRange(record, rangeText.trim().toDoubleOrNull() ?: Double.NaN, rangeKind,
+                            rangeSigma.trim().let { s -> if (s.isEmpty()) null else s.toDoubleOrNull() ?: Double.NaN })
+                        else if (m == null) other?.let { c.targets.triangulate(record, it) } ?: TargetResult.NotApplicable("Choose a second photo first")
                         else c.targets.estimate(record, m, height.toDoubleOrNull() ?: settings.cameraHeightM, targetElev.toDoubleOrNull())
                     }
                     busy = false
