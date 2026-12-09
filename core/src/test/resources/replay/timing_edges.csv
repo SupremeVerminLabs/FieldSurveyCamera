@@ -1,0 +1,14 @@
+# FieldSurveyCamera sensor log v1
+# edges and gaps: held (never extrapolated) at the ends; no slerp across a >200 ms gap; duplicates and reversals ignored
+ori,10000000000,0.634847133,0.692814073,-0.252163700,-0.231065460,3
+ori,10020000000,0.630717794,0.688307691,-0.264216567,-0.242109877,3
+ori,10020000000,0.438760742,0.478823327,-0.560630085,-0.513722824,3
+ori,10010000000,0.528722407,0.576999258,-0.458965933,-0.420564793,3
+ori,10500000000,0.579093835,0.644837288,-0.357439146,-0.347954680,3
+ori,10520000000,0.576035346,0.641693530,-0.363052731,-0.352994914,3
+evt,9950000000,probe name=before_oldest rot=ROT_0
+evt,10010000000,probe name=inside_first_pair rot=ROT_0
+evt,10100000000,probe name=inside_big_gap rot=ROT_0
+evt,10400000000,probe name=inside_big_gap_late rot=ROT_0
+evt,10520000000,probe name=last_sample rot=ROT_0
+evt,10700000000,probe name=after_newest rot=ROT_0

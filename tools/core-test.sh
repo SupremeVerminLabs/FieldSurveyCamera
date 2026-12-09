@@ -17,8 +17,8 @@ kc() { java -cp "$KC_CP" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -
 echo "== compiling main"
 MAIN_SRC="$(find "$ROOT/core/src/main" -name '*.kt')"
 if [ -n "$MAIN_SRC" ]; then kc -cp "$LIB_CP" -d "$OUT/main" $MAIN_SRC; else echo "(no main sources yet)"; fi
-echo "== compiling tests"; kc -cp "$TEST_CP:$OUT/main" -d "$OUT/test" $(find "$ROOT/core/src/test" -name '*.kt')
+echo "== compiling tests"; kc -cp "$TEST_CP:$OUT/main" -Xfriend-paths="$OUT/main" -d "$OUT/test" $(find "$ROOT/core/src/test" -name '*.kt')
 if [ $# -gt 0 ]; then CLASSES="$*"; else
   CLASSES="$(cd "$ROOT/core/src/test/kotlin" && find . -name '*Test.kt' | sed 's|^\./||;s|\.kt$||;s|/|.|g' | tr '\n' ' ')"; fi
 echo "== running: $CLASSES"
-java -cp "$TEST_CP:$OUT/main:$OUT/test" org.junit.runner.JUnitCore $CLASSES
+java -cp "$TEST_CP:$OUT/main:$OUT/test:$ROOT/core/src/test/resources" org.junit.runner.JUnitCore $CLASSES
