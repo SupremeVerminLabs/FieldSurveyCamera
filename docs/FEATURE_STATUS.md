@@ -10,8 +10,7 @@ Verification levels (strongest evidence listed last in each row; nothing is clai
 | **D** | Verified on the physical S22+ (see `DEVICE_CHECKLIST.md`). **Nothing is at this level yet.** |
 
 Evidence as of merge `5d8c351` (PR #13): GitHub Actions on `main` passed (build and emulator-tests jobs); the offline script `tools/core-test.sh`
-ran 449 `:core` tests green on the replay-harness branch. The release key is restored from the repository secret in CI builds, but certificate
-fingerprint equality between builds is not yet confirmed (see `KNOWN_LIMITATIONS.md`). Emulator tests cover storage, EXIF and start-up only.
+ran 449 `:core` tests green on the replay-harness branch. The release key is restored from the repository secret in CI builds, and three consecutive CI builds printed the same signing certificate (SHA-256 `ddb80f48...f79389`); update over your installed build is not yet tried (see `KNOWN_LIMITATIONS.md`). Emulator tests cover storage, EXIF and start-up only.
 Device evidence: the user ran an early build (build 1) on their phone: app works, capture works, MSL altitude correct. No checklist item is
 marked validated beyond that. Later commits: check the newest run, not this line.
 
