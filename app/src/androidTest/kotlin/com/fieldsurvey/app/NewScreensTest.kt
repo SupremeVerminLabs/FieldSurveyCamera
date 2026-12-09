@@ -39,6 +39,7 @@ import org.junit.runner.RunWith
 class NewScreensTest {
     @get:Rule(order = 0) val perms: GrantPermissionRule = GrantPermissionRule.grant(Manifest.permission.CAMERA, Manifest.permission.ACCESS_FINE_LOCATION)
     @get:Rule(order = 1) val compose = createEmptyComposeRule()
+    init { com.fieldsurvey.app.ui.UiTestHooks.calmPoseLoop = true }   // a per-frame HUD loop would keep Compose busy forever
 
     private val container: AppContainer get() = (ApplicationProvider.getApplicationContext<Application>() as FieldSurveyApp).container
 
@@ -46,6 +47,7 @@ class NewScreensTest {
 
     private fun launch(screen: String?): ActivityScenario<MainActivity> {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        container.settings.update { it.copy(guideSeen = true) }      // a fresh install shows the first-run reminder over the camera
         return ActivityScenario.launch(Intent(ctx, MainActivity::class.java).apply { if (screen != null) putExtra("screen", screen) })
     }
 

@@ -29,6 +29,8 @@ class ScreenshotTest {
 
     private fun launch(screen: String?): ActivityScenario<MainActivity> {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        // a fresh install shows the first-run reminder over the camera; screenshots and tests want the screen itself
+        ((ctx.applicationContext) as FieldSurveyApp).container.settings.update { it.copy(guideSeen = true) }
         val i = Intent(ctx, MainActivity::class.java).apply { if (screen != null) putExtra("screen", screen) }
         return ActivityScenario.launch(i)
     }

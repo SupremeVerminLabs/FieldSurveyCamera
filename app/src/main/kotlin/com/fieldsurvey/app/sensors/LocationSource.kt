@@ -3,6 +3,7 @@ package com.fieldsurvey.app.sensors
 import android.annotation.SuppressLint
 import android.content.Context
 import android.hardware.GeomagneticField
+import android.location.GnssStatus
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
@@ -32,6 +33,21 @@ class LocationSource(private val context: Context) : LocationListener {
     /** Optional tap for the field-test sensor recorder; null when not recording. */
     @Volatile var tap: ((LocationFix) -> Unit)? = null
 
+    /** Speed and course from the latest fix (null parts when the receiver gave none), for the optional travel line. */
+    data class Motion(val speedMps: Double?, val courseDeg: Double?, val elapsedRealtimeNs: Long)
+    @Volatile var motion: Motion? = null; private set
+    /** Satellites used in the fix / in view, from the GNSS status callback; null until it has reported. */
+    @Volatile var satsUsed: Int? = null; private set
+    @Volatile var satsVisible: Int? = null; private set
+    private val gnssCallback = object : GnssStatus.Callback() {
+        override fun onSatelliteStatusChanged(status: GnssStatus) {
+            var used = 0
+            for (i in 0 until status.satelliteCount) if (status.usedInFix(i)) used++
+            satsUsed = used; satsVisible = status.satelliteCount
+        }
+    }
+    private var gnssRegistered = false
+
     // Fixes are delivered on a worker thread because the MSL conversion may load its geoid data from disk.
     private var thread: HandlerThread? = null
     private val converter: Any? = if (Build.VERSION.SDK_INT >= 34) AltitudeConverter() else null
@@ -48,6 +64,9 @@ class LocationSource(private val context: Context) : LocationListener {
             if (lm.allProviders.contains(LocationManager.GPS_PROVIDER)) {
                 lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this, t.looper)
             }
+            try {
+                gnssRegistered = lm.registerGnssStatusCallback({ r -> handler.post(r) }, gnssCallback)
+            } catch (e: SecurityException) { gnssRegistered = false }
             // Seed with the system's last-known fix; it is aged by LocationPolicy so it can never pass as current.
             lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)?.let { l -> handler.post { accept(l) } }
         } catch (e: SecurityException) {
@@ -58,6 +77,8 @@ class LocationSource(private val context: Context) : LocationListener {
     fun stop() {
         if (!started) return
         lm.removeUpdates(this); started = false
+        if (gnssRegistered) { lm.unregisterGnssStatusCallback(gnssCallback); gnssRegistered = false }
+        satsUsed = null; satsVisible = null
         thread?.quitSafely(); thread = null
     }
 
@@ -95,6 +116,7 @@ class LocationSource(private val context: Context) : LocationListener {
             fixUtcMs = l.time,
             altitudeMslM = mslM, altitudeMslAccuracyM = mslAcc,
         )
+        motion = Motion(if (l.hasSpeed()) l.speed.toDouble() else null, if (l.hasBearing()) l.bearing.toDouble() else null, l.elapsedRealtimeNanos)
         latest = f
         _fix.value = f
         tap?.invoke(f)

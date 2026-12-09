@@ -30,13 +30,14 @@ class MapLayerStore(context: Context) {
         val SURVEY = listOf("srv:tracks", "srv:cones", "srv:photos", "srv:targets", "srv:markers")
         fun label(id: String, datasets: List<DatasetInfo>): String = when {
             id == "base:usa" -> "Basic USA map (states, lakes, cities)"
+            id == "base:detail" -> "Major roads and mountain peaks"
             id.startsWith("ter:") -> runCatching { TerrainStyle.valueOf(id.removePrefix("ter:")).label }.getOrDefault(id)
             id.startsWith("img:") || id.startsWith("vec:") -> datasets.firstOrNull { it.id == id.substring(4) }?.name ?: id
             else -> when (id) { "srv:tracks" -> "GPS tracks"; "srv:cones" -> "Photo view cones"; "srv:photos" -> "Photo positions"; "srv:targets" -> "Estimated targets and points"; "srv:markers" -> "Markers"; else -> id }
         }
     }
 
-    private fun defaults(): List<LayerState> = listOf(LayerState("base:usa", true, 1f)) +
+    private fun defaults(): List<LayerState> = listOf(LayerState("base:usa", true, 1f), LayerState("base:detail", true, 1f)) +
         TerrainStyle.values().map { LayerState("ter:${it.name}", it == TerrainStyle.HILLSHADE, if (it == TerrainStyle.HILLSHADE) 0.6f else 0.7f) } +
             SURVEY.map { LayerState(it, true, 1f) }
 
@@ -66,6 +67,7 @@ class MapLayerStore(context: Context) {
         val ids = datasets.map { (if (it.kind == DatasetKind.IMAGERY) "img:" else if (it.kind == DatasetKind.VECTOR) "vec:" else "dem:") + it.id }.toSet()
         var l0 = c.layers
         if (l0.none { it.id == "base:usa" }) l0 = listOf(LayerState("base:usa", true, 1f)) + l0      // older saved layouts: add the built-in map at the bottom
+        if (l0.none { it.id == "base:detail" }) { val i = l0.indexOfFirst { it.id == "base:usa" }; l0 = l0.take(i + 1) + LayerState("base:detail", true, 1f) + l0.drop(i + 1) }   // saved layouts from before roads and peaks existed
         var l = l0.filter { !(it.id.startsWith("img:") || it.id.startsWith("vec:")) || it.id in ids }
         for (d in datasets) when (d.kind) {
             DatasetKind.IMAGERY -> if (l.none { it.id == "img:${d.id}" }) l = listOf(LayerState("img:${d.id}", true, 1f)) + l

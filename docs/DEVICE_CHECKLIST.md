@@ -177,3 +177,19 @@ Easiest way to run this whole checklist: Settings › Guided hardware test (or c
 - [ ] CSV export has the new lens columns; an old photo shows FOV "Estimated (older record)".
 - [ ] Night mode: camera buttons red, video button black with red ▶ / ■.
 
+
+## U. HUD tracking, extra HUD items, map detail, user guide
+- [ ] Fresh install: a "Welcome" reminder appears once over the camera. "Open the user guide" opens the guide; "Got it" dismisses it and it never returns. Settings › User guide opens the same guide.
+- [ ] Settings › HUD tracking and extra items shows "Estimated HUD coverage" at about 18% with the default style; every extra item is unchecked.
+- [ ] Camera screen on defaults looks no busier than before (no new lines).
+- [ ] Swing the phone left and right about 10° quickly in each mode: Fast and Smooth keep the horizon, tape and pins on the real scene; Smooth is steadier when held still. Note which you prefer.
+- [ ] Turn on "HUD rate (debug)": HUD fps matches the screen refresh (60 or 120) and sensor Hz is near 100 on the S22+, OnePlus and S20 FE. Send the numbers.
+- [ ] Precise: bearing readout shows "○ moving" while you pan and "● steady" a moment after you hold still; the number stops flickering. Photos taken in any mode carry the same bearing as before (compare with a Fast photo of the same scene).
+- [ ] Magnetic interference: normal outdoors reads 25 to 65 µT without a warning; hold the phone against a laptop, speaker or car body: the line turns into a warning.
+- [ ] GPS status: accuracy, fix age and "used/in view" satellites look plausible next to a GPS status app; indoors it warns.
+- [ ] Travel: walk steadily; speed and compass direction match; standing still says stationary.
+- [ ] Return: after taking a photo and walking away, "To last photo" distance, bearing and turn point back correctly; with a guided marker it points to the marker instead.
+- [ ] Clock, Sight slope (aim 10° up: +17.6%), Grid reference (compare with another app), Sun and Moon bearing (compare with a sky app; "below horizon" at night).
+- [ ] Big level readout on a tripod or a flat surface: turns green and says LEVEL within half a degree.
+- [ ] Turn everything on: the HUD gets crowded (Settings warns about 48%); turn it off again and it returns to normal.
+- [ ] Map: zoom into a region with a highway; interstate numbers (I-80) appear around zoom 8, US and state numbers a little later, famous peaks (for example Mount Whitney, Mount Shasta) show a triangle with name and elevation. Layers › "Major roads and mountain peaks" turns them off and on. Labels do not overprint each other.

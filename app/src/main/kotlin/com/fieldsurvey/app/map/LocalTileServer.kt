@@ -26,7 +26,7 @@ import java.util.concurrent.ConcurrentHashMap
  * Any other host is refused (the map never downloads anything).
  */
 class LocalTileServer(private val context: Context, private val store: DatasetStore) {
-    companion object { const val HOST = "fsc.local"; const val BASE = "https://$HOST" }
+    companion object { const val HOST = "fsc.local"; const val BASE = "https://$HOST"; val BASE_FILES = setOf("usa.geojson", "roads.geojson", "peaks.geojson") }
 
     private val cacheRoot = File(context.cacheDir, "tiles")
     /** Current terrain parameters per style (set by the map from the layer settings). */
@@ -54,7 +54,7 @@ class LocalTileServer(private val context: Context, private val store: DatasetSt
                     val style = TerrainStyle.valueOf(s[1]); val (z, x, y) = zxy(s, 3)
                     if (chain.call().isCanceled()) respond(chain, 404, null) else terrainTile(style, s[2], z, x, y)?.let { respond(chain, 200, it) } ?: respond(chain, 404, null)
                 }
-                "base" -> if (s.getOrNull(1) == "usa.geojson") respond(chain, 200, context.assets.open("basemap/usa.geojson").use { it.readBytes() }, "application/json") else respond(chain, 404, null)
+                "base" -> if (s.getOrNull(1) in BASE_FILES) respond(chain, 200, context.assets.open("basemap/${s[1]}").use { it.readBytes() }, "application/json") else respond(chain, 404, null)
                 "img" -> store.imageFile(s[1], s[2])?.let { f -> respond(chain, 200, f.readBytes(), if (f.name.endsWith("png")) "image/png" else if (f.name.endsWith("webp")) "image/webp" else "image/jpeg") } ?: respond(chain, 404, null)
                 else -> respond(chain, 404, null)
             }

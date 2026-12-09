@@ -40,9 +40,9 @@ object HudModel {
      * A record assembled from the live sensors with exactly the code a capture uses, so the live HUD text (via OverlayLayout)
      * is the same text a saved HUD copy would carry. Image/camera fields are placeholders: only orientation/location/time are shown.
      */
-    fun liveRecord(c: AppContainer, rotation: ScreenRotation): CaptureRecord? {
+    fun liveRecord(c: AppContainer, rotation: ScreenRotation, sampleOverride: com.fieldsurvey.core.OrientationSample? = null): CaptureRecord? {
         val now = SystemClock.elapsedRealtimeNanos()
-        val sample = c.orientation.latest()
+        val sample = sampleOverride ?: c.orientation.latest()
         val loc = LocationPolicy.assess(c.location.latest, now)
         val decl = LocationSource.declinationDeg(loc.fix, System.currentTimeMillis())
         val cfg = c.settings.current
