@@ -497,7 +497,8 @@ class CameraEngine(private val context: Context) {
     fun activeLensLabel(): String? {
         val lens = currentLens ?: return null
         return when (modeNow()) {
-            ZoomMode.LOGICAL -> {
+            // a single plain camera (no hidden lenses) is always its own lens: nothing needs to be reported
+            ZoomMode.LOGICAL -> if (lens.physicalIds.isEmpty()) LensRole.label(lens.spec.equivalentFocalMm, (mainLens ?: lens).spec.equivalentFocalMm) else {
                 val mainEquiv = lens.physicalEquivMm.minByOrNull { abs(it - lens.spec.equivalentFocalMm) }
                 LensRole.label(lastResult?.physicalCameraId?.let { lens.physicalEquivById[it] }, mainEquiv)
             }
