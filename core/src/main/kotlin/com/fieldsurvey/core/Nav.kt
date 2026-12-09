@@ -72,9 +72,10 @@ object NavCalc {
 }
 
 // ---- markers ---------------------------------------------------------------------------------------------------------
-data class Marker(val id: String, val name: String, val latitude: Double, val longitude: Double, val altitudeMslM: Double?, val note: String?, val source: String)
+/** [source] is the group a marker belongs to (an imported file, "manual", a photo); [tag] is an optional location type such as "shaft" or "portal". */
+data class Marker(val id: String, val name: String, val latitude: Double, val longitude: Double, val altitudeMslM: Double?, val note: String?, val source: String, val tag: String? = null)
 
-data class KmlPin(val name: String, val latitude: Double, val longitude: Double, val altitudeM: Double?, val note: String?)
+data class KmlPin(val name: String, val latitude: Double, val longitude: Double, val altitudeM: Double?, val note: String?, val tag: String? = null)
 
 /** Point placemarks from KML (e.g. a Google My Maps export). Lines and polygons are ignored. */
 object KmlPins {
@@ -91,12 +92,34 @@ object KmlPins {
         return t.trim().ifEmpty { null }
     }
 
-    fun parse(xml: String): List<KmlPin> = PLACEMARK.findAll(xml).mapNotNull { m ->
-        val body = m.groupValues[1]
-        val point = tag(body, "Point") ?: return@mapNotNull null
-        val c = tag(point, "coordinates")?.trim()?.split(Regex("\\s+"))?.firstOrNull()?.split(',') ?: return@mapNotNull null
-        val lon = c.getOrNull(0)?.toDoubleOrNull() ?: return@mapNotNull null
-        val lat = c.getOrNull(1)?.toDoubleOrNull() ?: return@mapNotNull null
+    private val TOKEN = Regex("""<Folder\b[^>]*>|</Folder>|<Placemark\b[^>]*>.*?</Placemark>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+    private val BOUNDARY = Regex("""<Placemark|<Folder|</Folder""", RegexOption.IGNORE_CASE)
+
+    /** Placemarks in document order; the name of the innermost enclosing Folder (a My Maps layer) becomes the pin's tag. */
+    fun parse(xml: String): List<KmlPin> {
+        val out = ArrayList<KmlPin>()
+        val folders = ArrayList<String?>()
+        for (t in TOKEN.findAll(xml)) {
+            val v = t.value
+            when {
+                v.startsWith("</", true) -> if (folders.isNotEmpty()) folders.removeAt(folders.size - 1)
+                v.startsWith("<Folder", true) -> {
+                    val rest = xml.substring(t.range.last + 1)
+                    val head = rest.substring(0, BOUNDARY.find(rest)?.range?.first ?: rest.length)
+                    folders.add(text(tag(head, "name")))
+                }
+                else -> placemark(t.groupValues[0], folders.lastOrNull { it != null })?.let { out.add(it) }
+            }
+        }
+        return out
+    }
+
+    private fun placemark(whole: String, folderTag: String?): KmlPin? {
+        val body = PLACEMARK.find(whole)?.groupValues?.get(1) ?: return null
+        val point = tag(body, "Point") ?: return null
+        val c = tag(point, "coordinates")?.trim()?.split(Regex("\\s+"))?.firstOrNull()?.split(',') ?: return null
+        val lon = c.getOrNull(0)?.toDoubleOrNull() ?: return null
+        val lat = c.getOrNull(1)?.toDoubleOrNull() ?: return null
         val raw = c.getOrNull(2)?.toDoubleOrNull()
         // KML default is clampToGround (value ignored). Only "absolute" is a height above sea level; relative heights need the
         // ground elevation, which is unknown here, so they are kept as a note rather than mislabelled as MSL.
@@ -104,34 +127,38 @@ object KmlPins {
         val alt = if (mode.equals("absolute", true)) raw else null
         val relNote = if (raw != null && raw != 0.0 && mode.startsWith("relativeTo", true)) "height ${raw} m $mode (not used as altitude)" else null
         val desc = text(tag(body, "description"))
-        KmlPin(text(tag(body, "name")) ?: "Pin", lat, lon, alt, listOfNotNull(desc, relNote).joinToString("\n").ifEmpty { null })
-    }.toList()
+        return KmlPin(text(tag(body, "name")) ?: "Pin", lat, lon, alt, listOfNotNull(desc, relNote).joinToString("\n").ifEmpty { null }, folderTag)
+    }
 }
 
 object MarkerJson {
     fun encode(ms: List<Marker>): String = JsonArray(ms.map { m ->
         JsonObject(linkedMapOf("id" to JsonPrimitive(m.id), "name" to JsonPrimitive(m.name), "latitude" to JsonPrimitive(m.latitude),
             "longitude" to JsonPrimitive(m.longitude), "altitude_msl_m" to (m.altitudeMslM?.let { JsonPrimitive(it) } ?: JsonNull),
-            "note" to (m.note?.let { JsonPrimitive(it) } ?: JsonNull), "source" to JsonPrimitive(m.source)))
+            "note" to (m.note?.let { JsonPrimitive(it) } ?: JsonNull), "source" to JsonPrimitive(m.source),
+            "tag" to (m.tag?.let { JsonPrimitive(it) } ?: JsonNull)))
     }).toString()
 
     fun decode(s: String): List<Marker> = (Json.parseToJsonElement(s) as? JsonArray)?.mapNotNull { e ->
         val o = e as? JsonObject ?: return@mapNotNull null
         fun str(k: String) = (o[k] as? JsonPrimitive)?.contentOrNull
         val lat = str("latitude")?.toDoubleOrNull() ?: return@mapNotNull null; val lon = str("longitude")?.toDoubleOrNull() ?: return@mapNotNull null
-        Marker(str("id") ?: "", str("name") ?: "Marker", lat, lon, str("altitude_msl_m")?.toDoubleOrNull(), str("note"), str("source") ?: "manual")
+        Marker(str("id") ?: "", str("name") ?: "Marker", lat, lon, str("altitude_msl_m")?.toDoubleOrNull(), str("note"), str("source") ?: "manual", str("tag")?.ifBlank { null })
     } ?: emptyList()
 
     fun toKml(ms: List<Marker>): String = buildString {
         fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
         append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<kml xmlns=\"http://www.opengis.net/kml/2.2\"><Document><name>Field Survey markers</name>\n")
-        for (m in ms) {
+        fun pm(m: Marker) {
             append("<Placemark><name>${esc(m.name)}</name>")
             m.note?.let { append("<description>${esc(it)}</description>") }
             append("<Point>")
             if (m.altitudeMslM != null) append("<altitudeMode>absolute</altitudeMode>")
             append("<coordinates>${m.longitude},${m.latitude}${m.altitudeMslM?.let { ",$it" } ?: ""}</coordinates></Point></Placemark>\n")
         }
+        ms.filter { it.tag == null }.forEach { pm(it) }
+        // a tag round-trips as a Folder named after it (which is also how Google My Maps layers import)
+        ms.filter { it.tag != null }.groupBy { it.tag!! }.forEach { (t, list) -> append("<Folder><name>${esc(t)}</name>\n"); list.forEach { pm(it) }; append("</Folder>\n") }
         append("</Document></kml>\n")
     }
 }

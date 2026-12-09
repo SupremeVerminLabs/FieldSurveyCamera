@@ -405,10 +405,15 @@ class CameraEngine(private val context: Context) {
             chips = chips, resolution = size, error = null, focusLocked = false, zoom = effectiveZoom(lens, pendingDigital))
     }
 
-    private fun chipLabel(z: Double): String = when {
-        z < 0.95 -> String.format(Locale.ROOT, "%.1f", z)
-        abs(z - Math.round(z)) < 0.05 -> "${Math.round(z)}×"
-        else -> String.format(Locale.ROOT, "%.1f×", z)
+    /**
+     * Chip label shown to the user. Lens bases are real focal-length ratios (a "3x" telephoto is often 2.93x), so the label snaps to the
+     * nearest half step when within 0.15 of it (2.93 reads "3×"). Display only: the zoom actually applied and recorded stays the true ratio.
+     */
+    private fun chipLabel(z: Double): String {
+        if (z < 0.95) return String.format(Locale.ROOT, "%.1f", z)
+        val n = Math.round(z * 2) / 2.0
+        val shown = if (abs(z - n) <= 0.15) n else z
+        return if (abs(shown - Math.round(shown)) < 0.05) "${Math.round(shown)}×" else String.format(Locale.ROOT, "%.1f×", shown)
     }
 
     private fun effectiveZoom(lens: CameraLens, digital: Double): Double = when (modeNow()) {

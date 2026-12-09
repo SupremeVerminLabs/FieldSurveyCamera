@@ -31,8 +31,8 @@ class MarkerStore(private val context: Context) {
         _markers.value = list
     }
 
-    fun add(name: String, lat: Double, lon: Double, altMsl: Double?, note: String?, source: String): Marker {
-        val m = Marker(UUID.randomUUID().toString(), name, lat, lon, altMsl, note, source)
+    fun add(name: String, lat: Double, lon: Double, altMsl: Double?, note: String?, source: String, tag: String? = null): Marker {
+        val m = Marker(UUID.randomUUID().toString(), name, lat, lon, altMsl, note, source, tag?.trim()?.ifEmpty { null })
         save(_markers.value + m); return m
     }
 
@@ -45,6 +45,8 @@ class MarkerStore(private val context: Context) {
     }
 
     fun remove(id: String) { save(_markers.value.filterNot { it.id == id }); if (_active.value == id) _active.value = null }
+    /** Sets or clears (blank) a marker's tag, the location type used for range limits and grouping. */
+    fun setTag(id: String, tag: String?) { save(_markers.value.map { if (it.id == id) it.copy(tag = tag?.trim()?.ifEmpty { null }) else it }) }
     fun removeSource(source: String) { save(_markers.value.filterNot { it.source == source }) }
     fun setActive(id: String?) { _active.value = id }
 
@@ -63,7 +65,7 @@ class MarkerStore(private val context: Context) {
         } ?: throw java.io.IOException("Could not read $name")
         val pins = KmlPins.parse(xml)
         val src = "kml:" + name.substringBeforeLast('.')
-        save(_markers.value + pins.map { Marker(UUID.randomUUID().toString(), it.name, it.latitude, it.longitude, it.altitudeM, it.note, src) })
+        save(_markers.value + pins.map { Marker(UUID.randomUUID().toString(), it.name, it.latitude, it.longitude, it.altitudeM, it.note, src, it.tag) })
         return pins.size
     }
 

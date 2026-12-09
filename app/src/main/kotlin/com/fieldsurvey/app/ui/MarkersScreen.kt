@@ -4,6 +4,7 @@ import android.net.Uri
 import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -22,6 +23,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,6 +35,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
@@ -44,7 +47,12 @@ import com.fieldsurvey.core.Angles
 import com.fieldsurvey.core.CoordFormat
 import com.fieldsurvey.core.Geo
 import com.fieldsurvey.core.LocationPolicy
+import com.fieldsurvey.core.Marker
 import com.fieldsurvey.core.MarkerMath
+import com.fieldsurvey.core.RangeLimits
+import com.fieldsurvey.core.RangeRule
+import com.fieldsurvey.core.RangeScope
+import com.fieldsurvey.core.UnitSystem
 import com.fieldsurvey.core.NavCalc
 import com.fieldsurvey.core.offset
 import com.fieldsurvey.core.distanceBearing
@@ -90,6 +98,10 @@ fun MarkersScreen(c: AppContainer, onBack: () -> Unit) {
     var status by remember { mutableStateOf<String?>(null) }
     var addDialog by remember { mutableStateOf(false) }
     var showCalc by remember { mutableStateOf(false) }
+    var showRange by remember { mutableStateOf(false) }
+    var rangeTarget by remember { mutableStateOf<RangeTarget?>(null) }
+    var tagTarget by remember { mutableStateOf<Marker?>(null) }
+    val imperial = settings.unitSystem == UnitSystem.IMPERIAL
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) scope.launch {
             status = try { "Imported ${withContext(Dispatchers.IO) { c.markers.importKml(uri) }} pin(s)" } catch (e: Exception) { "Import failed: ${e.message}" }
@@ -123,9 +135,11 @@ fun MarkersScreen(c: AppContainer, onBack: () -> Unit) {
                 }, enabled = markers.isNotEmpty()) { Text("Share") }
             }
             Text("Import pins from Google My Maps (⋮ › Export to KML/KMZ). Markers show in the camera view and on the compass tape; " +
-                "\"Guide\" adds a direction line to the HUD. AR pins: ${if (settings.arMarkers) "on" else "off"} (Settings).", fontSize = 11.sp)
+                "\"Guide\" adds a direction line to the HUD. AR pins are ${if (settings.arMarkers) "on" else "OFF (turn them on in Settings › HUD)"}.", fontSize = 11.sp)
             status?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary) }
             if (showCalc) NavCalculator(c)
+            TextButton({ showRange = !showRange }) { Text(if (showRange) "Hide AR range limits" else "AR range limits (${settings.rangeLimits.rules.count { it.on }} on)") }
+            if (showRange) RangeLimitPanel(c, markers, imperial, settings.rangeLimits) { rangeTarget = it }
             if (here == null) Text("No GPS fix yet: distances appear once there is one.", fontSize = 12.sp)
             LazyColumn(Modifier.weight(1f)) {
                 val sorted = if (here == null) markers else markers.sortedBy { Geo.distanceBearing(here.lat, here.lon, it.latitude, it.longitude).first }
@@ -137,8 +151,11 @@ fun MarkersScreen(c: AppContainer, onBack: () -> Unit) {
                         la?.let { Text("${distLabel(it.distanceM)}  ${String.format(Locale.ROOT, "%.0f", it.bearingDeg)}° ${Angles.cardinal16(it.bearingDeg)}" +
                             (it.elevationDeg?.let { e -> String.format(Locale.ROOT, "  %+.1f°", e) } ?: ""), fontSize = 13.sp) }
                         m.note?.let { Text(it, fontSize = 11.sp) }
-                        Row {
+                        Text(listOfNotNull(m.tag?.let { "tag: $it" }, "range: " + ruleLabel(settings.rangeLimits.ruleFor(m), settings.rangeLimits.defaultLimitM, imperial)).joinToString("  ·  "), fontSize = 11.sp, color = MaterialTheme.colorScheme.secondary)
+                        Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState())) {
                             TextButton({ c.markers.setActive(if (m.id == active) null else m.id) }) { Text(if (m.id == active) "Stop guiding" else "Guide") }
+                            TextButton({ rangeTarget = RangeTarget(RangeScope.MARKER, m.id, m.name) }) { Text("Range") }
+                            TextButton({ tagTarget = m }) { Text(if (m.tag == null) "Tag" else "Tag…") }
                             TextButton({ c.markers.remove(m.id) }) { Text("Delete") }
                         }
                         HorizontalDivider()
@@ -161,6 +178,115 @@ fun MarkersScreen(c: AppContainer, onBack: () -> Unit) {
             dismissButton = { TextButton({ addDialog = false }) { Text("Cancel") } },
         )
     }
+
+    rangeTarget?.let { t ->
+        RangeRuleDialog(t, settings.rangeLimits, imperial, onSave = { next -> c.settings.update { it.copy(rangeLimits = next) }; rangeTarget = null }, onDismiss = { rangeTarget = null })
+    }
+    tagTarget?.let { m ->
+        var tag by remember(m.id) { mutableStateOf(m.tag ?: "") }
+        val existing = remember(markers) { markers.mapNotNull { it.tag }.distinctBy { it.trim().lowercase() }.take(12) }
+        AlertDialog(
+            onDismissRequest = { tagTarget = null },
+            title = { Text("Tag for ${m.name}") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(tag, { tag = it }, label = { Text("Location type, e.g. shaft, portal, camp") }, singleLine = true)
+                if (existing.isNotEmpty()) Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState())) {
+                    existing.forEach { t -> TextButton({ tag = t }) { Text(t, fontSize = 12.sp) } }
+                }
+                Text("Leave blank to remove the tag. Tags let one range setting cover every marker of that type.", fontSize = 11.sp)
+            } },
+            confirmButton = { TextButton({ c.markers.setTag(m.id, tag); tagTarget = null }) { Text("Save") } },
+            dismissButton = { TextButton({ tagTarget = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+private data class RangeTarget(val scope: RangeScope, val key: String, val label: String)
+
+private fun fmtRange(m: Double, imperial: Boolean) = if (imperial) String.format(Locale.ROOT, "%.1f mi", m / 1609.344) else String.format(Locale.ROOT, "%.1f km", m / 1000.0)
+
+private fun ruleLabel(r: RangeRule?, defaultM: Double, imperial: Boolean) = when {
+    r == null -> "no limit"
+    r.on -> "hide beyond " + fmtRange(r.limitM ?: defaultM, imperial)
+    else -> "always show"
+}
+
+private fun groupLabel(key: String) = when {
+    key == RangeLimits.PHOTO_GROUP -> "Photo spots (pinned from photos)"
+    key == "manual" -> "Added by hand"
+    key == "map" -> "Added on the map"
+    key == "photo" -> "Photo estimates"
+    key == "calculator" -> "From the calculator"
+    key.startsWith("kml:") -> "File: " + key.removePrefix("kml:")
+    else -> key
+}
+
+/** Range limit controls: one shared default distance, then a rule per group (import file / how it was made) and per tag. */
+@Composable
+private fun RangeLimitPanel(c: AppContainer, markers: List<Marker>, imperial: Boolean, limits: RangeLimits, onTarget: (RangeTarget) -> Unit) {
+    var text by remember { mutableStateOf(String.format(Locale.ROOT, "%.2f", if (imperial) limits.defaultLimitM / 1609.344 else limits.defaultLimitM / 1000.0)) }
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text("Off by default. Hides AR pins and compass-tape marks that are farther away than the limit. Set a limit on a single marker (Range button on it), on a whole group or on a tag. " +
+            "The map and this list always show everything.", fontSize = 11.sp)
+        OutlinedTextField(text, { v ->
+            text = v
+            v.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 && it.isFinite() }?.let { d ->
+                c.settings.update { it.copy(rangeLimits = it.rangeLimits.copy(defaultLimitM = if (imperial) d * 1609.344 else d * 1000.0)) }
+            }
+        }, label = { Text("Default distance when a rule has none (${if (imperial) "mi" else "km"})") }, singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
+        Text("Groups", style = MaterialTheme.typography.titleSmall)
+        markers.groupBy { RangeLimits.groupKey(it) }.entries.sortedBy { groupLabel(it.key) }.forEach { (k, list) ->
+            Row(Modifier.fillMaxWidth().clickable { onTarget(RangeTarget(RangeScope.GROUP, k, groupLabel(k))) }, verticalAlignment = Alignment.CenterVertically) {
+                Text("${groupLabel(k)} (${list.size})", Modifier.weight(1f), fontSize = 13.sp)
+                TextButton({ onTarget(RangeTarget(RangeScope.GROUP, k, groupLabel(k))) }) { Text(ruleLabel(limits.rules.firstOrNull { it.scope == RangeScope.GROUP && it.key == k }, limits.defaultLimitM, imperial), fontSize = 12.sp) }
+            }
+        }
+        val tags = markers.mapNotNull { m -> m.tag?.trim()?.takeIf { it.isNotEmpty() } }.groupBy { it.lowercase() }
+        Text("Tags", style = MaterialTheme.typography.titleSmall)
+        if (tags.isEmpty()) Text("No tags yet. Use Tag on a marker, or import a KML whose layers are named (they become tags).", fontSize = 12.sp)
+        tags.entries.sortedBy { it.key }.forEach { (k, list) ->
+            val name = list.first()
+            Row(Modifier.fillMaxWidth().clickable { onTarget(RangeTarget(RangeScope.TAG, name, "tag $name")) }, verticalAlignment = Alignment.CenterVertically) {
+                Text("$name (${list.size})", Modifier.weight(1f), fontSize = 13.sp)
+                TextButton({ onTarget(RangeTarget(RangeScope.TAG, name, "tag $name")) }) { Text(ruleLabel(limits.rules.firstOrNull { it.scope == RangeScope.TAG && it.key.trim().lowercase() == k }, limits.defaultLimitM, imperial), fontSize = 12.sp) }
+            }
+        }
+        HorizontalDivider()
+    }
+}
+
+@Composable
+private fun RangeRuleDialog(target: RangeTarget, limits: RangeLimits, imperial: Boolean, onSave: (RangeLimits) -> Unit, onDismiss: () -> Unit) {
+    val existing = limits.rules.firstOrNull { it.scope == target.scope && it.key.trim().equals(target.key.trim(), true) }
+    var mode by remember { mutableStateOf(when { existing == null -> 0; existing.on -> 1; else -> 2 }) }
+    fun toUnit(m: Double) = if (imperial) m / 1609.344 else m / 1000.0
+    fun fromUnit(v: Double) = if (imperial) v * 1609.344 else v * 1000.0
+    var text by remember { mutableStateOf(String.format(Locale.ROOT, "%.2f", toUnit(existing?.limitM ?: limits.defaultLimitM))) }
+    val parsed = text.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 && it.isFinite() }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Range limit: ${target.label}") },
+        text = { Column {
+            listOf("Follow the broader setting (default: no limit)", "Hide when farther than…", "Always show (ignore broader limits)").forEachIndexed { i, label ->
+                Row(Modifier.fillMaxWidth().clickable { mode = i }, verticalAlignment = Alignment.CenterVertically) { RadioButton(mode == i, { mode = i }); Text(label, fontSize = 14.sp) }
+            }
+            if (mode == 1) OutlinedTextField(text, { text = it }, label = { Text("Distance (${if (imperial) "mi" else "km"})") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), isError = parsed == null)
+            Text("Most specific wins: a single marker beats its group, a group beats its tag. The marker you are guiding to is never hidden. Affects the camera view and compass tape only.", fontSize = 11.sp)
+        } },
+        confirmButton = { TextButton({
+            when (mode) {
+                0 -> onSave(limits.withoutRule(target.scope, target.key))
+                1 -> if (parsed != null) {
+                    val m = fromUnit(parsed)
+                    onSave(limits.withRule(RangeRule(target.scope, target.key, true, if (kotlin.math.abs(m - limits.defaultLimitM) < 1.0) null else m)))
+                }
+                else -> onSave(limits.withRule(RangeRule(target.scope, target.key, false, null)))
+            }
+        }, enabled = mode != 1 || parsed != null) { Text("Save") } },
+        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable

@@ -11,6 +11,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.collectAsState
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -56,7 +57,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             // "screen" extra lets instrumented tests open a screen directly (used for CI screenshots).
             val start = Screen.values().firstOrNull { it.name == intent?.getStringExtra("screen") } ?: Screen.CAMERA
-            FieldSurveyTheme { AppRoot(container, surfaceRotation = { surfaceRotation() }, start) }
+            val night = container.settings.state.collectAsState().value.nightMode
+            FieldSurveyTheme(night) { AppRoot(container, surfaceRotation = { surfaceRotation() }, start) }
         }
     }
 

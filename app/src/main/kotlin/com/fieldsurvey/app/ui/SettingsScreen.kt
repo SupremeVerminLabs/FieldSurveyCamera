@@ -151,7 +151,7 @@ private fun SettingsTab(c: AppContainer, onTest: () -> Unit) {
                 label = { Text("Quick field tags (comma separated)") }, modifier = Modifier.fillMaxWidth())
             SwitchRow("Show HUD text on the camera screen", s.showHud) { v -> c.settings.update { it.copy(showHud = v) } }
             SwitchRow("Save a _HUD.jpg copy after each photo (background)", s.saveHudCopy) { v -> c.settings.update { it.copy(saveHudCopy = v) } }
-            SwitchRow("Markers in the camera view (AR pins) and on the tape", s.arMarkers) { v -> c.settings.update { it.copy(arMarkers = v) } }
+            SwitchRow("AR spots: markers in the camera view and on the tape (off by default; range limits are on the Markers screen)", s.arMarkers) { v -> c.settings.update { it.copy(arMarkers = v) } }
             SwitchRow("Night mode (red, dim)", s.nightMode) { v -> c.settings.update { it.copy(nightMode = v) } }
             SwitchRow("Compass heading tape", s.showHeadingTape) { v -> c.settings.update { it.copy(showHeadingTape = v) } }
             SwitchRow("Artificial horizon / pitch ladder", s.showHorizon) { v -> c.settings.update { it.copy(showHorizon = v) } }
