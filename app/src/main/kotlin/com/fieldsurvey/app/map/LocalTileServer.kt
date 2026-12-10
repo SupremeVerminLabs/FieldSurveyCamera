@@ -23,10 +23,11 @@ import java.util.concurrent.ConcurrentHashMap
  *   /mbt/<dataset>/<z>/<x>/<y>              raster MBTiles
  *   /ter/<style>/<paramsKey>/<z>/<x>/<y>    terrain rendered from the enabled DEMs (+ SRTM fallback), PNG-cached
  *   /img/<dataset>/<file>                   ground-overlay images from KMZ files
- * Any other host is refused (the map never downloads anything).
+ * The only outside host ever contacted is the USGS National Map tile service (public domain), and only for the "Online" layers the
+ * user has switched on; tiles come from a small disk cache when offline. Any other host is refused.
  */
 class LocalTileServer(private val context: Context, private val store: DatasetStore) {
-    companion object { const val HOST = "fsc.local"; const val BASE = "https://$HOST"; val BASE_FILES = setOf("usa.geojson", "roads.geojson", "peaks.geojson") }
+    companion object { const val HOST = "fsc.local"; const val BASE = "https://$HOST"; const val ONLINE_HOST = "basemap.nationalmap.gov"; const val ONLINE_BASE = "https://$ONLINE_HOST/arcgis/rest/services"; val BASE_FILES = setOf("usa.geojson", "roads.geojson", "peaks.geojson") }
 
     private val cacheRoot = File(context.cacheDir, "tiles")
     /** Current terrain parameters per style (set by the map from the layer settings). */
@@ -35,6 +36,8 @@ class LocalTileServer(private val context: Context, private val store: DatasetSt
 
     val client: OkHttpClient = OkHttpClient.Builder()
         .dispatcher(Dispatcher().apply { maxRequestsPerHost = 4; maxRequests = 16 })   // bounds terrain rendering threads
+        .connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS).readTimeout(12, java.util.concurrent.TimeUnit.SECONDS)
+        .cache(okhttp3.Cache(File(context.cacheDir, "online_tiles"), 100L * 1024 * 1024))   // recently viewed online tiles stay usable offline; Android "clear cache" removes them
         .addInterceptor(Interceptor { chain -> serve(chain) })
         .build()
 
@@ -45,7 +48,11 @@ class LocalTileServer(private val context: Context, private val store: DatasetSt
 
     private fun serve(chain: Interceptor.Chain): Response {
         val url = chain.request().url
-        if (url.host != HOST) return respond(chain, 404, null)           // offline only: no other host is ever contacted
+        if (url.host == ONLINE_HOST && url.encodedPath.startsWith("/arcgis/rest/services/USGS") && url.encodedPath.contains("/MapServer/tile/")) {
+            // online basemap: a failed or missing tile is just a transparent hole, so the offline map underneath stays visible
+            return try { chain.proceed(chain.request()).let { if (it.isSuccessful) it else { it.close(); respond(chain, 404, null) } } } catch (e: java.io.IOException) { respond(chain, 404, null) }
+        }
+        if (url.host != HOST) return respond(chain, 404, null)           // no other host is ever contacted
         val s = url.pathSegments
         return try {
             when (s.firstOrNull()) {

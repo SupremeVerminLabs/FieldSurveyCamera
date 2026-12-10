@@ -224,3 +224,9 @@ Easiest way to run this whole checklist: Settings › Guided hardware test (or c
 - [ ] Compare the wedge direction with a landmark you know (a road, a building). If it is off by more than the wedge's half-width, write down by how much; that is evidence about the compass, not about the map.
 - [ ] Wave the phone in a figure-8 until the compass accuracy drops, then back: the wedge widens at low accuracy and narrows again.
 - [ ] Layers: "Photo view cones (estimated viewing geometry)" still turns on and off; the cone length slider says it is display only.
+
+## Z. Online basemap
+- [ ] Map shows USGS topo with street and trail detail near Georgetown while connected.
+- [ ] "Online aerial imagery" layer switches on and shows aerial photos.
+- [ ] Airplane mode: map still opens, the online layer goes blank or shows recently viewed tiles, and the built-in map shows through. No error dialog.
+- [ ] Both online layers off: no network traffic from the map.
