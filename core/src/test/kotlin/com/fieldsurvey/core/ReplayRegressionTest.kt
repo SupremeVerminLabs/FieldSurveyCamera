@@ -27,7 +27,7 @@ class ReplayRegressionTest {
 
     @Test fun everyFixtureIsListedParsesCleanlyAndHasProbes() {
         val listed = fixtures().toSet()
-        assertTrue(listed.size >= 6)
+        assertTrue(listed.size >= 7)
         for (name in listed) {
             val log = SensorLogParser.parse(resource("/replay/$name.csv"))
             assertEquals("$name: malformed lines", 0, log.skippedLines)
@@ -50,6 +50,20 @@ class ReplayRegressionTest {
             }
         }
         assertTrue("expected several truth probes, got $checked", checked >= 8)
+    }
+
+    @Test fun independentlyBuiltHeightTruthMatchesTheReplayedHeight() {
+        var checked = 0
+        for (name in fixtures()) {
+            val log = SensorLogParser.parse(resource("/replay/$name.csv"))
+            for (p in ReplayEngine.probes(log)) {
+                val truth = p.height?.truthM ?: continue
+                val r = ReplayEngine.heightOf(log, p) as? HeightResult.Ok ?: throw AssertionError("$name/${p.name}: expected a height, got ${ReplayEngine.heightOf(log, p)}")
+                assertEquals("$name/${p.name} height", truth, r.estimate.heightM, 2e-3)
+                checked++
+            }
+        }
+        assertTrue("expected several height truth probes, got $checked", checked >= 5)
     }
 
     @Test fun replayMatchesTheCommittedGoldenOutput() {
@@ -90,7 +104,11 @@ class ReplayRegressionTest {
 /** Test-side driver: reads `probe` events and evaluates the shipped measurement chain at each. Pure, deterministic, no Android. */
 object ReplayEngine {
     class Probe(val ns: Long, val name: String, val rotation: ScreenRotation, val truth: List<Double>?,
-                val calib: CalibrationOffsets, val declinationDeg: Double?, val cameraHeightM: Double?, val knownAltM: Double?)
+                val calib: CalibrationOffsets, val declinationDeg: Double?, val cameraHeightM: Double?, val knownAltM: Double?,
+                val height: HeightSpec? = null)
+
+    /** A photographic-height probe: the camera optics, the four tap coordinates and one distance source, plus an independently built expected height. */
+    class HeightSpec(val hFov: Double, val vFov: Double, val imagePx: Int, val taps: List<Double>, val distance: HeightDistance, val truthM: Double?)
 
     private fun kv(text: String): Map<String, String> =
         text.removePrefix("probe").trim().split(' ').filter { '=' in it }.associate { it.substringBefore('=') to it.substringAfter('=') }
@@ -101,7 +119,23 @@ object ReplayEngine {
         val c = triple("calib")
         Probe(e.elapsedNs, m.getValue("name"), ScreenRotation.valueOf(m.getValue("rot")), triple("truth"),
             if (c == null) CalibrationOffsets.NONE else CalibrationOffsets(c[0], c[1], c[2]),
-            m["decl"]?.toDouble(), m["camh"]?.toDouble(), m["alt"]?.toDouble())
+            m["decl"]?.toDouble(), m["camh"]?.toDouble(), m["alt"]?.toDouble(), heightSpec(m))
+    }
+
+    private fun heightSpec(m: Map<String, String>): HeightSpec? {
+        val taps = m["htaps"]?.split('/')?.map { it.toDouble() } ?: return null
+        val distance = m["hcamh"]?.let { HeightDistance.GroundPlane(it.toDouble()) }
+            ?: HeightDistance.UserEntered(m.getValue("hdist").toDouble(), if (m.getValue("hkind") == "S") RangeKind.SLANT else RangeKind.HORIZONTAL, m["hsig"]?.toDouble())
+        return HeightSpec(m.getValue("hfov").toDouble(), m.getValue("vfov").toDouble(), m.getValue("himg").toInt(), taps, distance, m["htruth"]?.toDouble())
+    }
+
+    /** The height for a probe, chained from the same raw pose, offsets and refusal rules the app uses. */
+    fun heightOf(log: SensorLog, p: Probe): HeightResult? {
+        val h = p.height ?: return null
+        val pose = log.poseAt(p.ns, p.rotation)!!
+        val ce = p.calib.correctElevation(pose.elevationDeg); val cr = p.calib.correctRoll(pose.rollDeg)
+            ?: return HeightResult.Refused(listOf("roll undefined (camera nearly vertical)"))
+        return PhotoHeight.estimate(PhotoHeight.Input(ce, cr, h.hFov, h.vFov, h.imagePx), h.taps[0], h.taps[1], h.taps[2], h.taps[3], h.distance)
     }
 
     private fun f(v: Double?): String = if (v == null) "-" else String.format(Locale.ROOT, "%.4f", v)
@@ -119,6 +153,7 @@ object ReplayEngine {
             val cb = off.correctHeading(pose.bearingDeg); val ce = off.correctElevation(pose.elevationDeg); val cr = off.correctRoll(pose.rollDeg)
             val tb = Declination.trueBearing(cb, p.declinationDeg)
             sb.append("  corrected b=${f(cb)} e=${f(ce)} r=${f(cr)} calib=${f(p.calib.headingDeg)}/${f(p.calib.elevationDeg)}/${f(p.calib.rollDeg)} decl=${f(p.declinationDeg)} trueB=${f(tb)}\n")
+            heightOf(log, p)?.let { sb.append(heightLine(it)) }
             val fix = log.fixes.filter { it.elapsedNs <= p.ns }.maxByOrNull { it.elapsedNs }
             if (fix == null || p.cameraHeightM == null) continue
             sb.append("  fix lat=${String.format(Locale.ROOT, "%.6f", fix.latitude)} lon=${String.format(Locale.ROOT, "%.6f", fix.longitude)} mslM=${f(fix.altMslM)} hAccM=${f(fix.accuracyM)} ageS=${f((p.ns - fix.elapsedNs) / 1e9)}\n")
@@ -129,6 +164,14 @@ object ReplayEngine {
             if (p.knownAltM != null) sb.append(target("known", TargetEstimator.knownElevation(obs, p.knownAltM)))
         }
         return sb.toString()
+    }
+
+    private fun heightLine(r: HeightResult): String = when (r) {
+        is HeightResult.Refused -> "  height: refused (${r.reasons.joinToString("; ")})\n"
+        is HeightResult.Ok -> r.estimate.let { e ->
+            "  height: h=${f(e.heightM)} sigma=${f(e.sigmaM)} distM=${f(e.horizontalDistanceM)} distSigM=${f(e.distanceSigmaM)} src=${e.distanceSource} rough=${e.rough} flags=${e.flags.size}\n" +
+                "    budget: " + e.budget.joinToString(", ") { "${it.name}=${f(it.sigmaM)}" } + "\n"
+        }
     }
 
     private fun target(label: String, r: TargetResult): String = when (r) {

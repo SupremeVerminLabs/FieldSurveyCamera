@@ -691,10 +691,15 @@ fun CameraScreen(
         AlertDialog(
             onDismissRequest = { calProposal = null },
             title = { Text("Calibrate on ${cp.markerName}") },
-            text = { Text(describeProposal(cp.proposal), fontSize = 13.sp) },
+            text = {
+                val log by c.landmarkChecks.checks.collectAsStateWithLifecycle()
+                val here = com.fieldsurvey.core.DeviceInfo(android.os.Build.MANUFACTURER, android.os.Build.MODEL, android.os.Build.VERSION.SDK_INT)
+                Text(describeProposal(cp.proposal, com.fieldsurvey.core.LandmarkChecks.summary(com.fieldsurvey.core.LandmarkChecks.forDevice(log, here)).text), fontSize = 13.sp)
+            },
             confirmButton = {
                 TextButton({
                     c.settings.update { it.copy(calibration = it.calibration.copy(headingDeg = cp.proposal.headingOffsetDeg)) }
+                    c.landmarkChecks.markApplied(cp.checkId, c.settings.current.calibrationEpochId)
                     c.recorder.event("heading offset applied ${cp.proposal.headingOffsetDeg} on ${cp.markerName}")
                     message = "Heading offset set to ${String.format(Locale.ROOT, "%+.1f", cp.proposal.headingOffsetDeg)}° for new captures"
                     calProposal = null

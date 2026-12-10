@@ -77,3 +77,11 @@ Written from the actual state of the code and evidence, not from intent.
 - The sensor log is thinned to ~25 Hz and capped at 20 MB; it replays what the app saw, not what the sensors would have done at full rate.
 - Landmark calibration corrects the heading only, from one landmark. It uses the marker's coordinates as truth (a hand-placed My Maps pin can be tens of metres off, which at 200 m is several degrees); the proposal shows the angle that GPS error alone could explain. It is not a substitute for checking against a surveyed bearing.
 - "Pin this spot" uses the camera position saved with the photo (GPS accuracy as recorded). It does not know where the subject was.
+
+## Photographic height and the uncertainty model
+- A height is an ESTIMATE from two taps, one distance and the photo's recorded elevation, roll and field of view. Its ± uses default assumptions (0.5° elevation and roll offsets, 2% field-of-view scale, 2 pixels of tap placement, 0.1 m camera height); none has been measured on any phone yet, and the screen says so.
+- With a distance you type, the height barely depends on pitch error. With a camera-height (ground-plane) distance it depends strongly on it and on a level ground assumption; the app refuses when the distance would be uncertain by more than 25%.
+- A leaning object, a base hidden behind ground, or a top that is not above the base breaks the assumptions; the result lists them but cannot detect them. Earth curvature and refraction are not applied (flagged beyond 1 km). Lens distortion is only what the phone already corrects (flagged near the image edge).
+- The compass plays no part in a height. Multi-photo reconciliation of positions is not built yet; the compass sigma is split into a random and a shared part in code, but both are still defaults.
+- A photo records which phone made it from now on; earlier photos do not, and the app does not guess.
+- Landmark checks are kept per phone with their position and magnetic environment. With fewer than three separate places the compass sigmas stay defaults.

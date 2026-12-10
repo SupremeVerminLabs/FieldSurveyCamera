@@ -59,6 +59,8 @@ data class AppSettings(
     val gradeMode: GradeMode = GradeMode.DEGREES,
     /** Calibration applied to NEW captures. Raw values are always stored too, so this can be revised per photo later. */
     val calibration: CalibrationOffsets = CalibrationOffsets.NONE,
+    /** Id of the calibration epoch in force (see CalibrationEpoch): changes whenever [calibration] changes, so photos record which offsets they share. */
+    val calibrationEpochId: String? = null,
     val project: String = "",
     val archiveTreeUri: String = "",                // SAF tree for the optional archive copy; empty = disabled
     val customOverlays: List<OverlayConfig> = emptyList(),
@@ -104,7 +106,11 @@ class SettingsStore(context: Context) {
 
     @Synchronized
     fun update(transform: (AppSettings) -> AppSettings) {
-        val next = transform(_state.value)
+        val old = _state.value
+        val changed = transform(old)
+        // any change of the offsets, from any screen, starts a new calibration epoch (unless the caller already set one)
+        val next = if (changed.calibration != old.calibration && changed.calibrationEpochId == old.calibrationEpochId)
+            changed.copy(calibrationEpochId = com.fieldsurvey.core.CalibrationEpoch.newId()) else changed
         save(next)
         _state.value = next
     }
@@ -148,6 +154,7 @@ class SettingsStore(context: Context) {
             calibration = CalibrationOffsets(
                 prefs.getFloat("cal_heading", 0f).toDouble(), prefs.getFloat("cal_elevation", 0f).toDouble(), prefs.getFloat("cal_roll", 0f).toDouble(),
             ),
+            calibrationEpochId = prefs.getString("cal_epoch", null)?.takeIf { it.isNotBlank() },
             project = prefs.getString("project", d.project) ?: "",
             archiveTreeUri = prefs.getString("archive_uri", "") ?: "",
             customOverlays = custom,
@@ -182,6 +189,7 @@ class SettingsStore(context: Context) {
             // Offsets are stored as floats: 0.001 deg resolution is far finer than any sensor here.
             putFloat("cal_heading", s.calibration.headingDeg.toFloat()).putFloat("cal_elevation", s.calibration.elevationDeg.toFloat())
             putFloat("cal_roll", s.calibration.rollDeg.toFloat())
+            if (s.calibrationEpochId != null) putString("cal_epoch", s.calibrationEpochId) else remove("cal_epoch")
             putString("project", s.project).putString("archive_uri", s.archiveTreeUri)
             putString("custom_overlays", OverlayConfigJson.encodeList(s.customOverlays))
             putBoolean("target_estimation", s.targetEstimation).putBoolean("live_target", s.liveTargetEstimate)

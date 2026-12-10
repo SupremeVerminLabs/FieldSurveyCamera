@@ -36,6 +36,8 @@ object RecordText {
             appendLine("CALIBRATION now  heading ${d(k.offsets.headingDeg)}  elevation ${d(k.offsets.elevationDeg)}  roll ${d(k.offsets.rollDeg)}")
             appendLine("            at capture  heading ${d(k.offsetsAtCapture.headingDeg)}  elevation ${d(k.offsetsAtCapture.elevationDeg)}  roll ${d(k.offsetsAtCapture.rollDeg)}")
             if (k.modifiedAfterCapture) appendLine("            ** modified after capture (raw sensor values unchanged) **")
+            appendLine("            epoch ${k.epochIdAtCapture ?: "not recorded"} at capture; photos sharing a phone and epoch share the same offsets")
+            appendLine("PHONE     ${r.device?.let { it.label + (it.androidSdk?.let { sdk -> " (Android API $sdk)" } ?: "") } ?: "not recorded (photo taken before this was added)"}")
             appendLine()
             appendLine("TIMING    ${t.syncMethod}")
             appendLine("  ${t.syncNote}")

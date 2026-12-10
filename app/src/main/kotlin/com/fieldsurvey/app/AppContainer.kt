@@ -41,6 +41,7 @@ class AppContainer(val app: Application) {
     val voice = com.fieldsurvey.app.capture.VoiceNotes(app, storage, repository)
     val markers = com.fieldsurvey.app.data.MarkerStore(app)
     val features = com.fieldsurvey.app.data.FeatureStore(app)
+    val landmarkChecks = com.fieldsurvey.app.data.LandmarkCheckStore(app)
     init { overlays.extras = { com.fieldsurvey.core.OverlayExtras(markers.markers.value, settings.current.rangeLimits) } }
     val tracks = com.fieldsurvey.app.track.TrackStore(app)
     val video = com.fieldsurvey.app.capture.VideoSession(this)
