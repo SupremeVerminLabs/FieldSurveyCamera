@@ -315,12 +315,23 @@ private fun SettingsTab(c: AppContainer, onTest: () -> Unit, onGuide: () -> Unit
                         val problem = withContext(Dispatchers.IO) {
                             try {
                                 val info = available!!
-                                val apk = c.updater.download(info) { p -> updateMsg = "Downloading ${(p * 100).toInt()}%" }
-                                c.updater.verify(apk, info.versionCode) ?: run { c.updater.install(apk); null }
-                            } catch (e: Exception) { "Update failed: ${e.message}" }
+                                updateMsg = "Starting download…"
+                                val apk = c.updater.download(info) { m -> updateMsg = m }
+                                updateMsg = "Checking the downloaded file…"
+                                c.updater.verify(apk, info.versionCode) ?: run { updateMsg = "Asking Android to install…"; c.updater.install(apk); null }
+                            } catch (e: kotlinx.coroutines.CancellationException) { throw e
+                            } catch (e: Exception) { com.fieldsurvey.app.data.DiagnosticLog.add("Update failed: ${e.javaClass.simpleName}: ${e.message}"); "Update failed: ${e.javaClass.simpleName}: ${e.message}" }
                         }
-                        updateMsg = problem ?: "Handing over to Android's installer…"
                         updateBusy = false
+                        if (problem != null) updateMsg = problem
+                        else {
+                            updateMsg = "Waiting for Android's install prompt…"
+                            // report what the installer says; if it stays silent, say so instead of looking frozen
+                            var waited = 0
+                            while (waited < 20_000 && !com.fieldsurvey.app.update.InstallStatus.answered) { kotlinx.coroutines.delay(500); waited += 500 }
+                            updateMsg = com.fieldsurvey.app.update.InstallStatus.message
+                                ?: "Android has not shown an install prompt after 20 s. Press Download & install again; details are in the diagnostic log."
+                        }
                     }
                 }) { Text("Download & install") }
             }
