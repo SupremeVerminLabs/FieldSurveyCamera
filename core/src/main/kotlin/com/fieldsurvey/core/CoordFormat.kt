@@ -123,6 +123,15 @@ object Units {
     const val NONE = "—"
 
     fun metersToFeet(m: Double) = m * FT_PER_M
+    fun feetToMeters(ft: Double) = ft * 0.3048
+
+    /** A short length for text: one decimal, except feet from 100 ft up are whole numbers. Metric always says m, never km. */
+    fun lengthLabel(m: Double, system: UnitSystem): String {
+        val metric = system == UnitSystem.METRIC
+        val v = if (metric) m else metersToFeet(m)
+        val digits = if (!metric && abs(v) >= 100.0) 0 else 1
+        return String.format(Locale.ROOT, "%.${digits}f", v) + if (metric) " m" else " ft"
+    }
 
     fun formatLength(m: Double?, system: UnitSystem): String = when {
         m == null -> NONE

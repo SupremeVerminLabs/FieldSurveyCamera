@@ -105,3 +105,5 @@ Cause: a restart of the map style build (layers or data changed while it ran, or
 - **Lens row:** the zoom readout now shares the lens-button pill; the live lens name (e.g. main 26 mm) is off by default and switched on in Settings > HUD. Repeat options pill is yellow and centred. Not device-verified.
 
 - **Imports of KML/KMZ pins and SRTM zips are size-capped** (32 MB per KML, 500 zip entries, one SRTM tile each) so a corrupt or hostile file is reported instead of exhausting memory or storage.
+- Feet are shown for height and size measurements (units follow Settings > Units, the metric value is always shown next to the feet). Other text in the photo detail tools that was already metric-only (for example the estimated-point description) still says metres.
+- While a measure mode is on, dragging on the photo places a pin instead of scrolling the page. The magnifier is 4x of the displayed photo and shows no saved pins; the arrows move a pin by whole image pixels.
