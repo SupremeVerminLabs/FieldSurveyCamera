@@ -86,3 +86,6 @@ gdaladdo -r average scan.mbtiles 2 4 8 16
 (QGIS: Georeferencer for old maps, then Processing → "Generate XYZ tiles (MBTiles)".)
 
 A projected raster in another system: `gdalwarp -t_srs EPSG:32610 in.tif out.tif` (use your UTM zone).
+
+
+USGS tiles for an area as MBTiles (no QGIS needed): `python tools/make_usgs_mbtiles.py --west W --south S --east E --north N --layer topo|imagery --out file.mbtiles` (standard library only; prints a size estimate first; resumable). USGS data is public domain.
