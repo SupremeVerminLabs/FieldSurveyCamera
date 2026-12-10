@@ -230,17 +230,21 @@ object VectorImport {
             geom ?: return
             val name = props?.let { p -> listOf("name", "title", "Name").firstNotNullOfOrNull { (p[it] as? JsonPrimitive)?.contentOrNull } }
             val desc = props?.let { p -> listOf("description", "desc", "notes").firstNotNullOfOrNull { (p[it] as? JsonPrimitive)?.contentOrNull } }
-            val c = geom["coordinates"]
-            when (geom["type"]?.jsonPrimitive?.content) {
-                "Point" -> feats += VFeature(GeomKind.POINT, listOf(listOf(pos(c!!))), name, desc, null)
-                "MultiPoint" -> c!!.jsonArray.forEach { feats += VFeature(GeomKind.POINT, listOf(listOf(pos(it))), name, desc, null) }
-                "LineString" -> feats += VFeature(GeomKind.LINE, listOf(line(c!!)), name, desc, null)
-                "MultiLineString" -> c!!.jsonArray.forEach { feats += VFeature(GeomKind.LINE, listOf(line(it)), name, desc, null) }
-                "Polygon" -> feats += VFeature(GeomKind.POLYGON, c!!.jsonArray.map { line(it) }, name, desc, null)
-                "MultiPolygon" -> c!!.jsonArray.forEach { p -> feats += VFeature(GeomKind.POLYGON, p.jsonArray.map { line(it) }, name, desc, null) }
-                "GeometryCollection" -> geom["geometries"]?.jsonArray?.forEach { add(it.jsonObject, props) }
-                else -> {}
-            }
+            val type = geom["type"]?.jsonPrimitive?.content
+            if (type == "GeometryCollection") { geom["geometries"]?.jsonArray?.forEach { add(it.jsonObject, props) }; return }
+            if (type !in listOf("Point", "MultiPoint", "LineString", "MultiLineString", "Polygon", "MultiPolygon")) return
+            val c = geom["coordinates"] ?: throw VectorImportException("A $type geometry has no coordinates")
+            try {
+                when (type) {
+                    "Point" -> feats += VFeature(GeomKind.POINT, listOf(listOf(pos(c))), name, desc, null)
+                    "MultiPoint" -> c.jsonArray.forEach { feats += VFeature(GeomKind.POINT, listOf(listOf(pos(it))), name, desc, null) }
+                    "LineString" -> feats += VFeature(GeomKind.LINE, listOf(line(c)), name, desc, null)
+                    "MultiLineString" -> c.jsonArray.forEach { feats += VFeature(GeomKind.LINE, listOf(line(it)), name, desc, null) }
+                    "Polygon" -> feats += VFeature(GeomKind.POLYGON, c.jsonArray.map { line(it) }, name, desc, null)
+                    "MultiPolygon" -> c.jsonArray.forEach { p -> feats += VFeature(GeomKind.POLYGON, p.jsonArray.map { line(it) }, name, desc, null) }
+                }
+            } catch (e: VectorImportException) { throw e }
+            catch (e: Exception) { throw VectorImportException("A $type geometry has malformed coordinates (${e.javaClass.simpleName})") }
         }
         when (root["type"]?.jsonPrimitive?.content) {
             "FeatureCollection" -> root["features"]?.jsonArray?.forEach { f -> val o = f.jsonObject; add(o["geometry"] as? JsonObject, o["properties"] as? JsonObject) }

@@ -1,5 +1,6 @@
 package com.fieldsurvey.app.update
 
+import com.fieldsurvey.core.UpdateRule
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -106,14 +107,9 @@ class Updater(private val context: Context, private val channel: () -> UpdateCha
     fun verify(apk: File, expectedCode: Int? = null): String? {
         val pm = context.packageManager
         val archive = pm.getPackageArchiveInfo(apk.path, PackageManager.GET_SIGNING_CERTIFICATES) ?: return "Downloaded file is not a valid APK"
-        if (archive.packageName != context.packageName) return "APK is for ${archive.packageName}, not ${context.packageName}"
         val installed = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
-        if (certs(archive) != certs(installed)) return "The new build is signed with a different key than the installed app, so Android will refuse it. " +
-            "This happens until the release key is set up in GitHub (see docs/BUILDING.md); one uninstall + install is then needed " +
-            "(export or archive your photos first: uninstalling deletes app-private photos)."
-        if (archive.longVersionCode <= installed.longVersionCode) return "The download is not newer than the installed version"
-        if (expectedCode != null && archive.longVersionCode != expectedCode.toLong()) return "Downloaded build ${archive.longVersionCode} does not match the announced build $expectedCode; try again"
-        return null
+        return UpdateRule.refusal(archive.packageName, context.packageName, certs(archive), certs(installed),
+            archive.longVersionCode, installed.longVersionCode, expectedCode)
     }
 
     fun canInstall(): Boolean = context.packageManager.canRequestPackageInstalls()

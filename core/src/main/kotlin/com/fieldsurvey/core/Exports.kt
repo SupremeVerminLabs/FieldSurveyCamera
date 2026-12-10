@@ -48,8 +48,10 @@ object CsvExport {
         "hfov_deg", "vfov_deg", "fov_method",
     )
 
-    private fun esc(s: String?): String {
-        if (s == null) return ""
+    private fun esc(raw: String?): String {
+        if (raw == null) return ""
+        // Text starting with = + - @ (or tab/CR) runs as a formula in Excel and Sheets; a leading ' keeps it text. Numbers are left alone.
+        val s = if (raw.isNotEmpty() && raw[0] in "=+-@\t\r" && raw.toDoubleOrNull() == null) "'$raw" else raw
         return if (s.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) "\"" + s.replace("\"", "\"\"") + "\"" else s
     }
 

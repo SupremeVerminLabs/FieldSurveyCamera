@@ -154,7 +154,8 @@ object CaptureJson {
     private fun JsonObject.int(k: String): Int? = (this[k] as? JsonPrimitive)?.contentOrNull?.let { it.toIntOrNull() ?: it.toDoubleOrNull()?.toInt() }
     private fun JsonObject.lng(k: String): Long? = (this[k] as? JsonPrimitive)?.contentOrNull?.toLongOrNull()
     private fun JsonObject.bool(k: String): Boolean? = (this[k] as? JsonPrimitive)?.booleanOrNull
-    private fun JsonObject.list(k: String): List<Double>? = (this[k] as? JsonArray)?.map { (it as JsonPrimitive).contentOrNull!!.toDouble() }
+    /** A damaged list (a non-number inside) is dropped as a whole rather than failing the record. */
+    private fun JsonObject.list(k: String): List<Double>? = (this[k] as? JsonArray)?.map { (it as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull() ?: return null }
     private fun readOffsets(o: JsonObject) = CalibrationOffsets(o.dbl("heading") ?: 0.0, o.dbl("elevation") ?: 0.0, o.dbl("roll") ?: 0.0)
     private fun JsonObject.up(k: String): String? = str(k)?.uppercase()
 

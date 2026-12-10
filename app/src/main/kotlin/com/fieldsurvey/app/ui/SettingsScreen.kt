@@ -320,11 +320,11 @@ private fun SettingsTab(c: AppContainer, onTest: () -> Unit, onGuide: () -> Unit
                 }) { Text("Check for update") }
                 if (available != null) Button(enabled = !updateBusy, onClick = {
                     if (!c.updater.canInstall()) { updateMsg = "Allow this app to install updates, then press again"; c.updater.openInstallPermissionSettings(); return@Button }
+                    val info = available ?: return@Button      // read now: switching channel clears it
                     updateBusy = true
                     scope.launch {
                         val problem = withContext(Dispatchers.IO) {
                             try {
-                                val info = available!!
                                 updateMsg = "Starting download…"
                                 val apk = c.updater.download(info) { m -> updateMsg = m }
                                 updateMsg = "Checking the downloaded file…"

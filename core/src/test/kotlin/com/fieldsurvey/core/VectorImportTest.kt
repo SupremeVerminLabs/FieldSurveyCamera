@@ -73,6 +73,14 @@ class VectorImportTest {
         assertThrows(VectorImportException::class.java) { VectorImport.geoJson(named.toByteArray()) }
     }
 
+    @Test fun damagedGeoJsonGeometryGivesAPlainReason() {
+        for (bad in listOf("""{"type":"Feature","properties":{},"geometry":{"type":"Point"}}""",
+                """{"type":"Feature","properties":{},"geometry":{"type":"LineString","coordinates":[["a","b"]]}}""",
+                """{"type":"Feature","properties":{},"geometry":{"type":"Polygon","coordinates":5}}""")) {
+            val e = assertThrows(VectorImportException::class.java) { VectorImport.geoJson(bad.toByteArray()) }
+            assertTrue(e.message!!, e.message!!.isNotBlank() && !e.message!!.contains("null"))
+        }
+    }
     @Test fun mapGeoJsonIsValidJsonWithColours() {
         val d = VectorImport.kml(kml.toByteArray())
         val j = kotlinx.serialization.json.Json.parseToJsonElement(VectorImport.toMapGeoJson(d.features, "k1_"))

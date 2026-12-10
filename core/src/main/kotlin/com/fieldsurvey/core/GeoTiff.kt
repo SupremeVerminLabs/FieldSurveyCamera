@@ -363,7 +363,7 @@ class GeoTiff private constructor(
             // ox/oy are the outer corner of pixel (0,0) for PixelIsArea; the centre for PixelIsPoint
             val cx0 = if (rasterType == 2) ox else ox + dx / 2; val cy0 = if (rasterType == 2) oy else oy + dy / 2
 
-            val w0 = nums(main[256])!![0].toInt(); val h0 = nums(main[257])!![0].toInt()
+            val w0 = nums(main[256])?.firstOrNull()?.toInt() ?: throw GeoTiffException("Image width is missing"); val h0 = nums(main[257])?.firstOrNull()?.toInt() ?: throw GeoTiffException("Image height is missing")
             val levels = ArrayList<RasterLevel>()
             for ((i, ifd) in ifds.withIndex()) {
                 val t = ifd.tags
@@ -375,8 +375,8 @@ class GeoTiff private constructor(
                 }
                 val w = nums(t[256])?.get(0)?.toInt() ?: continue; val hh = nums(t[257])?.get(0)?.toInt() ?: continue
                 val tiled = t.containsKey(322)
-                val bw = if (tiled) nums(t[322])!![0].toInt() else w
-                val bh = if (tiled) nums(t[323])!![0].toInt() else (nums(t[278])?.get(0)?.toLong()?.coerceAtMost(hh.toLong())?.toInt() ?: hh)
+                val bw = if (tiled) nums(t[322])?.firstOrNull()?.toInt() ?: throw GeoTiffException("Tile width is missing") else w
+                val bh = if (tiled) nums(t[323])?.firstOrNull()?.toInt() ?: throw GeoTiffException("Tile height is missing") else (nums(t[278])?.get(0)?.toLong()?.coerceAtMost(hh.toLong())?.toInt() ?: hh)
                 val offs = longs(if (tiled) t[324] else t[273]) ?: throw GeoTiffException("Missing data offsets")
                 val cnts = longs(if (tiled) t[325] else t[279]) ?: throw GeoTiffException("Missing data byte counts")
                 val sx = w0.toDouble() / w; val sy = h0.toDouble() / hh
