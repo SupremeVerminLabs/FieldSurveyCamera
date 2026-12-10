@@ -159,6 +159,7 @@ private fun SettingsTab(c: AppContainer, onTest: () -> Unit, onGuide: () -> Unit
             SwitchRow("Artificial horizon / pitch ladder", s.showHorizon) { v -> c.settings.update { it.copy(showHorizon = v) } }
             SwitchRow("Wide elevation ladder (marks to ±90°; off = ±20°)", s.wideElevationLadder) { v -> c.settings.update { it.copy(wideElevationLadder = v) } }
             SwitchRow("Thirds grid", s.showGrid) { v -> c.settings.update { it.copy(showGrid = v) } }
+            SwitchRow("Active lens name above the zoom buttons (e.g. main 26 mm)", s.showActiveLens) { v -> c.settings.update { it.copy(showActiveLens = v) } }
             CheckRow("Camera settings display (one line on the camera screen)", s.cameraSettingsDisplay) { v -> c.settings.update { it.copy(cameraSettingsDisplay = v) } }
             if (s.cameraSettingsDisplay) Column(Modifier.padding(start = 24.dp)) {
                 com.fieldsurvey.core.CameraDisplayItem.values().forEach { item ->
