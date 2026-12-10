@@ -6,6 +6,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -99,6 +101,7 @@ fun repeatDirections(s: RepeatSection?, imageMissing: Boolean): List<Pair<String
  * (opacity, hide reference, restore lens and zoom, guide to spot, exit); tapping it again closes them.
  */
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 fun RepeatPanel(
     reference: CaptureRecord,
     opacity: Float, shown: Boolean, imageMissing: Boolean, onOpacity: (Float) -> Unit, onToggleShown: () -> Unit, onRestoreZoom: () -> Unit, onExit: () -> Unit,
@@ -117,7 +120,7 @@ fun RepeatPanel(
                 Slider(opacity, onOpacity, valueRange = 0.1f..0.9f, enabled = shown && !imageMissing, modifier = Modifier.weight(1f)
                     .semantics { contentDescription = "Reference opacity" })
             }
-            Row(Modifier.horizontalScroll(rememberScrollState())) {
+            FlowRow {
                 SmallChip(if (shown) "Hide reference" else "Show reference", onToggleShown)
                 SmallChip("Restore lens + zoom", onRestoreZoom)
                 onGuideToSpot?.let { SmallChip("Guide to spot", it) }

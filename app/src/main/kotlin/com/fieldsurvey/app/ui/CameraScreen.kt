@@ -14,6 +14,8 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Column
@@ -858,6 +860,7 @@ private fun ZoomBar(st: EngineState, sliderOpen: Boolean, activeLens: String?, o
 }
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 private fun QuickToggles(
     vertical: Boolean, s: AppSettings, torch: Boolean, hasFlash: Boolean, frozen: Boolean, proOpen: Boolean,
     tagsActive: Boolean, voiceActive: Boolean, onTags: () -> Unit, onVoice: () -> Unit,
@@ -877,6 +880,9 @@ private fun QuickToggles(
         Chip(if (moreOpen) "More ▴" else "More", active = hiddenOn || moreOpen, onClick = onMore)
     }
     val secondary: @Composable () -> Unit = {
+        // Map and Tracks first: they open whole screens and used to sit off the right edge of a sideways-scrolling row
+        Chip("Map", onClick = onMap)
+        Chip("Tracks", onClick = onTracks)
         Chip("Orbit", active = orbitActive, onClick = onOrbit)
         Chip("Pins", onClick = onPins)
         Chip("Night", active = s.nightMode, onClick = onNight)
@@ -887,14 +893,13 @@ private fun QuickToggles(
         Chip("Freeze", active = frozen, onClick = onFreeze)
         Chip("Note", onClick = onNote)
         if (markerActive) Chip(if (calibrating) "Calibrating…" else "Calibrate", active = calibrating, onClick = onCalibrate)
-        Chip("Map", onClick = onMap)
-        Chip("Tracks", onClick = onTracks)
         Chip("Test", onClick = onTest)
     }
     if (vertical) Column(horizontalAlignment = Alignment.CenterHorizontally) { primary(); if (moreOpen) secondary() }
     else Column {
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.Center) { primary() }
-        if (moreOpen) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.Center) { secondary() }
+        // rows wrap onto a second line instead of scrolling sideways, so every chip is visible on a narrow phone or at a large font size
+        FlowRow(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.Center) { primary() }
+        if (moreOpen) FlowRow(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.Center) { secondary() }
     }
 }
 
