@@ -159,7 +159,7 @@ private fun HelpText() {
             "Imagery and scanned maps: raster MBTiles (QGIS \"Generate XYZ tiles\", or gdal_translate -of MBTILES). KMZ ground overlays also work.",
             "Google Earth projects: KML/KMZ with folders, styles, points, paths, polygons and image overlays. Online network links are skipped with a note.",
             "Raw LiDAR (LAS/LAZ): make a bare-earth DEM on a computer first: PDAL ground filter + writers.gdal at 1 m, then gdal_translate -co TILED=YES -co COMPRESS=DEFLATE -co PREDICTOR=3 and gdaladdo for overviews. See docs/OFFLINE_MAP_DESIGN.md.",
-            "Files are copied into the app; your original files are never changed. Online map services are not downloaded: their terms forbid offline caching.",
+            "Files are copied into the app; your original files are never changed. The app never bulk-downloads online maps. The optional USGS online layers (US only) are shown live when you have signal and fall back to the built-in and imported maps without it.",
         ).forEach { Text("• $it", fontSize = 12.sp) }
     }
 }

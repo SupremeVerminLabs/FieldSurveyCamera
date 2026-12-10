@@ -58,6 +58,13 @@ object MapStyle {
                     layers.put(JSONObject().put("id", "base-peak").put("type", "circle").put("source", "s-peaks").put("minzoom", 4.5).put("layout", vis(st.visible))
                         .put("paint", JSONObject().put("circle-color", if (night) "#FF8A80" else "#FFCC80").put("circle-radius", 3.5).put("circle-stroke-color", "#000000").put("circle-stroke-width", 1).put("circle-opacity", op).put("circle-stroke-opacity", op)))
                 }
+                id == "online:topo" || id == "online:imagery" -> {
+                    // live USGS National Map tiles (public domain). If the phone has no signal the tiles simply fail and the built-in map below shows through.
+                    val svc = if (id == "online:topo") "USGSTopo" else "USGSImageryTopo"
+                    sources.put("s-$id", JSONObject().put("type", "raster").put("tiles", JSONArray().put("${LocalTileServer.ONLINE_BASE}/$svc/MapServer/tile/{z}/{y}/{x}")).put("tileSize", 256)
+                        .put("minzoom", 0).put("maxzoom", 16).put("attribution", "USGS The National Map (public domain)"))
+                    layers.put(JSONObject().put("id", id).put("type", "raster").put("source", "s-$id").put("layout", vis(st.visible)).put("paint", JSONObject().put("raster-opacity", op)))
+                }
                 id.startsWith("img:") -> {
                     val d = datasets.firstOrNull { it.id == id.substring(4) && it.enabled } ?: continue
                     val src = JSONObject().put("type", "raster").put("tiles", JSONArray().put("${LocalTileServer.BASE}/mbt/${d.id}/{z}/{x}/{y}")).put("tileSize", 256)
