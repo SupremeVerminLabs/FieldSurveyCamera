@@ -181,7 +181,7 @@ private fun TrackDetail(c: AppContainer, m: TrackMeta, onChanged: () -> Unit, on
                 val info = TrackInfo(m.name, m.project, c.appLabel)
                 fun safe() = m.name.replace(Regex("[^\\p{L}\\p{N} ._-]"), "_").trim().ifBlank { "track" }
                 fun share(ext: String, mime: String, bytes: () -> ByteArray) = scope.launch {
-                    runCatching { val b = withContext(Dispatchers.IO) { bytes() }; ctx.startActivity(c.exporter.shareBytesIntent("${safe()}.$ext", mime, b, "Share track ($ext)")) }
+                    runCatchingCancellable { val b = withContext(Dispatchers.IO) { bytes() }; ctx.startActivity(c.exporter.shareBytesIntent("${safe()}.$ext", mime, b, "Share track ($ext)")) }
                         .onFailure { onStatus("Export failed: ${it.message}") }
                 }
                 TextButton({ share("gpx", "application/gpx+xml") { TrackExport.gpx(info, d2).toByteArray() } }) { Text("GPX") }

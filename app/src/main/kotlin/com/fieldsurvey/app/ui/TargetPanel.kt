@@ -106,7 +106,7 @@ fun TargetPanel(c: AppContainer, record: CaptureRecord) {
             }) { Text(if (busy) "Computing…" else "Estimate") }
             record.target?.let { t -> TextButton({ c.markers.add(record.user.title ?: "Target", t.latitude, t.longitude, t.altitudeMslM, "estimated from ${record.originalFilename}", "photo"); status = "Added as marker" }) { Text("Add as marker") } }
             if (record.target != null) TextButton({
-                scope.launch { runCatching { c.repository.save(record.copy(target = null)) }.onSuccess { status = "Estimate removed from record" } }
+                scope.launch { runCatchingCancellable { c.repository.save(record.copy(target = null)) }.onSuccess { status = "Estimate removed from record" } }
             }) { Text("Remove saved estimate") }
         }
         when (val r = result) {

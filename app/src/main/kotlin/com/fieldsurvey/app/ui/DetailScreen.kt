@@ -220,7 +220,7 @@ fun DetailScreen(c: AppContainer, record: CaptureRecord, onBack: () -> Unit, onR
                     }
                 }) { Text("Apply offsets") }
                 TextButton({
-                    scope.launch { val cur = c.repository.find(record.captureId) ?: record; runCatching { c.repository.save(cur.recalibrated(cur.calibration.offsetsAtCapture)) }.onSuccess { status = "Reverted to capture-time offsets" } }
+                    scope.launch { val cur = c.repository.find(record.captureId) ?: record; runCatchingCancellable { c.repository.save(cur.recalibrated(cur.calibration.offsetsAtCapture)) }.onSuccess { status = "Reverted to capture-time offsets" } }
                 }) { Text("Revert to capture-time") }
             }
 

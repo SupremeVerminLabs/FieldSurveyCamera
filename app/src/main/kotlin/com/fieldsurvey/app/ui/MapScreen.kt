@@ -292,7 +292,7 @@ fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenP
 
     // built-in map names: states at country scale, cities (largest first) once zoomed in
     val baseLabels by produceState(emptyList<Label>()) {
-        value = withContext(Dispatchers.IO) { runCatching {
+        value = withContext(Dispatchers.IO) { runCatchingCancellable {
             val fs = org.json.JSONObject(ctx.assets.open("basemap/usa.geojson").bufferedReader().readText()).getJSONArray("features")
             val out = ArrayList<Label>()
             for (i in 0 until fs.length()) { val p = fs.getJSONObject(i).getJSONObject("properties")
@@ -308,7 +308,7 @@ fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenP
     // major road numbers (one label per route segment, at its middle) and peak names with elevation; loaded only once the layer is on
     val detailOn = cfg.layers.any { it.id == "base:detail" && it.visible }
     val detailLabels by produceState(emptyList<Label>(), detailOn, units) {
-        value = if (!detailOn) emptyList() else withContext(Dispatchers.IO) { runCatching {
+        value = if (!detailOn) emptyList() else withContext(Dispatchers.IO) { runCatchingCancellable {
             val out = ArrayList<Label>()
             val roads = org.json.JSONObject(ctx.assets.open("basemap/roads.geojson").bufferedReader().readText()).getJSONArray("features")
             for (i in 0 until roads.length()) {

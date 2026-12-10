@@ -13,6 +13,8 @@ import java.util.UUID
 import java.util.zip.ZipInputStream
 
 /** Saved map markers (pins), stored as markers.json in app storage. */
+private const val MAX_KML_BYTES = 32 * 1000 * 1000   // pin files are small; this only stops absurd inputs
+
 class MarkerStore(private val context: Context) {
     private val file = File(context.filesDir, "markers.json")
     private val _markers = MutableStateFlow(load())
@@ -54,13 +56,11 @@ class MarkerStore(private val context: Context) {
     fun importKml(uri: Uri): Int {
         val name = uri.lastPathSegment?.substringAfterLast('/') ?: "kml"
         val xml = context.contentResolver.openInputStream(uri)?.use { input ->
-            val bytes = input.readBytes()
+            // capped so a huge file or a zip bomb is reported instead of running the phone out of memory
+            val bytes = com.fieldsurvey.core.BoundedZip.readCapped(input, MAX_KML_BYTES) ?: throw java.io.IOException("$name is larger than ${MAX_KML_BYTES / 1_000_000} MB")
             if (bytes.size > 2 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte()) {
-                ZipInputStream(bytes.inputStream()).use { z ->
-                    var e = z.nextEntry; var found: String? = null
-                    while (e != null && found == null) { if (e.name.endsWith(".kml", true)) found = z.readBytes().toString(Charsets.UTF_8); e = z.nextEntry }
-                    found
-                }
+                val r = com.fieldsurvey.core.BoundedZip.read(bytes.inputStream(), { it.endsWith(".kml", true) }, maxEntries = 50, maxEntryBytes = MAX_KML_BYTES, maxTotalBytes = MAX_KML_BYTES.toLong())
+                r.entries.firstOrNull()?.second?.toString(Charsets.UTF_8) ?: throw java.io.IOException(r.problems.firstOrNull() ?: "No .kml inside $name")
             } else bytes.toString(Charsets.UTF_8)
         } ?: throw java.io.IOException("Could not read $name")
         val pins = KmlPins.parse(xml)

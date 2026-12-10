@@ -67,10 +67,14 @@ class TargetService(private val context: Context) {
                 context.contentResolver.openInputStream(u)?.use { input ->
                     if (name.endsWith(".zip", ignoreCase = true)) {
                         ZipInputStream(input.buffered()).use { zip ->
-                            var e = zip.nextEntry
-                            while (e != null) {
+                            var e = zip.nextEntry; var entries = 0
+                            while (e != null && ++entries <= MAX_ZIP_ENTRIES) {
                                 val n = e.name.substringAfterLast('/')
-                                if (!e.isDirectory && HgtTiles.parseName(n) != null) { File(demDir, n.uppercase().replace(".HGT", ".hgt")).outputStream().use { zip.copyTo(it) }; ok += n }
+                                if (!e.isDirectory && HgtTiles.parseName(n) != null) {
+                                    val dest = File(demDir, n.uppercase().replace(".HGT", ".hgt"))
+                                    // a real 1" tile is 25.9 MB; anything longer is not a tile (or is a zip bomb), so stop and remove it
+                                    if (copyCapped(zip, dest, MAX_TILE_BYTES)) ok += n else { dest.delete(); bad += "$n: larger than an SRTM tile, skipped" }
+                                }
                                 e = zip.nextEntry
                             }
                         }
@@ -91,4 +95,21 @@ class TargetService(private val context: Context) {
     fun deleteAll() { tiles.close(); demDir.listFiles()?.forEach { it.delete() }; reload() }
 
     private fun reload() { tiles.close(); tiles = HgtTiles(demDir) }
+}
+
+private const val MAX_ZIP_ENTRIES = 500
+private const val MAX_TILE_BYTES = 3601L * 3601 * 2
+
+/** Copies [input] to [dest], giving up (false) as soon as more than [max] bytes would be written. */
+private fun copyCapped(input: java.io.InputStream, dest: File, max: Long): Boolean {
+    var total = 0L
+    dest.outputStream().use { o ->
+        val buf = ByteArray(64 * 1024)
+        while (true) {
+            val n = input.read(buf); if (n < 0) break
+            total += n; if (total > max) return false
+            o.write(buf, 0, n)
+        }
+    }
+    return true
 }
