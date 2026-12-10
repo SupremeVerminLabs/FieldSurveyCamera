@@ -62,16 +62,30 @@ class TrackStore(context: Context) {
         }
     }
 
-    /** Append-only writer held open while recording; every line goes to the OS immediately and is forced to disk every [syncEvery] lines. */
+    /**
+     * Append-only writer held open while recording; every line goes to the OS immediately and is forced to disk every [syncEvery] lines.
+     * Never throws: a GPS fix still queued on the location thread can arrive just after Stop closed the file, and a full disk must not
+     * crash the app mid-track. Such a line is dropped, counted in [failedWrites] and logged once.
+     */
     inner class Appender(private val id: String, private val syncEvery: Int = 20) {
         private val out = FileOutputStream(pointsFile(id), true)
         private var n = 0
-        @Synchronized fun write(line: String) {
-            out.write((line + "\n").toByteArray(Charsets.UTF_8)); out.flush()
-            if (++n % syncEvery == 0) runCatching { out.fd.sync() }
+        private var closed = false
+        var failedWrites = 0; private set
+        /** Returns false when the line could not be written (writer closed, or an I/O error such as a full disk). */
+        @Synchronized fun write(line: String): Boolean {
+            if (closed) return false
+            return try {
+                out.write((line + "\n").toByteArray(Charsets.UTF_8)); out.flush()
+                if (++n % syncEvery == 0) runCatching { out.fd.sync() }
+                true
+            } catch (e: java.io.IOException) {
+                if (failedWrites++ == 0) com.fieldsurvey.app.data.DiagnosticLog.add("Track $id: could not write to the track file (${e.message}); later samples may be missing")
+                false
+            }
         }
-        @Synchronized fun sync() { runCatching { out.fd.sync() } }
-        @Synchronized fun close() { runCatching { out.fd.sync() }; runCatching { out.close() } }
+        @Synchronized fun sync() { if (!closed) runCatching { out.fd.sync() } }
+        @Synchronized fun close() { if (closed) return; closed = true; runCatching { out.fd.sync() }; runCatching { out.close() } }
     }
     fun appender(id: String) = Appender(id)
 }
