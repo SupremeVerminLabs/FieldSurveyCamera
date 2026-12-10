@@ -28,8 +28,9 @@ private val Night = darkColorScheme(
 )
 
 @Composable
-fun FieldSurveyTheme(night: Boolean = false, content: @Composable () -> Unit) {
+fun FieldSurveyTheme(night: Boolean = false, hudColors: Map<com.fieldsurvey.core.HudRole, Int> = emptyMap(), content: @Composable () -> Unit) {
     // Always dark: the app is used outdoors next to a camera preview, and a light settings page is jarring at night.
+    HudColors.custom = hudColors
     HudColors.night = night   // set before the content composes so the HUD and the screens switch together
     NightWindow(night)
     MaterialTheme(colorScheme = if (night) Night else Dark, content = content)

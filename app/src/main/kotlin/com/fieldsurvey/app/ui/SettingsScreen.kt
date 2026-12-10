@@ -173,6 +173,15 @@ private fun SettingsTab(c: AppContainer, onTest: () -> Unit, onGuide: () -> Unit
             TextButton({ c.settings.update { it.copy(project = project.trim()) } }) { Text("Save project name") }
 
         }
+        Section("HUD colours", defaultOpen = false) {
+            Text("Pick a colour for each live camera graphic, for example yellow text on dark rock or cyan on bright snow. Default keeps today's colour. Night mode always stays red. Saved _HUD.jpg copies have their own text and crosshair colours in each custom overlay.", fontSize = 11.sp)
+            com.fieldsurvey.core.HudRole.values().forEach { role ->
+                ColorSwatchRow(role.label, role.hint, s.hudColors[role]?.let { com.fieldsurvey.core.HudPalette.swatch(it)?.argb }, allowDefault = true) { argb ->
+                    c.settings.update { st -> st.copy(hudColors = if (argb == null) st.hudColors - role else st.hudColors + (role to (com.fieldsurvey.core.HudPalette.keyOf(argb) ?: return@update st))) }
+                }
+            }
+            TextButton({ c.settings.update { it.copy(hudColors = emptyMap()) } }, enabled = s.hudColors.isNotEmpty()) { Text("Reset all to default") }
+        }
         Section("HUD tracking and extra items", defaultOpen = false) {
             Text("HUD tracking: how the live preview graphics follow the phone. Saved photos always use the sensor sample from the moment of exposure, whatever you pick here.", fontSize = 12.sp)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -444,6 +453,8 @@ private fun OverlayEditorDialog(start: OverlayConfig, onDismiss: () -> Unit, onS
                 Slider(o.textSizeFraction.toFloat(), { o = o.copy(textSizeFraction = it.toDouble()) }, valueRange = 0.015f..0.06f)
                 Text("Text opacity ${(o.textOpacity * 100).toInt()}%", fontSize = 12.sp)
                 Slider(o.textOpacity.toFloat(), { o = o.copy(textOpacity = it.toDouble()) }, valueRange = 0.3f..1f)
+                ColorSwatchRow("Text colour", null, o.textColorArgb, allowDefault = false) { it?.let { argb -> o = o.copy(textColorArgb = argb) } }
+                ColorSwatchRow("Crosshair colour", null, o.crosshairColorArgb, allowDefault = false) { it?.let { argb -> o = o.copy(crosshairColorArgb = argb) } }
             }
         },
         confirmButton = { TextButton({ onSave(o) }) { Text("Save") } },

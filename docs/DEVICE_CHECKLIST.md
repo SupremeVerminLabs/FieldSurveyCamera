@@ -257,3 +257,11 @@ Easiest way to run this whole checklist: Settings › Guided hardware test (or c
 - [ ] Press and hold on the photo in Point / Size / Height mode: a round 4x magnifier appears above your finger with a cross in the middle; sliding moves it; lifting places the pin exactly under the cross. A quick tap still places a pin. Near the top edge the magnifier moves below your finger.
 - [ ] The arrows under the photo move the highlighted pin by the step shown (1, 4 or 16 image pixels; the "step" button cycles). With two pins, "Pin 1 / Pin 2" picks which one moves. The measurement updates as the pin moves.
 - [ ] Dragging on the photo no longer scrolls the page while a measure mode is on; scrolling from the area beside or below the photo still works. Turning the mode to Off gives normal scrolling again.
+
+## AE. HUD colours (NOT yet verified on a phone)
+- [ ] Settings > HUD colours lists six graphics (HUD text, Reticle and markers, Warnings, Level / on target, Horizon line, Marker pins). Each has a Default button and eight colour circles; the label shows the chosen colour. With nothing chosen the camera looks exactly as before.
+- [ ] Pick yellow for HUD text: the text lines on the camera screen turn yellow at once. Pick cyan for Horizon line: the horizon and pitch ladder turn cyan (they still turn the Level colour when the phone is level).
+- [ ] Reticle and markers also changes the heading-tape centre marker, the guide lines and the pins you place on a photo in the measure tools. Marker pins changes the diamonds on the tape for saved markers.
+- [ ] Reset all to default puts every colour back. Restart the app: the choices are still there.
+- [ ] Night mode on: everything stays red whatever was chosen; off again brings the choices back.
+- [ ] Settings > Custom HUD styles > Edit (or copy a built-in): Text colour and Crosshair colour circles. Take a photo with that style: the _HUD.jpg copy uses them. Built-in styles keep white text and a yellow crosshair.
