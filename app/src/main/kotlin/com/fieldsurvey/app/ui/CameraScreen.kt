@@ -469,6 +469,8 @@ fun CameraScreen(
     }
     val aspectNow by androidx.compose.runtime.rememberUpdatedState(imageAspect)
     val hudLines: List<Pair<String, Color>> = run {
+        // while repeating a photo the HUD text is replaced by the directions for lining it up
+        if (repeatRef != null) return@run repeatDirections(repeatLive, refMissing)
         val out = ArrayList<Pair<String, Color>>()
         val base = frozenLines ?: (if (settings.showHud && record != null) OverlayLayout.lines(record!!, settings.hudConfig) else emptyList())
         base.forEach { l ->
@@ -567,7 +569,7 @@ fun CameraScreen(
                         com.fieldsurvey.core.RepeatPhoto.targetZoom(rf, c.engine.mainEquivalentFocalMm)), HudColors.Accent) }
                 }
                 repeatRef?.let { rf ->
-                    RepeatPanel(rf, repeatLive, imageMissing = refMissing,
+                    RepeatPanel(rf, imageMissing = refMissing,
                         opacity = repeatOpacity, shown = repeatShown, onOpacity = { repeatOpacity = it }, onToggleShown = { repeatShown = !repeatShown },
                         onRestoreZoom = { restoreReferenceView(rf) },
                         onGuideToSpot = com.fieldsurvey.core.PhotoPin.from(rf)?.let { spec ->
