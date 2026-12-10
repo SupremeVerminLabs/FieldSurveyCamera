@@ -85,3 +85,7 @@ Written from the actual state of the code and evidence, not from intent.
 - The compass plays no part in a height. Multi-photo reconciliation of positions is not built yet; the compass sigma is split into a random and a shared part in code, but both are still defaults.
 - A photo records which phone made it from now on; earlier photos do not, and the app does not guess.
 - Landmark checks are kept per phone with their position and magnetic environment. With fewer than three separate places the compass sigmas stay defaults.
+
+## Map heading wedge
+- The wedge width is a default uncertainty for the compass accuracy level the phone reports (±3° High, ±7° Medium, ±15° Low), not a measured error. It does not include local magnetic disturbance, and a quiet magnetic reading would not change that. The heading it shows is the direction the top of the screen points (or the camera, when the phone is upright), with your calibration offset and the declination applied.
+- Photo view cones show the recorded field of view along the recorded true bearing; their length is a display setting, not a range. Cones are not drawn for photos without a true bearing and field of view.

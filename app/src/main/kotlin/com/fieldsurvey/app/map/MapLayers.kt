@@ -33,7 +33,7 @@ class MapLayerStore(context: Context) {
             id == "base:detail" -> "Major roads and mountain peaks"
             id.startsWith("ter:") -> runCatching { TerrainStyle.valueOf(id.removePrefix("ter:")).label }.getOrDefault(id)
             id.startsWith("img:") || id.startsWith("vec:") -> datasets.firstOrNull { it.id == id.substring(4) }?.name ?: id
-            else -> when (id) { "srv:tracks" -> "GPS tracks"; "srv:cones" -> "Photo view cones"; "srv:photos" -> "Photo positions"; "srv:targets" -> "Estimated targets and points"; "srv:markers" -> "Markers"; else -> id }
+            else -> when (id) { "srv:tracks" -> "GPS tracks"; "srv:cones" -> "Photo view cones (estimated viewing geometry)"; "srv:photos" -> "Photo positions"; "srv:targets" -> "Estimated targets and points"; "srv:markers" -> "Markers"; else -> id }
         }
     }
 

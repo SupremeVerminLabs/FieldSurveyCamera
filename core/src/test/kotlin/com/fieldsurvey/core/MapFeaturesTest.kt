@@ -46,4 +46,30 @@ class MapFeaturesTest {
         assertEquals(1, count(MapFeatures.points(listOf(MapPoint("x", "Shaft \"A\"\n", 38.7, -120.8, "marker")))))
         assertEquals(1, count(MapFeatures.uncertainty(listOf(MapPoint("x", "t", 38.7, -120.8, "target", 12.0)))))
     }
+
+    @Test fun headingWedgeIsTheHeadingUncertaintyWhenASigmaIsGiven() {
+        val json = MapFeatures.position(38.7, -120.8, 5.0, 90.0, false, headingSigmaDeg = 7.0)
+        assertEquals("accuracy disc, wedge, axis line, dot", 4, count(json))
+        assertTrue(json.contains("\"kind\":\"headingaxis\""))
+        // the wedge's outer edges are 83 and 97 degrees: the point at the first arc vertex lies at bearing 83 from the apex
+        val ring = MapFeatures.wedge(38.7, -120.8, 90.0, 14.0, 100.0)
+        val first = ring[1]; val last = ring[ring.size - 2]
+        assertEquals(83.0, Geo.distanceBearing(38.7, -120.8, first.first, first.second).second, 0.1)
+        assertEquals(97.0, Geo.distanceBearing(38.7, -120.8, last.first, last.second).second, 0.1)
+    }
+
+    @Test fun withoutASigmaTheOldPositionOutputIsUnchanged() {
+        assertEquals(MapFeatures.position(38.7, -120.8, 5.0, 45.0, false), MapFeatures.position(38.7, -120.8, 5.0, 45.0, false, headingSigmaDeg = null))
+        assertEquals(3, count(MapFeatures.position(38.7, -120.8, 5.0, 45.0, false)))
+        assertFalse(MapFeatures.position(38.7, -120.8, 5.0, 45.0, false).contains("headingaxis"))
+        assertFalse("a non-positive or NaN sigma is ignored, never drawn as a zero-width wedge", MapFeatures.position(38.7, -120.8, 5.0, 45.0, false, headingSigmaDeg = Double.NaN).contains("headingaxis"))
+    }
+
+    @Test fun wedgeWidthFollowsTheCompassAccuracyLevelAndNeverCallsItAccurate() {
+        assertEquals(3.0, OrientationWedge.halfWidthDeg(CompassAccuracy.HIGH), 0.0)
+        assertTrue(OrientationWedge.halfWidthDeg(CompassAccuracy.LOW) > OrientationWedge.halfWidthDeg(CompassAccuracy.MEDIUM))
+        assertTrue(OrientationWedge.label(215.4, CompassAccuracy.HIGH).let { it.contains("215°T") && it.contains("±3°") && it.contains("estimated") })
+        for (w in listOf("is accurate", "verified", "confirmed")) assertFalse(OrientationWedge.CAVEAT.lowercase().contains(w))
+        assertTrue(OrientationWedge.CAVEAT.contains("Not validated") && OrientationWedge.CAVEAT.contains("magnetic disturbance"))
+    }
 }

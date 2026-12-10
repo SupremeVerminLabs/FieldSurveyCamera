@@ -217,3 +217,10 @@ Easiest way to run this whole checklist: Settings › Guided hardware test (or c
 - [ ] The same photo with "From camera height": enter your lens height. Compare with the typed-distance result: they should agree within the stated ±. Note which is closer.
 - [ ] Refusals: tap the base too close to the horizon with "From camera height": the app should refuse and suggest a typed distance. Tap two points almost on top of each other: it should say the angle is too small.
 - [ ] Open the saved height after closing the app: it is still listed as ESTIMATED. Recalibrate the photo (Settings offsets in its details): the saved height disappears, as saved points do.
+
+## Y. Batch 2: live orientation wedge
+- [ ] Open the map outdoors with a GPS fix. The blue wedge in front of your position is narrow (about 6° wide on a High compass accuracy) with a thin white line down its middle; the info panel shows "heading NNN°T ±N° (est.)" and the caveat line.
+- [ ] Turn slowly in place: the wedge follows within a moment. Hold the phone upright (camera aimed ahead): the heading still follows the camera direction rather than jumping.
+- [ ] Compare the wedge direction with a landmark you know (a road, a building). If it is off by more than the wedge's half-width, write down by how much; that is evidence about the compass, not about the map.
+- [ ] Wave the phone in a figure-8 until the compass accuracy drops, then back: the wedge widens at low accuracy and narrows again.
+- [ ] Layers: "Photo view cones (estimated viewing geometry)" still turns on and off; the cone length slider says it is display only.
