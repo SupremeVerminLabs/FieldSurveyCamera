@@ -34,6 +34,8 @@ data class CaptureRecord(
     val device: DeviceInfo? = null,
     /** Photographic height estimates made from this photo (base and top tapped); estimates, never measurements. See [PhotoHeight]. */
     val heights: List<HeightEstimate> = emptyList(),
+    /** Heights of a top seen from two spots (this photo and one other); estimates, never measurements. See [TwoSpotHeight]. */
+    val twoSpotHeights: List<TwoSpotEstimate> = emptyList(),
 ) {
     companion object { const val SCHEMA_VERSION = 1 }
 
@@ -46,6 +48,7 @@ data class CaptureRecord(
         points = if (offsets == calibration.offsets) points else emptyList(),
         // a height was computed from the previous corrected elevation and roll; it is dropped like tapped points
         heights = if (offsets == calibration.offsets) heights else emptyList(),
+        twoSpotHeights = if (offsets == calibration.offsets) twoSpotHeights else emptyList(),
         // the link stays; the angle deltas were computed from the previous corrected angles, so they are dropped like the target
         repeat = if (offsets == calibration.offsets) repeat
             else repeat?.copy(bearingDeltaDeg = null, bearingReference = null, elevationDeltaDeg = null, rollDeltaDeg = null),

@@ -7,6 +7,7 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlin.math.tan
 
 /*
  * Multi-photo reconciliation of one feature's horizontal position (docs/UNCERTAINTY_MODEL_DESIGN.md, sections 3, 4.2, 4.3, 6.1, 7).
@@ -39,12 +40,24 @@ data class ReconcileParameters(
     val chi2Level: Double = 0.99,
     val linearityRangeFraction: Double = 0.5,
     val maxRangeM: Double = TargetEstimator.MAX_RANGE_M,
+    /** Height stage (design 4.4): random elevation error per photo (E1, E2). DEFAULT ASSUMPTION. */
+    val elevationRandomDeg: Double = 0.2,
+    /** Elevation zero offset shared by one phone and calibration (E7). DEFAULT ASSUMPTION, the same default as single-photo height. */
+    val elevationOffsetDeg: Double = 0.5,
+    /** When a photo has no recorded vertical accuracy, its altitude sigma is this many times its horizontal sigma (E13). */
+    val altitudeSigmaFactor: Double = 2.0,
+    /** Photos aimed steeper than this (up or down) are left out of the height. */
+    val maxHeightElevationDeg: Double = 80.0,
+    /** A photo whose height misses the combined height by more than this many expected sigmas is named. */
+    val heightResidualLimit: Double = 3.0,
 ) {
     fun asMap(): Map<String, Double> = mapOf(
         "local_disturbance_deg" to localDisturbanceDeg, "declination_sigma_deg" to declinationSigmaDeg,
         "default_position_sigma_m" to defaultPositionSigmaM, "min_station_separation_m" to minStationSeparationM,
         "min_crossing_deg" to minCrossingDeg, "max_iterations" to maxIterations.toDouble(), "converge_m" to convergeM,
         "chi2_level" to chi2Level, "linearity_range_fraction" to linearityRangeFraction, "max_range_m" to maxRangeM,
+        "elevation_random_deg" to elevationRandomDeg, "elevation_offset_deg" to elevationOffsetDeg, "altitude_sigma_factor" to altitudeSigmaFactor,
+        "max_height_elevation_deg" to maxHeightElevationDeg, "height_residual_limit" to heightResidualLimit,
     )
 }
 
@@ -64,6 +77,12 @@ data class ReconcileObservation(
     val magneticBand: MagneticBand = MagneticBand.NOT_MEASURED,
     val accuracyLabel: String? = null,
     val epochId: String? = null,
+    /** Corrected camera elevation (degrees) when MEASURED; used only for the height stage. */
+    val elevationDeg: Double? = null,
+    /** The photo's GPS altitude above mean sea level, metres. */
+    val stationMslM: Double? = null,
+    /** The receiver's vertical accuracy; null = unknown (a default is used and flagged). */
+    val altitudeSigmaM: Double? = null,
 )
 
 /** Why a photo was left out, and who decided (the rules or the user). */
@@ -144,10 +163,34 @@ data class ReconcileEstimate(
     val parameters: Map<String, Double>,
     val defaultsUsed: Boolean,
     val computedUtcIso: String?,
+    /** Height above sea level of the aimed-at point (design 4.4), or null with [heightNote] saying why. */
+    val height: ReconcileHeight? = null,
+    val heightNote: String? = null,
 ) {
     val ellipse1Sigma: Ellipse get() = Ellipse.of(covEE, covEN, covNN)
     val ellipse95: Ellipse get() = ellipse1Sigma.scaled(Ellipse.K95)
 }
+
+/** One photo's own height for the aimed-at point, and how far it is from the combined height. */
+data class ReconcileHeightInput(
+    val id: String, val filename: String,
+    val heightMslM: Double, val rangeM: Double, val elevationDeg: Double, val stationMslM: Double,
+    val residualM: Double, val expectedSigmaM: Double,
+)
+
+/**
+ * ESTIMATED height above mean sea level of the point at the photos' centre, from the reconciled position (design 4.4).
+ * Each photo gives: station altitude + range x tan(elevation) + curvature less refraction. The range comes from the reconciled fix, so the
+ * compass terms of the fix reach the height too; they are carried through the same linear map, never dropped. 1-sigma throughout.
+ */
+data class ReconcileHeight(
+    val heightMslM: Double, val sigmaM: Double,
+    /** Largest first. [HeightBudgetTerm.note] says when more photos will not reduce a term. */
+    val budget: List<HeightBudgetTerm>,
+    val inputs: List<ReconcileHeightInput>,
+    val flags: List<String>,
+    val assumptions: List<String>,
+)
 
 sealed interface ReconcileResult {
     data class Ok(val estimate: ReconcileEstimate) : ReconcileResult
@@ -174,6 +217,9 @@ object Reconcile {
             deviceLabel = r.device?.label ?: "unknown phone",
             lastKnownLocation = r.location.isLastKnown, magneticBand = r.orientation.magnetic?.band ?: MagneticBand.NOT_MEASURED,
             accuracyLabel = r.orientation.sensorAccuracyLabel, epochId = r.calibration.epochId,
+            elevationDeg = r.orientation.elevationCorrectedDeg?.takeIf { it.isFinite() && r.validity.elevation == DataStatus.MEASURED.name },
+            stationMslM = r.location.altitudeMslM?.takeIf { it.isFinite() },
+            altitudeSigmaM = r.location.verticalAccuracyM?.takeIf { it.isFinite() && it > 0 },
         ) to null
     }
 
@@ -188,7 +234,9 @@ object Reconcile {
     }
 
     /** A sharing group: one unknown offset with [sigma] that moves every bearing by sens[i] * offset (radians). */
-    private class Group(val name: String, val category: String, val reducible: Boolean, val sigma: Double, val sens: DoubleArray, val inflatable: Boolean)
+    private class Group(val name: String, val category: String, val reducible: Boolean, val sigma: Double, val sens: DoubleArray, val inflatable: Boolean,
+                        /** For a GPS group: the station it moves and the axis (0 east, 1 north); -1 otherwise. */
+                        val station: Int = -1, val axis: Int = -1)
 
     private class Obs(val x: Double, val y: Double, var bearingRad: Double, val randomRad: Double, val station: Int, val posSigma: Double)
 
@@ -392,8 +440,8 @@ object Reconcile {
                 val dx = fit.x - o[i].x; val dy = fit.y - o[i].y; val r2 = dx * dx + dy * dy
                 e[i] = -dy / r2; nn[i] = dx / r2; aim[i] = 1.0 / sqrt(r2); loc[i] = 1.0
             }
-            groups += Group("GPS east, station ${s + 1}", "gps", true, stationSigma[s], e, true)
-            groups += Group("GPS north, station ${s + 1}", "gps", true, stationSigma[s], nn, true)
+            groups += Group("GPS east, station ${s + 1}", "gps", true, stationSigma[s], e, true, s, 0)
+            groups += Group("GPS north, station ${s + 1}", "gps", true, stationSigma[s], nn, true, s, 1)
             if (halfWidth > 0) groups += Group("aiming, station ${s + 1}", "aim", true, halfWidth, aim, true)
             if (localRad > 0) groups += Group("local disturbance, station ${s + 1}", "local", true, localRad, loc, true)
         }
@@ -470,13 +518,117 @@ object Reconcile {
         // local disturbance, aiming and declination sigmas are always defaults today, so the banner shows until they are measured
         val defaults = true
         flags += ReconcileFlag.DEFAULTS_USED
+        val (height, heightNote) = heightStage(used, o, fit, groups, inflation, stationOfIdx, stationSigma, flags, params, halfWidth, localRad)
         return ReconcileResult.Ok(ReconcileEstimate(
             modelVersion = MODEL_VERSION, latitude = plane.lat(fit.y), longitude = plane.lon(fit.x),
             covEE = tEE, covEN = tEN, covNN = tNN, budget = budget, chi2 = chi2, dof = dof, inflation = inflation,
             flags = flags, inputs = snapshot(resMap, stationMap, posMap), stations = nStations, medianRangeM = median,
             featureSize = featureSize, parameters = params.asMap() + ("feature_width_m" to featureSize.widthM),
-            defaultsUsed = defaults, computedUtcIso = computedUtcIso,
+            defaultsUsed = defaults, computedUtcIso = computedUtcIso, height = height, heightNote = heightNote,
         ))
+    }
+
+    /**
+     * Height of the aimed-at point (design 4.4). Every error source is a separate term: random elevation per photo, the elevation offset per
+     * phone, GPS altitude per station, and every term of the horizontal fix, pushed through the fix's linear map A (and, for GPS, through the
+     * station's own shift, which changes the range directly). Terms are summed as signed shifts within a group, then in quadrature.
+     */
+    private fun heightStage(
+        used: List<ReconcileObservation>, o: List<Obs>, fit: Fit, groups: List<Group>, inflation: Double,
+        stationOfIdx: IntArray, stationSigma: DoubleArray, flags: Set<ReconcileFlag>, p: ReconcileParameters, halfWidth: Double, localRad: Double,
+    ): Pair<ReconcileHeight?, String?> {
+        val n = o.size
+        val withData = (0 until n).filter { used[it].elevationDeg?.isFinite() == true && used[it].stationMslM?.isFinite() == true }
+        if (withData.isEmpty()) return null to "No height: no photo has both a measured elevation angle and a sea-level altitude"
+        val hi = withData.filter { abs(used[it].elevationDeg!!) <= p.maxHeightElevationDeg }
+        if (hi.isEmpty()) return null to "No height: every photo was aimed within ${(90 - p.maxHeightElevationDeg).toInt()}° of straight up or down"
+        val curv = (1 - TargetEstimator.REFRACTION_K) / (2 * TargetEstimator.EARTH_RADIUS_M)
+        val ux = DoubleArray(n); val uy = DoubleArray(n); val k = DoubleArray(n); val dEl = DoubleArray(n); val h = DoubleArray(n)
+        for (i in hi) {
+            val dx = fit.x - o[i].x; val dy = fit.y - o[i].y; val d = hypot(dx, dy)
+            val e = Math.toRadians(used[i].elevationDeg!!); val t = tan(e); val c = cos(e)
+            ux[i] = dx / d; uy[i] = dy / d
+            k[i] = t + 2 * d * curv            // dh/d(range)
+            dEl[i] = d / (c * c)               // dh/d(elevation), per radian
+            h[i] = used[i].stationMslM!! + d * t + d * d * curv
+        }
+        val nSt = stationSigma.size
+        var altDefaulted = false
+        val zSig = DoubleArray(nSt) { s ->
+            hi.filter { stationOfIdx[it] == s }.maxOfOrNull { i -> used[i].altitudeSigmaM ?: run { altDefaulted = true; p.altitudeSigmaFactor * stationSigma[s] } } ?: 0.0
+        }
+        val er = Math.toRadians(p.elevationRandomDeg)
+        val varI = DoubleArray(n) { i -> if (i in hi) (dEl[i] * er).let { it * it } + zSig[stationOfIdx[i]].let { it * it } else 0.0 }
+        val wRaw = DoubleArray(n) { i -> if (i in hi && varI[i] > 0) 1 / varI[i] else 0.0 }
+        val wSum = wRaw.sum()
+        if (!(wSum > 0) || !wSum.isFinite()) return null to "No height: its uncertainty cannot be stated"
+        val w = DoubleArray(n) { wRaw[it] / wSum }
+        val height = hi.sumOf { w[it] * h[it] }
+
+        class Acc(var sumSq: Double = 0.0, val sharedWith: String, val note: String?)
+        val terms = LinkedHashMap<String, Acc>()
+        fun add(name: String, delta: Double, sharedWith: String, note: String?) { terms.getOrPut(name) { Acc(sharedWith = sharedWith, note = note) }.sumSq += delta * delta }
+        val notReduced = "more photos will not reduce this"
+        for (i in hi) add("Elevation angle, random", w[i] * dEl[i] * er, "each photo", "±${p.elevationRandomDeg}° per photo, default")
+        for (key in hi.map { used[it].deviceGroup ?: "unknown" }.distinct()) {
+            val m = hi.filter { (used[it].deviceGroup ?: "unknown") == key }
+            add("Elevation zero offset, ${used[m.first()].deviceLabel}", Math.toRadians(p.elevationOffsetDeg) * m.sumOf { w[it] * dEl[it] },
+                "this phone and calibration", "±${p.elevationOffsetDeg}° default; $notReduced")
+        }
+        for (s in 0 until nSt) add("GPS altitude", zSig[s] * hi.filter { stationOfIdx[it] == s }.sumOf { w[it] }, "each spot", "the receiver's vertical accuracy" + if (altDefaulted) " (or a default)" else "")
+        // the fix: H moves by g . (shift of the fix) for every bearing term
+        val gx = hi.sumOf { w[it] * k[it] * ux[it] }; val gy = hi.sumOf { w[it] * k[it] * uy[it] }
+        for (j in 0 until n) { val v = o[j].randomRad * inflation; add("Range from the fix: random compass", gx * fit.a[0][j] * v + gy * fit.a[1][j] * v, "each photo", null) }
+        for (g in groups) {
+            var sx = 0.0; var sy = 0.0
+            for (j in 0 until n) { sx += fit.a[0][j] * g.sens[j]; sy += fit.a[1][j] * g.sens[j] }
+            val f = if (g.inflatable) inflation else 1.0
+            var delta = g.sigma * f * (gx * sx + gy * sy)
+            if (g.station >= 0) delta += g.sigma * f * hi.filter { stationOfIdx[it] == g.station }.sumOf { w[it] * k[it] * (if (g.axis == 0) ux[it] else uy[it]) }
+            when (g.category) {
+                "compass" -> add("Range from the fix: ${g.name}", delta, "this phone and calibration", notReduced)
+                "decl" -> add("Range from the fix: declination model", delta, "this region", notReduced)
+                "gps" -> add("Range from the fix: GPS position", delta, "each spot", null)
+                "aim" -> add("Range from the fix: aiming", delta, "each spot", null)
+                else -> add("Range from the fix: local magnetic disturbance (assumed)", delta, "each spot", null)
+            }
+        }
+        val budget = terms.map { (name, a) -> HeightBudgetTerm(name, sqrt(a.sumSq), a.sharedWith, a.note) }.filter { it.sigmaM > 0 }.sortedByDescending { it.sigmaM }
+        val sigma = sqrt(budget.sumOf { it.sigmaM * it.sigmaM })
+        if (!sigma.isFinite() || !height.isFinite()) return null to "No height: its uncertainty cannot be stated"
+
+        val inputs = hi.map { i ->
+            ReconcileHeightInput(used[i].id, used[i].filename, h[i], fit.ranges[i], used[i].elevationDeg!!, used[i].stationMslM!!, h[i] - height, sqrt(varI[i]))
+        }
+        val hf = ArrayList<String>()
+        // The fix moves along a curve when every bearing rotates together, so the height can move unevenly. Re-solve at +-1 sigma of each shared
+        // compass offset; when the two sides differ a lot, say so (the +- shown stays the first-order figure).
+        for (g in groups.filter { it.category == "compass" }) {
+            fun at(sign: Double): Double? {
+                val po = o.mapIndexed { i, ob -> Obs(ob.x, ob.y, ob.bearingRad + sign * g.sigma * g.sens[i], ob.randomRad, ob.station, ob.posSigma) }
+                val pf = gaussNewton(po, fit.x, fit.y, halfWidth, localRad, p) ?: return null
+                return hi.sumOf { i -> val d = hypot(pf.x - o[i].x, pf.y - o[i].y); w[i] * (used[i].stationMslM!! + d * tan(Math.toRadians(used[i].elevationDeg!!)) + d * d * curv) }
+            }
+            val up = at(1.0) ?: continue; val down = at(-1.0) ?: continue
+            val a1 = abs(up - height); val a2 = abs(down - height)
+            if (maxOf(a1, a2) >= 0.05 && abs(a1 - a2) > 0.25 * maxOf(a1, a2))
+                hf += "The ${g.name} moves the height unevenly: about ${UncertaintyFormat.sigma(a1)} m one way and ${UncertaintyFormat.sigma(a2)} m the other for ±1σ; the ± shown is the first-order figure"
+        }
+        if (hi.size == 1) hf += "One photo gives the height: there is no check on it"
+        inputs.filter { hi.size > 1 && it.expectedSigmaM > 0 && abs(it.residualM) > p.heightResidualLimit * it.expectedSigmaM }.forEach {
+            hf += "${it.filename} gives a height ${UncertaintyFormat.sigma(abs(it.residualM))} m ${if (it.residualM > 0) "above" else "below"} the combined value (expected ±${UncertaintyFormat.sigma(it.expectedSigmaM)} m)"
+        }
+        if (ReconcileFlag.DISAGREE in flags) hf += "The photos disagree on the position, so the range (and the height) is less certain"
+        if (altDefaulted) hf += "A photo has no GPS vertical accuracy; ${p.altitudeSigmaFactor}× its horizontal accuracy was used"
+        val left = n - hi.size
+        if (left > 0) hf += "$left photo(s) left out of the height (no measured elevation or altitude, or aimed too steeply)"
+        if (fit.ranges.max() > 1000) hf += "Over 1 km: earth curvature and standard refraction (k = ${TargetEstimator.REFRACTION_K}) are applied; real refraction varies with the weather"
+        val assumptions = listOf(
+            "Every photo's centre was on the same point of the feature",
+            "Sea-level altitude is the phone's GPS altitude (usually 1.5 to 2 times less certain than its horizontal position)",
+            "Earth curvature and standard refraction (k = ${TargetEstimator.REFRACTION_K}) are applied",
+        )
+        return ReconcileHeight(height, sigma, budget, inputs, hf, assumptions) to null
     }
 }
 
@@ -507,4 +659,20 @@ object ReconcileText {
     }
 
     fun flagLines(e: ReconcileEstimate): List<String> = e.flags.map { it.text } + AGREEMENT_CAVEAT
+
+    private const val FT_PER_M = 1.0 / 0.3048
+
+    /** The height of the aimed-at point (design 4.4), or why there is none. Imperial leads with feet and always keeps the metric value. */
+    fun heightSummary(e: ReconcileEstimate, units: UnitSystem = UnitSystem.METRIC): String? {
+        val h = e.height ?: return e.heightNote
+        val metric = "${UncertaintyFormat.value(h.heightMslM, h.sigmaM)} m ±${UncertaintyFormat.sigma(h.sigmaM)} m"
+        val head = if (units == UnitSystem.METRIC) "Height above sea level ≈ $metric ($LEVEL)"
+            else "Height above sea level ≈ ${UncertaintyFormat.value(h.heightMslM * FT_PER_M, h.sigmaM * FT_PER_M)} ft ±${UncertaintyFormat.sigma(h.sigmaM * FT_PER_M)} ft ($LEVEL); metric $metric"
+        return "$head, of the point at the photos' centre. ESTIMATED from ${h.inputs.size} photo${if (h.inputs.size == 1) "" else "s"}."
+    }
+
+    fun heightBudgetLines(e: ReconcileEstimate, units: UnitSystem = UnitSystem.METRIC): List<String> = e.height?.budget?.filter { it.sigmaM >= 0.05 }?.map { t ->
+        val v = if (units == UnitSystem.METRIC) "±${UncertaintyFormat.sigma(t.sigmaM)} m" else "±${UncertaintyFormat.sigma(t.sigmaM * FT_PER_M)} ft (±${UncertaintyFormat.sigma(t.sigmaM)} m)"
+        "${t.name}: $v" + (t.note?.let { " ($it)" } ?: "")
+    } ?: emptyList()
 }

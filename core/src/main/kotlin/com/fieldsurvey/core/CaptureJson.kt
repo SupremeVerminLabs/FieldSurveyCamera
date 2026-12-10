@@ -107,6 +107,7 @@ object CaptureJson {
         var out = m
         r.device?.let { out = JsonObject(out + ("device" to DeviceJson.encode(it))) }
         if (r.heights.isNotEmpty()) out = JsonObject(out + ("height_estimates" to HeightJson.encode(r.heights)))
+        if (r.twoSpotHeights.isNotEmpty()) out = JsonObject(out + ("two_spot_height_estimates" to TwoSpotJson.encode(r.twoSpotHeights)))
         out
     }
 
@@ -207,6 +208,7 @@ object CaptureJson {
                 repeat = (j["repeat_of"] as? JsonObject)?.let { readRepeat(it) },
                 device = (j["device"] as? JsonObject)?.let { DeviceJson.decode(it) },
                 heights = HeightJson.decode(j["height_estimates"]),
+                twoSpotHeights = TwoSpotJson.decode(j["two_spot_height_estimates"]),
             )
         } catch (e: RuntimeException) {
             throw InvalidRecordException("Malformed record: ${e.message}", e)

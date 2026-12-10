@@ -270,3 +270,10 @@ Easiest way to run this whole checklist: Settings › Guided hardware test (or c
 - [ ] Give a photo the title `=1+1`, export CSV and open it in Sheets or Excel: the cell shows `=1+1` as text, not `2`. Longitude (negative) is still a plain number.
 - [ ] Import a KMZ whose ground-overlay image is larger than 4096 pixels on a side: the import message says it was reduced, and the overlay shows in the right place.
 - [ ] Settings > Updates: check, then Install as before; switching channel after checking hides the Install button.
+
+## AG. Heights from several photos (NOT yet verified on a phone)
+- [ ] Position from several photos, with 3 photos of a feature whose height you know (a survey benchmark, a building with known elevation, a summit on the map): the dialog shows "Height above sea level ≈ … ±…" with a budget. Write down the shown value and the known value.
+- [ ] Settings › Units imperial: the height leads with feet and keeps metres.
+- [ ] Measure on photo › Height, top only (2 photos): take a photo of a tall top, walk 20 to 30 m straight toward it, take another. Tape or pace the distance. Tap the top in one photo, pick the other, tap the top there, type the distance. Compare with a known height (or the one-photo Height tool with a taped distance).
+- [ ] Spots too close (2 m apart, far from the object): the tool refuses and says to walk further.
+- [ ] Recalibrate the other photo: the saved top height on this photo shows STALE.

@@ -308,7 +308,27 @@ under the feature as `estimates[]` in features.json (key written only when prese
 changed in accuracy or bearing, or that became usable or unusable makes the result STALE; photos added later are counted only. The map layer
 "Reconciled positions" draws the 95% ellipse, a line and ±1σ wedge per photo used (amber dashed line when a photo misses by more than twice
 its expected amount), grey dashed lines for photos left out, and the fix as a hollow ring; stale results are grey. Exports are unchanged.
-Not done: replay goldens (need real captures), height of the reconciled target (4.4), H2 (5.3).
+Not done: replay goldens (need real captures).
+
+### 11.3 Status of step 6 (height of the reconciled target, H2)
+Implemented, not device-verified.
+* **4.4** (`Reconcile.heightStage`): each usable photo with a MEASURED elevation and a GPS sea-level altitude gives station MSL + range ×
+  tan(elevation) + range² × (1 − k)/2R (k = 0.13). The photos are combined by a weighted mean. Every term is kept: random elevation per photo
+  (default 0.2°), elevation zero offset per phone and calibration (default 0.5°, not reduced by more photos), GPS altitude per spot (the
+  receiver's vertical accuracy, or 2 × its horizontal accuracy, flagged), and every term of the horizontal fix pushed through the fix's
+  linear map A. A GPS error also moves its own station, so it changes the range directly too. A test checks the linear compass term against
+  a central difference of re-solved fixes (within 5%). Because the fix moves on a curve when every bearing rotates, ±1σ of a shared compass
+  offset can move the height unevenly; the fix is re-solved at both sides and the result says so when the two sides differ by more than a
+  quarter. Photos aimed within 10° of vertical are left out. A photo whose height misses by more than 3 expected sigmas is named. Stored
+  with the saved estimate (`height`, or `height_note` saying why there is none); the elevation and altitude of each input are snapshotted
+  and change the stale check only for estimates that have a height, so estimates saved before this change do not turn stale.
+* **5.3** (`TwoSpotHeight.kt`): H2 as designed, plus a stated height difference Δ between the spots (nearer camera higher by Δ):
+  D = (b·tan e_far − Δ)/(tan e_near − tan e_far), height above the nearer lens = D·tan e_near, plus an optional camera height for a height
+  above the ground at the nearer spot. Which photo is nearer is taken from the steeper angle. Refused when the two angles differ by less than
+  3 × the uncertainty of their difference (taps and random elevation), or when a one-sigma change of any input makes the lines stop meeting.
+  Elevation, roll and field-of-view offsets are one shared term when both photos are from the same phone and calibration (or lens), and two
+  separate terms otherwise (flagged). The compass is used only to warn when the photos point more than 10° apart. Stored on the photo where
+  it was made (`two_spot_height_estimates`), dropped when that photo is recalibrated, and shown STALE when the other photo changes.
 
 Defaults taken for section 12 while the questions are open: (1) photos from different phones are allowed and get separate compass-offset
 groups; photos with no recorded phone share one group and are flagged. (2) Feature size is a three-way choice (point 0.5 m, small structure
