@@ -130,6 +130,7 @@ class Updater(private val context: Context, private val channel: () -> UpdateCha
         InstallStatus.reset()
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply { setAppPackageName(context.packageName) }
         val id = installer.createSession(params)
+        InstallStatus.sessionId = id
         installer.openSession(id).use { s ->
             s.openWrite("update.apk", 0, apk.length()).use { o -> apk.inputStream().use { it.copyTo(o) }; s.fsync(o) }
             val pi = PendingIntent.getBroadcast(context, id, Intent(context, InstallResultReceiver::class.java),
@@ -143,12 +144,20 @@ class Updater(private val context: Context, private val channel: () -> UpdateCha
 object InstallStatus {
     @Volatile var message: String? = null
     @Volatile var answered = false
-    fun reset() { message = null; answered = false }
+    /** The install session this attempt created; answers about any other (abandoned, older) session are ignored. -1 = none yet. */
+    @Volatile var sessionId = -1
+    fun reset() { message = null; answered = false; sessionId = -1 }
 }
 
 /** Receives the installer's status; forwards the system confirmation screen to the user. */
 class InstallResultReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        // Abandoning a leftover session makes Android report "aborted" for THAT session; it must not be taken for the result of the new install
+        val sid = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
+        if (sid != -1 && InstallStatus.sessionId != -1 && sid != InstallStatus.sessionId) {
+            DiagnosticLog.add("Ignored installer status for an older session ($sid)")
+            return
+        }
         InstallStatus.answered = true
         when (val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
@@ -165,6 +174,11 @@ class InstallResultReceiver : BroadcastReceiver() {
                 }
             }
             PackageInstaller.STATUS_SUCCESS -> { DiagnosticLog.add("Update installed"); InstallStatus.message = "Update installed" }
+            PackageInstaller.STATUS_FAILURE_ABORTED -> {
+                DiagnosticLog.add("Update install cancelled or aborted")
+                InstallStatus.message = "The install was cancelled or aborted. Press Download & install again and tap Update on Android's prompt."
+                Toast.makeText(context, InstallStatus.message, Toast.LENGTH_LONG).show()
+            }
             else -> {
                 val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "status $status"
                 DiagnosticLog.add("Update install failed: $msg")
