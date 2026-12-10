@@ -50,7 +50,7 @@ fun rememberExportActions(c: AppContainer): ExportActions {
     return ExportActions(
         share = { kind, records, overlays ->
             scope.launch {
-                val result = withContext(Dispatchers.IO) { runCatching { c.exporter.shareIntent(kind, records, overlays) } }
+                val result = withContext(Dispatchers.IO) { runCatchingCancellable { c.exporter.shareIntent(kind, records, overlays) } }
                 result.onSuccess { ctx.startActivity(it) }.onFailure { toast("Share failed: ${it.message}") }
             }
         },

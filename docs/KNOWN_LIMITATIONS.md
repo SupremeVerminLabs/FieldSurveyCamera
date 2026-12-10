@@ -101,3 +101,5 @@ Cause: a restart of the map style build (layers or data changed while it ran, or
 - **Datasets switched off in Offline data:** they are hidden from the map and their entry is removed from the map's layer list; switching them back on restores the layer at its earlier position and opacity.
 - **Repeat Photo panel:** while repeating, the HUD text is replaced by alignment directions and the controls sit behind one small "Repeat options" pill (opacity, Hide reference, Restore lens + zoom, Guide to spot, Exit). The live target line is hidden. Not device-verified.
 - **Lens row:** the zoom readout now shares the lens-button pill; the live lens name (e.g. main 26 mm) is off by default and switched on in Settings > HUD. Repeat options pill is yellow and centred. Not device-verified.
+
+- **Imports of KML/KMZ pins and SRTM zips are size-capped** (32 MB per KML, 500 zip entries, one SRTM tile each) so a corrupt or hostile file is reported instead of exhausting memory or storage.
