@@ -55,10 +55,36 @@ object ReconcileJson {
                     "bearing_random_deg" to d(o.bearing.randomDeg), "bearing_shared_deg" to d(o.bearing.sharedDeg), "bearing_sigma_measured" to JsonPrimitive(o.bearing.measured),
                     "device_group" to s(o.deviceGroup), "device_label" to JsonPrimitive(o.deviceLabel), "last_known_location" to JsonPrimitive(o.lastKnownLocation),
                     "magnetic_band" to JsonPrimitive(o.magneticBand.name), "accuracy_label" to s(o.accuracyLabel), "epoch_id" to s(o.epochId),
+                    "elevation_deg" to d(o.elevationDeg), "station_msl_m" to d(o.stationMslM), "altitude_sigma_m" to d(o.altitudeSigmaM),
                     "station" to (i.station?.let { JsonPrimitive(it) } ?: JsonNull), "random_sigma_deg" to d(i.randomSigmaDeg), "shared_sigma_deg" to d(i.sharedSigmaDeg),
                     "position_sigma_used_m" to d(i.positionSigmaUsedM), "residual_deg" to d(i.residualDeg), "normalized_residual" to d(i.normalizedResidual),
                     "included" to JsonPrimitive(i.included), "exclusion_reason" to s(i.exclusion?.reason), "excluded_by_user" to (i.exclusion?.let { JsonPrimitive(it.byUser) } ?: JsonNull))
             }),
+        ).let { base -> e.height?.let { h -> JsonObject(base + ("height" to encodeHeight(h))) } ?: e.heightNote?.let { JsonObject(base + ("height_note" to JsonPrimitive(it))) } ?: base }
+    }
+
+    private fun encodeHeight(h: ReconcileHeight) = obj(
+        "height_msl_m" to d(h.heightMslM), "sigma_m" to d(h.sigmaM), "confidence_level" to JsonPrimitive("1 sigma, about 68%"),
+        "budget" to JsonArray(h.budget.map { obj("name" to JsonPrimitive(it.name), "sigma_m" to d(it.sigmaM), "shared_with" to JsonPrimitive(it.sharedWith), "note" to s(it.note)) }),
+        "inputs" to JsonArray(h.inputs.map { obj("capture_id" to JsonPrimitive(it.id), "filename" to JsonPrimitive(it.filename), "height_msl_m" to d(it.heightMslM),
+            "range_m" to d(it.rangeM), "elevation_deg" to d(it.elevationDeg), "station_msl_m" to d(it.stationMslM), "residual_m" to d(it.residualM), "expected_sigma_m" to d(it.expectedSigmaM)) }),
+        "flags" to JsonArray(h.flags.map { JsonPrimitive(it) }),
+        "assumptions" to JsonArray(h.assumptions.map { JsonPrimitive(it) }),
+    )
+
+    private fun decodeHeight(o: JsonObject?): ReconcileHeight? {
+        o ?: return null
+        fun str(x: JsonObject, k: String) = (x[k] as? JsonPrimitive)?.contentOrNull
+        fun dbl(x: JsonObject, k: String) = (x[k] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() }
+        return ReconcileHeight(
+            heightMslM = dbl(o, "height_msl_m") ?: return null, sigmaM = dbl(o, "sigma_m") ?: return null,
+            budget = (o["budget"] as? JsonArray)?.mapNotNull { el -> (el as? JsonObject)?.let { x ->
+                HeightBudgetTerm(str(x, "name") ?: return@mapNotNull null, dbl(x, "sigma_m") ?: return@mapNotNull null, str(x, "shared_with") ?: "", str(x, "note")) } } ?: emptyList(),
+            inputs = (o["inputs"] as? JsonArray)?.mapNotNull { el -> (el as? JsonObject)?.let { x ->
+                ReconcileHeightInput(str(x, "capture_id") ?: return@mapNotNull null, str(x, "filename") ?: "", dbl(x, "height_msl_m") ?: return@mapNotNull null,
+                    dbl(x, "range_m") ?: 0.0, dbl(x, "elevation_deg") ?: 0.0, dbl(x, "station_msl_m") ?: 0.0, dbl(x, "residual_m") ?: 0.0, dbl(x, "expected_sigma_m") ?: 0.0) } } ?: emptyList(),
+            flags = (o["flags"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } ?: emptyList(),
+            assumptions = (o["assumptions"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } ?: emptyList(),
         )
     }
 
@@ -84,6 +110,7 @@ object ReconcileJson {
                 lastKnownLocation = bool(x, "last_known_location") ?: false,
                 magneticBand = MagneticBand.values().firstOrNull { it.name == str(x, "magnetic_band") } ?: MagneticBand.NOT_MEASURED,
                 accuracyLabel = str(x, "accuracy_label"), epochId = str(x, "epoch_id"),
+                elevationDeg = dbl(x, "elevation_deg"), stationMslM = dbl(x, "station_msl_m"), altitudeSigmaM = dbl(x, "altitude_sigma_m"),
             )
             val reason = str(x, "exclusion_reason")
             ReconcileInput(obs, int(x, "station"), dbl(x, "random_sigma_deg") ?: 0.0, dbl(x, "shared_sigma_deg") ?: 0.0, dbl(x, "position_sigma_used_m"),
@@ -107,6 +134,7 @@ object ReconcileJson {
             chi2 = dbl(o, "chi2"), dof = int(o, "dof") ?: 0, inflation = dbl(o, "inflation") ?: 1.0, flags = flags, inputs = inputs,
             stations = int(o, "stations") ?: 0, medianRangeM = dbl(o, "median_range_m") ?: 0.0, featureSize = size, parameters = params,
             defaultsUsed = bool(o, "defaults_used") ?: true, computedUtcIso = str(o, "computed_utc_iso"),
+            height = decodeHeight(o["height"] as? JsonObject), heightNote = str(o, "height_note"),
         )
         return StoredReconcile(id, str(o, "saved_utc_iso") ?: "", est, overrides, str(o, "app_version"))
     }
@@ -124,8 +152,12 @@ object ReconcileStale {
 
     private fun near(a: Double?, b: Double?, eps: Double) = if (a == null || b == null) a == b else abs(a - b) <= eps
 
-    /** Compares the numbers the estimate used with the same numbers rebuilt from today's record. */
-    fun same(a: ReconcileObservation, b: ReconcileObservation): Boolean =
+    /**
+     * Compares the numbers the estimate used with the same numbers rebuilt from today's record. The height inputs are compared only when the
+     * estimate has a height ([withHeight]): an estimate saved before heights existed must not turn stale just because they are now read.
+     */
+    fun same(a: ReconcileObservation, b: ReconcileObservation, withHeight: Boolean = false): Boolean =
+        (!withHeight || (near(a.elevationDeg, b.elevationDeg, ANGLE_EPS) && near(a.stationMslM, b.stationMslM, POS_EPS) && near(a.altitudeSigmaM, b.altitudeSigmaM, SIGMA_EPS))) &&
         near(a.latitude, b.latitude, POS_EPS) && near(a.longitude, b.longitude, POS_EPS) && near(a.positionSigmaM, b.positionSigmaM, SIGMA_EPS) &&
             near(a.bearingTrueDeg, b.bearingTrueDeg, ANGLE_EPS) && near(a.bearing.randomDeg, b.bearing.randomDeg, SIGMA_EPS) && near(a.bearing.sharedDeg, b.bearing.sharedDeg, SIGMA_EPS) &&
             a.deviceGroup == b.deviceGroup && a.epochId == b.epochId && a.lastKnownLocation == b.lastKnownLocation && a.magneticBand == b.magneticBand
@@ -144,7 +176,7 @@ object ReconcileStale {
             val (now, why) = Reconcile.inputOf(rec)
             if (now == null) {
                 if (i.exclusion?.reason != why) reasons += "$name can no longer be used: ${why ?: "unknown reason"}"
-            } else if (!same(i.observation, now)) reasons += "$name changed since this estimate (position, bearing, accuracy or calibration)"
+            } else if (!same(i.observation, now, saved.estimate.height != null)) reasons += "$name changed since this estimate (position, bearing, elevation, altitude, accuracy or calibration)"
         }
         val used = saved.estimate.inputs.map { it.observation.id }.toSet()
         return ReconcileStaleness(reasons, featurePhotos.count { it.captureId !in used })
