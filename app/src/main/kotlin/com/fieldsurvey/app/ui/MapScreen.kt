@@ -600,7 +600,9 @@ private fun LayerSheet(c: AppContainer, cfg: com.fieldsurvey.app.map.MapConfig, 
             if (datasets.none { it.kind == DatasetKind.IMAGERY }) Text("No aerial imagery imported: import an MBTiles package in Offline data.", color = Color(0xFFFFB74D), fontSize = 12.sp)
             if (datasets.none { it.kind == DatasetKind.DEM } && c.targets.srtm() == null) Text("No terrain imported: terrain layers stay empty until you import a DEM GeoTIFF (or SRTM tiles).", color = Color(0xFFFFB74D), fontSize = 12.sp)
             Text("Top of the list draws on top.", color = Color(0xFF90A4AE), fontSize = 11.sp)
-            for (l in cfg.layers.reversed()) {
+            // a dataset switched off in Offline data has no layer entry here (its position and opacity are kept for when it is switched back on)
+            val shown = cfg.layers.reversed().filter { l -> !(l.id.startsWith("img:") || l.id.startsWith("vec:")) || datasets.any { d -> d.id == l.id.substring(4) && d.enabled } }
+            for (l in shown) {
                 var op by remember(l.id, l.opacity) { mutableFloatStateOf(l.opacity) }
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Color(0x22FFFFFF)).padding(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
