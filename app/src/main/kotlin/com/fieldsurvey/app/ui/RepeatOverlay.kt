@@ -71,25 +71,44 @@ fun RepeatReferenceImage(bitmap: Bitmap, reference: CaptureRecord, imageAspect: 
     }
 }
 
-/** Alignment readout + controls shown only while repeating a photo. Values are the live sensors minus the reference's. */
+/**
+ * While repeating, the HUD text block is replaced by these directions (the same sensor-difference numbers as before, in plain words),
+ * so the preview shows only what is needed to line the photo up. Values are the live sensors minus the reference's.
+ */
+fun repeatDirections(s: RepeatSection?, imageMissing: Boolean): List<Pair<String, Color>> = buildList {
+    fun v(x: Double) = String.format(Locale.ROOT, "%.1f°", abs(x))
+    fun col(x: Double) = if (abs(x) <= 0.5) HudColors.Good else HudColors.Text
+    if (imageMissing) add("Reference image missing: matching by the numbers only" to HudColors.Warn)
+    if (s == null) { add("Repeat: waiting for sensors" to HudColors.Warn); return@buildList }
+    s.bearingDeltaDeg?.let { add((if (it > 0.5) "Turn left ${v(it)}" else if (it < -0.5) "Turn right ${v(it)}" else "Bearing ok") to col(it)) }
+    s.elevationDeltaDeg?.let { add((if (it > 0.5) "Tilt down ${v(it)}" else if (it < -0.5) "Tilt up ${v(it)}" else "Tilt ok") to col(it)) }
+    s.rollDeltaDeg?.let { add((if (it > 0.5) "Rotate ↺ ${v(it)}" else if (it < -0.5) "Rotate ↻ ${v(it)}" else "Roll ok") to col(it)) }
+    if (s.bearingDeltaDeg == null && s.elevationDeltaDeg == null && s.rollDeltaDeg == null) add("No orientation for the reference or the phone: align by the image" to HudColors.Warn)
+    val d = s.horizontalOffsetM
+    if (d != null) {
+        val back = s.offsetBearingDeg?.let { (it + 180.0) % 360.0 }
+        add("GPS ${Math.round(d)} m from the spot" + (s.offsetUncertaintyM?.let { " (±${Math.round(it)})" } ?: "") +
+            (if (back != null && d > (s.offsetUncertaintyM ?: 0.0)) ", walk toward ${Math.round(back)}°" else "") to HudColors.Text)
+    } else add("GPS offset: no current fix" to HudColors.Warn)
+}
+
+/**
+ * One small pill ("Repeat options", the size of the lens buttons) keeps the preview clear. Tapping it opens the settings
+ * (opacity, hide reference, restore lens and zoom, guide to spot, exit); tapping it again closes them.
+ */
 @Composable
 fun RepeatPanel(
-    reference: CaptureRecord, live: RepeatSection?, imageMissing: Boolean,
-    opacity: Float, shown: Boolean, onOpacity: (Float) -> Unit, onToggleShown: () -> Unit, onRestoreZoom: () -> Unit, onExit: () -> Unit,
+    reference: CaptureRecord,
+    opacity: Float, shown: Boolean, imageMissing: Boolean, onOpacity: (Float) -> Unit, onToggleShown: () -> Unit, onRestoreZoom: () -> Unit, onExit: () -> Unit,
     onGuideToSpot: (() -> Unit)? = null,
 ) {
-    // compact by default: just the alignment hints. The opacity slider and the buttons are behind "Options" so the camera stays clear.
-    var options by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 3.dp).background(HudColors.PanelStrong, RoundedCornerShape(10.dp)).padding(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.padding(horizontal = 8.dp, vertical = 3.dp)) {
+        Text(if (open) "Repeat options ▴" else "Repeat options ▾", color = HudColors.Control, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.background(HudColors.Panel, RoundedCornerShape(20.dp)).clickable { open = !open }.padding(horizontal = 14.dp, vertical = 10.dp))
+        if (open) Column(Modifier.fillMaxWidth().padding(top = 4.dp).background(HudColors.PanelStrong, RoundedCornerShape(10.dp)).padding(8.dp)) {
             Text("REPEAT  ${reference.originalFilename}" + (reference.user.title?.let { "  “$it”" } ?: ""), color = HudColors.Accent,
-                fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, maxLines = 1, modifier = Modifier.weight(1f))
-            SmallChip(if (options) "Options ▴" else "Options ▾") { options = !options }
-            SmallChip("Exit", onExit)
-        }
-        if (imageMissing) Text("Reference image file is missing: matching by the numbers only", color = HudColors.Warn, fontSize = 12.sp)
-        live?.let { s -> AlignmentLines(s) }
-        if (options) {
+                fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, maxLines = 1)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Opacity ${(opacity * 100).roundToInt()}%", color = Color.White, fontSize = 12.sp, modifier = Modifier.width(96.dp))
                 Slider(opacity, onOpacity, valueRange = 0.1f..0.9f, enabled = shown && !imageMissing, modifier = Modifier.weight(1f)
@@ -99,31 +118,11 @@ fun RepeatPanel(
                 SmallChip(if (shown) "Hide reference" else "Show reference", onToggleShown)
                 SmallChip("Restore lens + zoom", onRestoreZoom)
                 onGuideToSpot?.let { SmallChip("Guide to spot", it) }
+                SmallChip("Exit repeat", onExit)
             }
             Text("Visual alignment only: sensor and GPS differences, not a surveyed station.", color = Color.LightGray, fontSize = 10.sp)
         }
     }
-}
-
-@Composable
-private fun AlignmentLines(s: RepeatSection) {
-    fun f(v: Double) = String.format(Locale.ROOT, "%+.1f°", v)
-    fun col(v: Double?) = if (v != null && abs(v) <= 0.5) HudColors.Good else Color.White
-    val items = listOfNotNull(
-        s.bearingDeltaDeg?.let { Triple("bearing ${f(it)}", if (it > 0.5) "turn left" else if (it < -0.5) "turn right" else "ok", col(it)) },
-        s.elevationDeltaDeg?.let { Triple("elev ${f(it)}", if (it > 0.5) "tilt down" else if (it < -0.5) "tilt up" else "ok", col(it)) },
-        s.rollDeltaDeg?.let { Triple("roll ${f(it)}", if (it > 0.5) "rotate ↺" else if (it < -0.5) "rotate ↻" else "ok", col(it)) },
-    )
-    if (items.isEmpty()) Text("No orientation for the reference or the phone: align by the image", color = HudColors.Warn, fontSize = 12.sp)
-    Row(Modifier.horizontalScroll(rememberScrollState())) {
-        items.forEach { (a, hint, c) -> Text("$a $hint   ", color = c, fontSize = 12.sp, fontFamily = FontFamily.Monospace) }
-    }
-    s.horizontalOffsetM?.let { d ->
-        val back = s.offsetBearingDeg?.let { (it + 180.0) % 360.0 }
-        Text("GPS ${Math.round(d)} m from the reference spot" + (s.offsetUncertaintyM?.let { " (±${Math.round(it)} m)" } ?: "") +
-            (if (back != null && d > (s.offsetUncertaintyM ?: 0.0)) " — walk toward ${Math.round(back)}°" else ""),
-            color = Color.White, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
-    } ?: Text("GPS offset: no current fix for the reference or the phone (last-known positions are not compared)", color = HudColors.Warn, fontSize = 12.sp)
 }
 
 @Composable
