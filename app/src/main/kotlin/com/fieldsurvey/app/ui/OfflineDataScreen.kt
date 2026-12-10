@@ -88,7 +88,8 @@ fun OfflineDataScreen(c: AppContainer, onBack: () -> Unit) {
                 Text(p?.let { "${it.stage} ${it.name}: ${fmtBytes(it.copied)}" + (it.total?.let { t -> " of ${fmtBytes(t)}" } ?: "") } ?: "Starting…", fontSize = 12.sp, modifier = Modifier.weight(1f))
                 TextButton({ cancel.set(true) }) { Text("Cancel") }
             }
-            progress?.total?.let { t -> if (t > 0) LinearProgressIndicator({ (progress!!.copied.toFloat() / t).coerceIn(0f, 1f) }, Modifier.fillMaxWidth()) }
+            // capture the values: the lambda runs later, when the import may already have finished and cleared `progress` (that was the crash)
+            progress?.let { pr -> val t = pr.total; if (t != null && t > 0) LinearProgressIndicator({ (pr.copied.toFloat() / t).coerceIn(0f, 1f) }, Modifier.fillMaxWidth()) }
             log.take(4).forEach { Text(it, fontSize = 12.sp, color = if (it.startsWith("Not")) Color(0xFFFF8A80) else Color.Unspecified) }
 
             val dems = datasets.filter { it.kind == DatasetKind.DEM && it.enabled }
