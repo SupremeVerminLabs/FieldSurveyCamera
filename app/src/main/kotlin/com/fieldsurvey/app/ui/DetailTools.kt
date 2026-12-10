@@ -490,6 +490,7 @@ private fun TwoSpotTool(c: AppContainer, record: CaptureRecord, taps: List<Image
     var baseSigmaText by remember { mutableStateOf("") }
     var riseText by remember { mutableStateOf("0") }
     var riseSigmaText by remember { mutableStateOf("") }
+    var nearerLower by remember { mutableStateOf(false) }
     var camText by remember { mutableStateOf("") }
     var label by remember { mutableStateOf("") }
     var status by remember { mutableStateOf<String?>(null) }
@@ -531,7 +532,12 @@ private fun TwoSpotTool(c: AppContainer, record: CaptureRecord, taps: List<Image
     Num("Distance between the two spots ($unit)", baseText, Modifier.fillMaxWidth()) { baseText = it }
     gps?.let { Text("GPS puts them about ${Units.lengthLabel(it, units)} apart: only a rough check, GPS is not good enough for this distance.", fontSize = 11.sp) }
     Num("Distance uncertainty ± ($unit, optional)", baseSigmaText, Modifier.fillMaxWidth()) { baseSigmaText = it }
-    Num("Nearer spot's camera is higher by ($unit, 0 if level; negative if lower)", riseText, Modifier.fillMaxWidth()) { riseText = it }
+    Num("Height difference between the two camera spots ($unit, 0 if level)", riseText, Modifier.fillMaxWidth()) { riseText = it }
+    Row {
+        val accent = MaterialTheme.colorScheme.primary; val plain = MaterialTheme.colorScheme.onSurface
+        TextButton({ nearerLower = false }) { Text("Nearer spot higher", color = if (!nearerLower) accent else plain, fontSize = 13.sp) }
+        TextButton({ nearerLower = true }) { Text("Nearer spot lower", color = if (nearerLower) accent else plain, fontSize = 13.sp) }
+    }
     Num("Height difference uncertainty ± ($unit, optional)", riseSigmaText, Modifier.fillMaxWidth()) { riseSigmaText = it }
     Num("Camera height above the ground at the nearer spot ($unit, optional)", camText, Modifier.fillMaxWidth()) { camText = it }
 
@@ -542,7 +548,7 @@ private fun TwoSpotTool(c: AppContainer, record: CaptureRecord, taps: List<Image
     val (pa, whyA) = TwoSpotHeight.photoOf(record, tA.u, tA.v)
     val (pb, whyB) = TwoSpotHeight.photoOf(other, tB.u, tB.v)
     if (pa == null || pb == null) { listOfNotNull(whyA, whyB).forEach { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }; return }
-    val outcome = TwoSpotHeight.estimate(pa, pb, baseline, num(baseSigmaText), num(riseText) ?: 0.0, num(riseSigmaText), num(camText))
+    val outcome = TwoSpotHeight.estimate(pa, pb, baseline, num(baseSigmaText), (num(riseText) ?: 0.0) * (if (nearerLower) -1 else 1), num(riseSigmaText), num(camText))
     when (outcome) {
         is TwoSpotResult.Refused -> outcome.reasons.forEach { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
         is TwoSpotResult.Ok -> {
