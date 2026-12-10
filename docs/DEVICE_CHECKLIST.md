@@ -250,3 +250,10 @@ Easiest way to run this whole checklist: Settings › Guided hardware test (or c
 - [ ] Change one input photo (for example change its calibration offsets in photo details): the saved estimate says STALE and turns grey on the map; nothing is recomputed on its own.
 - [ ] Take a new photo of the same feature: the estimate is not stale, it says "1 newer photo(s) are not part of it".
 - [ ] Write down: how far the ellipse is from where the thing really is (a landmark you can stand at). That is evidence for the defaults, not for the map.
+
+## AD. Feet and the pin magnifier (NOT yet verified on a phone)
+- [ ] Settings > Units = Imperial: Photo details > Measure > Height shows the distance and camera height boxes in ft, and the result reads "Height ≈ N ft ±N ft (1σ, about 68%); metric N m ±N m". With Units = Metric it reads as before. Type 8.7 ft as the distance and compare with 2.65 m typed in metric: the heights agree.
+- [ ] Size mode: the known size / distance boxes and the answers use the chosen unit and show the other one in brackets.
+- [ ] Press and hold on the photo in Point / Size / Height mode: a round 4x magnifier appears above your finger with a cross in the middle; sliding moves it; lifting places the pin exactly under the cross. A quick tap still places a pin. Near the top edge the magnifier moves below your finger.
+- [ ] The arrows under the photo move the highlighted pin by the step shown (1, 4 or 16 image pixels; the "step" button cycles). With two pins, "Pin 1 / Pin 2" picks which one moves. The measurement updates as the pin moves.
+- [ ] Dragging on the photo no longer scrolls the page while a measure mode is on; scrolling from the area beside or below the photo still works. Turning the mode to Off gives normal scrolling again.

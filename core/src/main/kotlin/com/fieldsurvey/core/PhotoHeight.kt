@@ -256,17 +256,34 @@ object HeightText {
     const val DEFAULTS_BANNER = "Uncertainty uses default sensor assumptions, not validated on this phone"
     const val LEVEL = "1σ, about 68%"
 
-    fun summary(e: HeightEstimate): String {
+    private const val FT_PER_M = 1.0 / 0.3048
+
+    /** A plain length for text, in feet (one decimal) with the metric value after it, or in metres only. */
+    private fun len(m: Double, units: UnitSystem) =
+        if (units == UnitSystem.METRIC) "${fmt(m)} m" else "${fmt(m * FT_PER_M)} ft (${fmt(m)} m)"
+
+    /**
+     * [units] only changes which unit leads: imperial puts feet first and always keeps the metric value, so no number is shown only in a converted form.
+     * The metric text is exactly what it was before units were added.
+     */
+    fun summary(e: HeightEstimate, units: UnitSystem = UnitSystem.METRIC): String {
+        val metric = units == UnitSystem.METRIC
         val src = if (e.distanceSource == "USER_ENTERED")
-            "your distance ${fmt(e.enteredDistanceM ?: e.horizontalDistanceM)} m" + (e.enteredKind?.let { " ${it.lowercase()}" } ?: "") + (e.distanceSigmaM?.let { " (±${UncertaintyFormat.sigma(it)} m)" } ?: ", uncertainty not given")
-        else "ground-plane distance ${fmt(e.horizontalDistanceM)} m (camera ${fmt(e.cameraHeightM ?: 0.0)} m above level ground)"
-        return "Height ≈ ${UncertaintyFormat.value(e.heightM, e.sigmaM)} m ±${UncertaintyFormat.sigma(e.sigmaM)} m ($LEVEL)" + (if (e.rough) ", rough" else "") +
-            ". ESTIMATED from $src."
+            "your distance ${len(e.enteredDistanceM ?: e.horizontalDistanceM, units)}" + (e.enteredKind?.let { " ${it.lowercase()}" } ?: "") +
+                (e.distanceSigmaM?.let { " (±${if (metric) UncertaintyFormat.sigma(it) + " m" else UncertaintyFormat.sigma(it * FT_PER_M) + " ft"})" } ?: ", uncertainty not given")
+        else "ground-plane distance ${len(e.horizontalDistanceM, units)} (camera ${len(e.cameraHeightM ?: 0.0, units)} above level ground)"
+        val head = if (metric) "Height ≈ ${UncertaintyFormat.value(e.heightM, e.sigmaM)} m ±${UncertaintyFormat.sigma(e.sigmaM)} m ($LEVEL)"
+        else "Height ≈ ${UncertaintyFormat.value(e.heightM * FT_PER_M, e.sigmaM * FT_PER_M)} ft ±${UncertaintyFormat.sigma(e.sigmaM * FT_PER_M)} ft ($LEVEL); " +
+            "metric ${UncertaintyFormat.value(e.heightM, e.sigmaM)} m ±${UncertaintyFormat.sigma(e.sigmaM)} m"
+        return head + (if (e.rough) ", rough" else "") + ". ESTIMATED from $src."
     }
 
     /** What contributes, largest first, so the person can see what would help (a measured distance, a calibration, a closer position). */
-    fun budgetLines(e: HeightEstimate): List<String> =
-        e.budget.map { "${it.name}: ±${UncertaintyFormat.sigma(it.sigmaM)} m (shared with: ${it.sharedWith})" }
+    fun budgetLines(e: HeightEstimate, units: UnitSystem = UnitSystem.METRIC): List<String> =
+        e.budget.map {
+            if (units == UnitSystem.METRIC) "${it.name}: ±${UncertaintyFormat.sigma(it.sigmaM)} m (shared with: ${it.sharedWith})"
+            else "${it.name}: ±${UncertaintyFormat.sigma(it.sigmaM * FT_PER_M)} ft (±${UncertaintyFormat.sigma(it.sigmaM)} m) (shared with: ${it.sharedWith})"
+        }
 
     fun banner(e: HeightEstimate): String? = if (e.defaultsUsed) DEFAULTS_BANNER else null
 
