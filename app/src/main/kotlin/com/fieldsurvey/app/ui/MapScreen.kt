@@ -124,7 +124,7 @@ fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenP
     var trackJson by remember { mutableStateOf(MapFeatures.empty()) }
     var liveJson by remember { mutableStateOf(MapFeatures.empty()) }
 
-    LaunchedEffect(datasets) { runCatching { c.mapLayers.reconcile(datasets) }.onFailure { com.fieldsurvey.app.data.DiagnosticLog.add("Map layers: ${it.message}") } }
+    LaunchedEffect(datasets) { runCatching { c.mapLayers.reconcile(datasets) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; com.fieldsurvey.app.data.DiagnosticLog.add("Map layers: ${it.message}") } }
 
     // ---- survey data as GeoJSON (project filter applies to photos and tracks) ----
     val records = remember(snap, cfg.project) { snap.records.filter { cfg.project == null || it.user.project == cfg.project } }
@@ -218,10 +218,12 @@ fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenP
     LaunchedEffect(map, cfg, datasets, terrainVersion, settings.nightMode) {
         val m = map ?: return@LaunchedEffect
         val json = runCatching { withContext(Dispatchers.IO) { MapStyle.build(cfg, datasets, c.tileServer, c.datasets, settings.nightMode) } }.getOrElse {
+            // a restart of this effect (layers changed while building, or leaving the screen) cancels the build: that is not a failure, and the next run builds the style
+            if (it is kotlinx.coroutines.CancellationException) throw it
             com.fieldsurvey.app.data.DiagnosticLog.add("Map style failed: ${it.javaClass.simpleName}: ${it.message}"); status = "Map layers could not be built: ${it.message}"; return@LaunchedEffect
         }
         // MapLibre must be called on the UI thread
-        withContext(Dispatchers.Main) { m.setStyle(Style.Builder().fromJson(json)) { st -> style = st; mapReady = true } }
+        withContext(Dispatchers.Main) { m.setStyle(Style.Builder().fromJson(json)) { st -> style = st; mapReady = true; if (status?.startsWith("Map layers could not be built") == true) status = null } }
     }
     // push data into the (new) style
     LaunchedEffect(style, photos, cfg.coneLengthM) { setSource("photos", MapFeatures.photos(photos)); setSource("cones", MapFeatures.cones(photos, cfg.coneLengthM)) }

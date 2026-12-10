@@ -89,3 +89,6 @@ Written from the actual state of the code and evidence, not from intent.
 ## Map heading wedge
 - The wedge width is a default uncertainty for the compass accuracy level the phone reports (±3° High, ±7° Medium, ±15° Low), not a measured error. It does not include local magnetic disturbance, and a quiet magnetic reading would not change that. The heading it shows is the direction the top of the screen points (or the camera, when the phone is upright), with your calibration offset and the declination applied.
 - Photo view cones show the recorded field of view along the recorded true bearing; their length is a display setting, not a range. Cones are not drawn for photos without a true bearing and field of view.
+
+## Fixed: map said "layers could not be built" (S20 FE report)
+Cause: a restart of the map style build (layers or data changed while it ran, or the screen closed) cancelled it, and the cancellation was caught and shown as an error. Cancellation is now passed on, a later successful build clears the message, and real failures still show. Not yet confirmed on the S20 FE.
