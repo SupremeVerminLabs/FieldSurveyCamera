@@ -71,6 +71,15 @@ class ExportTest {
         assertFalse(rows[1].any { it.contains("E-") || it.contains("e-") })
     }
     @Test fun csvUsesCrlfLineEndings() { assertTrue(CsvExport.write(listOf(a)).contains("\r\n")) }
+    @Test fun csvTextThatLooksLikeAFormulaIsKeptAsText() {
+        val f = TestRecords.make("20261206_192800", title = "=HYPERLINK(\"http://x\",\"y\")", notes = "@SUM(A1)")
+        val rows = parseCsv(CsvExport.write(listOf(f, a)))
+        val c = CsvExport.COLUMNS
+        assertEquals("'=HYPERLINK(\"http://x\",\"y\")", rows[1][c.indexOf("title")])
+        assertEquals("'@SUM(A1)", rows[1][c.indexOf("notes")])
+        // negative numbers are numbers, not formulas: unchanged
+        assertEquals("-120.8", rows[2][c.indexOf("longitude")])
+    }
 
     // ---------------- geodesy helper ----------------
     @Test fun destinationPointDueNorthAndEast() {

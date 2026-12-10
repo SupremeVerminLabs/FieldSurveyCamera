@@ -84,7 +84,8 @@ class LocalTileServer(private val context: Context, private val store: DatasetSt
         val out = ByteArrayOutputStream(); bmp.compress(Bitmap.CompressFormat.PNG, 100, out); bmp.recycle()
         val bytes = out.toByteArray()
         f.parentFile?.mkdirs()
-        val tmp = File(f.parentFile, "${f.name}.tmp"); tmp.writeBytes(bytes); tmp.renameTo(f)
+        // a unique temp name: two requests for the same tile at once must not write into one temp file
+        val tmp = File.createTempFile(f.name, ".tmp", f.parentFile); tmp.writeBytes(bytes); if (!tmp.renameTo(f)) tmp.delete()
         return bytes
     }
 

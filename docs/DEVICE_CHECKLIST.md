@@ -265,3 +265,8 @@ Easiest way to run this whole checklist: Settings › Guided hardware test (or c
 - [ ] Reset all to default puts every colour back. Restart the app: the choices are still there.
 - [ ] Night mode on: everything stays red whatever was chosen; off again brings the choices back.
 - [ ] Settings > Custom HUD styles > Edit (or copy a built-in): Text colour and Crosshair colour circles. Take a photo with that style: the _HUD.jpg copy uses them. Built-in styles keep white text and a yellow crosshair.
+
+## AF. Audit repairs (NOT yet verified on a phone)
+- [ ] Give a photo the title `=1+1`, export CSV and open it in Sheets or Excel: the cell shows `=1+1` as text, not `2`. Longitude (negative) is still a plain number.
+- [ ] Import a KMZ whose ground-overlay image is larger than 4096 pixels on a side: the import message says it was reduced, and the overlay shows in the right place.
+- [ ] Settings > Updates: check, then Install as before; switching channel after checking hides the Install button.

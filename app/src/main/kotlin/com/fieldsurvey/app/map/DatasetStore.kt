@@ -2,6 +2,8 @@ package com.fieldsurvey.app.map
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
 import com.fieldsurvey.app.data.DiagnosticLog
@@ -13,6 +15,9 @@ import org.json.JSONObject
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+
+/** Largest side, in pixels, of a ground-overlay image kept for drawing (4096² ARGB is 64 MB in memory). */
+private const val MAX_OVERLAY_PX = 4096
 
 enum class DatasetKind(val label: String) { DEM("Elevation (GeoTIFF)"), IMAGERY("Imagery (MBTiles)"), VECTOR("Vector (KML/KMZ/GPX/GeoJSON)") }
 
@@ -229,6 +234,29 @@ class DatasetStore(private val context: Context, private val hgt: () -> Pair<Ele
         doubleArrayOf(se[0], nw[1], nw[2], se[3])
     }
 
+    /**
+     * The map decodes a whole ground-overlay image into memory to draw it, so a large scan could run the phone out of memory.
+     * Images over [MAX_OVERLAY_PX] on a side are reduced here, once, at import (with a warning); the original file is kept unchanged.
+     */
+    private fun fitOverlay(img: ByteArray, ext: String, name: String, warn: MutableList<String>): Pair<ByteArray, String>? {
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(img, 0, img.size, o)
+        val w = o.outWidth; val h = o.outHeight
+        if (w <= 0 || h <= 0) { warn += "Ground overlay \"$name\": the image could not be read"; return null }
+        if (maxOf(w, h) <= MAX_OVERLAY_PX) return img to ext
+        var sample = 1; while (maxOf(w, h) / (sample * 2) >= MAX_OVERLAY_PX) sample *= 2
+        val decoded = try { BitmapFactory.decodeByteArray(img, 0, img.size, BitmapFactory.Options().apply { inSampleSize = sample }) } catch (e: OutOfMemoryError) { null }
+            ?: run { warn += "Ground overlay \"$name\" (${w}×$h pixels) is too large to reduce on this phone; shrink it on a computer first"; return null }
+        val k = MAX_OVERLAY_PX.toDouble() / maxOf(decoded.width, decoded.height)
+        val fitted = if (k < 1) Bitmap.createScaledBitmap(decoded, (decoded.width * k).toInt().coerceAtLeast(1), (decoded.height * k).toInt().coerceAtLeast(1), true).also { if (it !== decoded) decoded.recycle() } else decoded
+        val png = ext != "jpg" && ext != "jpeg"          // PNG and WebP may be transparent; keep that
+        val out = java.io.ByteArrayOutputStream()
+        fitted.compress(if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 90, out)
+        warn += "Ground overlay \"$name\" was reduced from ${w}×$h to ${fitted.width}×${fitted.height} pixels so the phone can draw it; the original file is kept"
+        fitted.recycle()
+        return out.toByteArray() to if (png) "png" else "jpg"
+    }
+
     private fun validateVector(base: DatasetInfo, f: File, ext: String): DatasetInfo {
         val bytes = f.readBytes()
         val images = HashMap<String, ByteArray>()
@@ -243,8 +271,9 @@ class DatasetStore(private val context: Context, private val hgt: () -> Pair<Ele
             if (img == null) { warn += "Ground overlay \"${o.name ?: o.href}\": image ${o.href} not found in the file"; return@forEachIndexed }
             val ext2 = o.href.substringAfterLast('.', "png").lowercase().takeIf { it in listOf("png", "jpg", "jpeg", "webp") }
                 ?: run { warn += "Ground overlay \"${o.name ?: o.href}\": image type not supported"; return@forEachIndexed }
-            imgDir.mkdirs(); File(imgDir, "o$i.$ext2").writeBytes(img); overlays++
-            kept.put(JSONObject().put("file", "o$i.$ext2").put("name", o.name ?: "Overlay ${i + 1}")
+            val (bytes, ext3) = fitOverlay(img, ext2, o.name ?: o.href, warn) ?: return@forEachIndexed
+            imgDir.mkdirs(); File(imgDir, "o$i.$ext3").writeBytes(bytes); overlays++
+            kept.put(JSONObject().put("file", "o$i.$ext3").put("name", o.name ?: "Overlay ${i + 1}")
                 .put("corners", JSONArray(o.corners.map { JSONArray(listOf(it.second, it.first)) })))
         }
         File(dir(base.id), "overlays.json").writeText(kept.toString())
