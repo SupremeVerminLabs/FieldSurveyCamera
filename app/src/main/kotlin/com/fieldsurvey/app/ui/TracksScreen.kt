@@ -116,7 +116,7 @@ fun TracksScreen(c: AppContainer, onBack: () -> Unit) {
                     Text("${if (rec.status == RecStatus.RECORDING) "● RECORDING" else "❚❚ PAUSED"}  ${rec.name}", style = MaterialTheme.typography.titleSmall)
                     Text("${rec.pointCount} points" + (rec.lastHAccM?.let { "  ·  last accuracy ±${Math.round(it)} m" } ?: "") +
                         (rec.lastPointMs?.let { "  ·  last sample ${fmtDur(System.currentTimeMillis() - it)} ago" } ?: "  ·  waiting for first fix") + if (rec.status == RecStatus.RECORDING) "  ·  ${fmtDur(elapsed)} since start" else "", fontSize = 12.sp)
-                    if (rec.gpsOff) Text("GPS is off or has no fix: the track has a hole here (recorded as a gap, not as movement).", fontSize = 12.sp, color = Color(0xFFFFB300))
+                    if (rec.gpsOff) Text("GPS is off or has no fix: the track has a hole here (recorded as a gap, not as movement).", fontSize = 12.sp, color = HudColors.Caution)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (rec.status == RecStatus.RECORDING) Button({ TrackService.command(ctx, TrackService.ACTION_PAUSE) }) { Text("Pause") }
                         else Button({ TrackService.command(ctx, TrackService.ACTION_RESUME) }) { Text("Resume") }
@@ -171,8 +171,8 @@ private fun TrackDetail(c: AppContainer, m: TrackMeta, onChanged: () -> Unit, on
             else Text("No altitude recorded.", fontSize = 12.sp)
             Text("${s.pointCount} samples, ${s.segmentCount} segment(s), ${d.waypoints.size} waypoint(s); real interval ~${s.medianIntervalMs?.let { String.format(Locale.ROOT, "%.1f s", it / 1000.0) } ?: "n/a"} (requested ${runCatching { TrackPreset.valueOf(m.preset).label }.getOrDefault(m.preset)})", fontSize = 12.sp)
             Text("GPS accuracy: " + (s.hAccMeanM?.let { "mean ±${Math.round(it)} m, median ±${Math.round(s.hAccMedianM ?: 0.0)} m, 95% ±${Math.round(s.hAccP95M ?: 0.0)} m, worst ±${Math.round(s.hAccMaxM ?: 0.0)} m" } ?: "not recorded") + if (s.pointsWithoutAccuracy > 0) " (${s.pointsWithoutAccuracy} samples without accuracy)" else "", fontSize = 12.sp)
-            if (s.gapCount > 0) Text("${s.gapCount} GPS gap(s) totalling ${fmtDur(s.gapTotalMs)}: no data, not counted as movement.", fontSize = 12.sp, color = Color(0xFFFFB300))
-            if (d.skippedLines > 0) Text("${d.skippedLines} unreadable line(s) skipped (likely cut off by a crash).", fontSize = 12.sp, color = Color(0xFFFFB300))
+            if (s.gapCount > 0) Text("${s.gapCount} GPS gap(s) totalling ${fmtDur(s.gapTotalMs)}: no data, not counted as movement.", fontSize = 12.sp, color = HudColors.Caution)
+            if (d.skippedLines > 0) Text("${d.skippedLines} unreadable line(s) skipped (likely cut off by a crash).", fontSize = 12.sp, color = HudColors.Caution)
             if (s.profile.size >= 2) Profile(s)
         }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -217,7 +217,7 @@ private fun Profile(s: TrackStats) {
     Text("Elevation profile (${s.altitudeBasis}, ${Math.round(minA)}–${Math.round(maxA)} m over ${fmtDist(total)})", fontSize = 11.sp)
     Canvas(Modifier.fillMaxWidth().height(90.dp)) {
         val path = s.profile.map { Offset((it.distanceM / total * size.width).toFloat(), (size.height - (it.altM - minA) / span * size.height).toFloat()) }
-        for (i in 1 until path.size) drawLine(Color(0xFF4FC3F7), path[i - 1], path[i], strokeWidth = 3f)
-        drawRect(Color(0x33FFFFFF), style = Stroke(1f))
+        for (i in 1 until path.size) drawLine(HudColors.Info, path[i - 1], path[i], strokeWidth = 3f)
+        drawRect(HudColors.OnPanel.copy(alpha = 0.2f), style = Stroke(1f))
     }
 }

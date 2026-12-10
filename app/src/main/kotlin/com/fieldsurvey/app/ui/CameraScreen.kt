@@ -490,7 +490,7 @@ fun CameraScreen(
         if (repeatRef == null) liveTarget?.let { out += it to (if (it.startsWith("Target≈")) HudColors.Accent else HudColors.Warn) }
         guideLine?.let { out += it to HudColors.Accent }
         extraLines.forEach { out += it.text to (if (it.warn) HudColors.Warn else HudColors.Accent) }
-        if (frozenLines != null) out += "HUD FROZEN (photos use live sensors)" to Color(0xFF80D8FF)
+        if (frozenLines != null) out += "HUD FROZEN (photos use live sensors)" to HudColors.Info
         out
     }
 
@@ -965,7 +965,7 @@ private fun ProPanel(
         val manualOk = lens?.manualSensor == true
         when (tab) {
             ProTab.LENS -> {
-                Text("Auto hands over between lenses as you zoom. Picking a lens locks it (digital zoom only).", color = Color.LightGray, fontSize = 11.sp)
+                Text("Auto hands over between lenses as you zoom. Picking a lens locks it (digital zoom only).", color = HudColors.Muted, fontSize = 11.sp)
                 Row(Modifier.horizontalScroll(rememberScrollState())) {
                     Chip("Auto", active = c.engine.lockedLensId == null) { c.engine.lockLens(null) }
                     lenses.forEach { l -> Chip("${l.label} ${String.format(Locale.ROOT, "%.0f", l.spec.equivalentFocalMm)}mm", active = c.engine.lockedLensId == l.id) { c.engine.lockLens(l.id) } }
@@ -986,7 +986,7 @@ private fun ProPanel(
             }
             ProTab.FOCUS -> {
                 val min = lens?.minFocusDiopters ?: 0f
-                if (min <= 0f) Text("This camera has fixed focus.", color = Color.LightGray, fontSize = 12.sp) else {
+                if (min <= 0f) Text("This camera has fixed focus.", color = HudColors.Muted, fontSize = 12.sp) else {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Focus ${focusLabel(pro.focusDiopters)}", color = HudColors.Control, modifier = Modifier.weight(1f))
                         Chip("∞", active = pro.focusDiopters == 0f) { c.engine.setPro(pro.copy(focusDiopters = 0f)) }
@@ -1004,8 +1004,8 @@ private fun ProPanel(
             }
             ProTab.EV -> {
                 val range = c.engine.exposureRange()
-                if (range == null) Text("Exposure compensation not supported.", color = Color.LightGray, fontSize = 12.sp)
-                else if (pro.manualExposure) Text("EV is ignored while ISO/shutter are manual.", color = Color.LightGray, fontSize = 12.sp)
+                if (range == null) Text("Exposure compensation not supported.", color = HudColors.Muted, fontSize = 12.sp)
+                else if (pro.manualExposure) Text("EV is ignored while ISO/shutter are manual.", color = HudColors.Muted, fontSize = 12.sp)
                 else {
                     ValueRow("EV ${String.format(Locale.ROOT, "%+.1f", evIndex * (c.engine.exposureStep() ?: 0.0))}") { onEv(0) }
                     Slider(evIndex.toFloat(), { onEv(it.roundToInt()) }, valueRange = range.first.toFloat()..range.last.toFloat())
@@ -1015,7 +1015,7 @@ private fun ProPanel(
     }
 }
 
-@Composable private fun Unsupported() = Text("This camera does not allow manual ISO/shutter (no MANUAL_SENSOR capability).", color = Color.LightGray, fontSize = 12.sp)
+@Composable private fun Unsupported() = Text("This camera does not allow manual ISO/shutter (no MANUAL_SENSOR capability).", color = HudColors.Muted, fontSize = 12.sp)
 
 @Composable
 private fun ValueRow(label: String, onAuto: () -> Unit) {

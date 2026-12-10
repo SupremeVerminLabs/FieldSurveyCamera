@@ -372,7 +372,7 @@ fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenP
                 }
             }
             val cx = size.width / 2; val cy = size.height / 2; val r = 9 * density
-            drawLine(Color.White, Offset(cx - r, cy), Offset(cx + r, cy), 2f); drawLine(Color.White, Offset(cx, cy - r), Offset(cx, cy + r), 2f)
+            drawLine(HudColors.OnPanel, Offset(cx - r, cy), Offset(cx + r, cy), 2f); drawLine(HudColors.OnPanel, Offset(cx, cy - r), Offset(cx, cy + r), 2f)
         }
         ScaleBar(map, camTick, units, Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = if (panelOpen) 210.dp else 70.dp))
 
@@ -392,7 +392,7 @@ fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenP
             }
             if (follow != FollowMode.FREE || tool != MapTool.NONE) Text(listOfNotNull(if (follow != FollowMode.FREE) follow.label else null,
                 when (tool) { MapTool.MEASURE -> "Measuring: tap points"; MapTool.PROFILE -> "Profile: tap start, then end"; else -> null }).joinToString(" · "),
-                color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xAA000000)).padding(horizontal = 8.dp, vertical = 3.dp))
+                color = HudColors.OnPanel, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xAA000000)).padding(horizontal = 8.dp, vertical = 3.dp))
         }
 
         // right-hand tools
@@ -445,8 +445,8 @@ private fun zoomTo(m: MapLibreMap, pts: List<Pair<Double, Double>>, density: Flo
 @Composable
 private fun MapButton(text: String, active: Boolean, wide: Boolean = false, onClick: () -> Unit) {
     Box(Modifier.then(if (wide) Modifier.height(48.dp) else Modifier.size(48.dp)).clip(RoundedCornerShape(12.dp))
-        .background(if (active) Color(0xFF00B0FF) else Color(0xCC101418)).clickable(onClick = onClick).padding(horizontal = if (wide) 12.dp else 0.dp),
-        contentAlignment = Alignment.Center) { Text(text, color = if (active) Color.Black else Color.White, fontSize = 15.sp) }
+        .background(if (active) HudColors.MapActive else Color(0xCC101418)).clickable(onClick = onClick).padding(horizontal = if (wide) 12.dp else 0.dp),
+        contentAlignment = Alignment.Center) { Text(text, color = if (active) HudColors.OnMapActive else HudColors.OnPanel, fontSize = 15.sp) }
 }
 
 @Composable
@@ -465,10 +465,10 @@ private fun ScaleBar(map: MapLibreMap?, tick: Int, units: UnitSystem, modifier: 
     }
     val wDp = (len / mpp).toFloat()
     Column(modifier.clip(RoundedCornerShape(6.dp)).background(Color(0x99000000)).padding(horizontal = 6.dp, vertical = 3.dp)) {
-        Text(label, color = Color.White, fontSize = 11.sp)
+        Text(label, color = HudColors.OnPanel, fontSize = 11.sp)
         Canvas(Modifier.width(wDp.dp).height(6.dp)) {
-            drawLine(Color.White, Offset(0f, size.height), Offset(size.width, size.height), 3f)
-            drawLine(Color.White, Offset(0f, 0f), Offset(0f, size.height), 3f); drawLine(Color.White, Offset(size.width, 0f), Offset(size.width, size.height), 3f)
+            drawLine(HudColors.OnPanel, Offset(0f, size.height), Offset(size.width, size.height), 3f)
+            drawLine(HudColors.OnPanel, Offset(0f, 0f), Offset(0f, size.height), 3f); drawLine(HudColors.OnPanel, Offset(size.width, 0f), Offset(size.width, size.height), 3f)
         }
     }
 }
@@ -506,9 +506,9 @@ private fun SearchBox(c: AppContainer, photos: List<MapPhoto>, markers: List<Map
     Column(Modifier.fillMaxWidth().padding(top = 4.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xEE101418)).padding(6.dp)) {
         OutlinedTextField(q, { q = it }, label = { Text("Search markers, photos, imported places") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         LazyColumn(Modifier.heightIn(max = 240.dp)) {
-            items(hits) { (label, p, kind) -> Text(label, color = Color.White, modifier = Modifier.fillMaxWidth().clickable { onPick(p.name, p.lat, p.lon, kind, p.id) }.padding(8.dp)) }
+            items(hits) { (label, p, kind) -> Text(label, color = HudColors.OnPanel, modifier = Modifier.fillMaxWidth().clickable { onPick(p.name, p.lat, p.lon, kind, p.id) }.padding(8.dp)) }
         }
-        if (q.length >= 2 && hits.isEmpty()) Text("No matches", color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(6.dp))
+        if (q.length >= 2 && hits.isEmpty()) Text("No matches", color = HudColors.OnPanel, fontSize = 12.sp, modifier = Modifier.padding(6.dp))
     }
 }
 
@@ -520,16 +520,16 @@ private fun InfoPanel(
 ) {
     Column(Modifier.fillMaxWidth().heightIn(max = 320.dp).background(Color(0xEE101418)).verticalScroll(rememberScrollState()).padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         centre?.let { Text("Centre " + CoordFormat.format(coordMode, it.latitude, it.longitude) + (heading?.let { h -> String.format(Locale.ROOT, "   heading %.0f°T", h) + (headingSigma?.let { sg -> String.format(Locale.ROOT, " ±%.0f° (est.)", sg) } ?: "") } ?: ""),
-            color = Color.White, fontSize = 13.sp, fontFamily = FontFamily.Monospace) }
-        if (heading != null && headingSigma != null) Text(OrientationWedge.CAVEAT, color = Color(0xFFB0BEC5), fontSize = 11.sp)
-        centreElev?.let { Text(it, color = Color(0xFFB0BEC5), fontSize = 12.sp) }
-        status?.let { Text(it, color = Color(0xFF80D8FF), fontSize = 12.sp) }
+            color = HudColors.OnPanel, fontSize = 13.sp, fontFamily = FontFamily.Monospace) }
+        if (heading != null && headingSigma != null) Text(OrientationWedge.CAVEAT, color = HudColors.Muted, fontSize = 11.sp)
+        centreElev?.let { Text(it, color = HudColors.Muted, fontSize = 12.sp) }
+        status?.let { Text(it, color = HudColors.Info, fontSize = 12.sp) }
         if (tool == MapTool.MEASURE) {
-            Text(if (measure.size < 2) "Tap the map to add measuring points" else "Distance ${fmtLen(MapFeatures.lengthM(measure), units)} over ${measure.size - 1} leg(s) (ellipsoidal, horizontal)", color = Color(0xFFFFEA00), fontSize = 14.sp)
+            Text(if (measure.size < 2) "Tap the map to add measuring points" else "Distance ${fmtLen(MapFeatures.lengthM(measure), units)} over ${measure.size - 1} leg(s) (ellipsoidal, horizontal)", color = HudColors.Highlight, fontSize = 14.sp)
             if (measure.isNotEmpty()) TextButton(onUndo) { Text("Undo last point") }
         }
         if (tool == MapTool.PROFILE) {
-            if (profile == null) Text("Tap the start and end of the profile line", color = Color(0xFFFFEA00), fontSize = 13.sp)
+            if (profile == null) Text("Tap the start and end of the profile line", color = HudColors.Highlight, fontSize = 13.sp)
             else ProfileView(profile, units)
         }
         sel?.let { s -> SelectionView(c, s, units, onOpenPhoto, onClearSel) }
@@ -538,12 +538,12 @@ private fun InfoPanel(
 
 @Composable
 private fun SelectionView(c: AppContainer, s: Selection, units: UnitSystem, onOpenPhoto: (String) -> Unit, onClear: () -> Unit) {
-    HorizontalDivider(color = Color(0x55FFFFFF))
+    HorizontalDivider(color = HudColors.OnPanel.copy(alpha = 0.33f))
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(when (s.kind) { "photo" -> "📷 "; "marker" -> "📍 "; "target" -> "🎯 estimated "; "point" -> "🎯 estimated "; else -> "◆ " } + s.name, color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
+        Text(when (s.kind) { "photo" -> "📷 "; "marker" -> "📍 "; "target" -> "🎯 estimated "; "point" -> "🎯 estimated "; else -> "◆ " } + s.name, color = HudColors.OnPanel, fontSize = 14.sp, modifier = Modifier.weight(1f))
         TextButton(onClear) { Text("✕") }
     }
-    if (s.kind == "target" || s.kind == "point") Text("This is an ESTIMATE computed from the photo's direction, not a measured position.", color = Color(0xFFFFB74D), fontSize = 12.sp)
+    if (s.kind == "target" || s.kind == "point") Text("This is an ESTIMATE computed from the photo's direction, not a measured position.", color = HudColors.Caution, fontSize = 12.sp)
     if (s.kind == "photo") {
         val r = c.repository.state.value.records.firstOrNull { it.captureId == s.id }
         if (r != null) {
@@ -551,40 +551,40 @@ private fun SelectionView(c: AppContainer, s: Selection, units: UnitSystem, onOp
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 bmp?.let { Image(it.asImageBitmap(), null, Modifier.size(110.dp).clip(RoundedCornerShape(6.dp))) }
                 Column {
-                    Text(r.time.localIso.take(19).replace('T', ' '), color = Color(0xFFB0BEC5), fontSize = 12.sp)
-                    Text("Bearing " + (r.orientation.trueBearingCorrectedDeg?.let { String.format(Locale.ROOT, "%.1f°T", it) } ?: "not measured (no true bearing)"), color = Color(0xFFB0BEC5), fontSize = 12.sp)
-                    Text("GPS ±" + (r.location.horizontalAccuracyM?.let { fmtLen(it, units) } ?: "?") + " · " + (r.location.status), color = Color(0xFFB0BEC5), fontSize = 12.sp)
-                    r.user.notes?.takeIf { it.isNotBlank() }?.let { Text(it, color = Color.White, fontSize = 12.sp, maxLines = 3) }
+                    Text(r.time.localIso.take(19).replace('T', ' '), color = HudColors.Muted, fontSize = 12.sp)
+                    Text("Bearing " + (r.orientation.trueBearingCorrectedDeg?.let { String.format(Locale.ROOT, "%.1f°T", it) } ?: "not measured (no true bearing)"), color = HudColors.Muted, fontSize = 12.sp)
+                    Text("GPS ±" + (r.location.horizontalAccuracyM?.let { fmtLen(it, units) } ?: "?") + " · " + (r.location.status), color = HudColors.Muted, fontSize = 12.sp)
+                    r.user.notes?.takeIf { it.isNotBlank() }?.let { Text(it, color = HudColors.OnPanel, fontSize = 12.sp, maxLines = 3) }
                     Button({ onOpenPhoto(r.captureId) }) { Text("Open photo") }
                 }
             }
         }
     }
-    Text(CoordFormat.decimal(s.lat, s.lon), color = Color(0xFFB0BEC5), fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+    Text(CoordFormat.decimal(s.lat, s.lon), color = HudColors.Muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
 }
 
 @Composable
 private fun ProfileView(p: TerrainProfile, units: UnitSystem) {
     val el = p.samples.mapNotNull { it.elevationM }
-    if (el.size < 2) { Text("No terrain data along this line" + if (p.missing > 0) " (${p.missing} of ${p.samples.size} samples have no data)" else "", color = Color(0xFFFFB74D), fontSize = 13.sp); return }
+    if (el.size < 2) { Text("No terrain data along this line" + if (p.missing > 0) " (${p.missing} of ${p.samples.size} samples have no data)" else "", color = HudColors.Caution, fontSize = 13.sp); return }
     val lo = el.min(); val hi = el.max(); val span = maxOf(1.0, hi - lo)
     Text("Profile ${fmtLen(p.lengthM, units)}: ${fmtElev(p.startM ?: Double.NaN, units)} → ${fmtElev(p.endM ?: Double.NaN, units)}" +
-        (p.startM?.let { a -> p.endM?.let { b -> "  (Δ ${fmtElev(b - a, units)})" } } ?: ""), color = Color.White, fontSize = 13.sp)
+        (p.startM?.let { a -> p.endM?.let { b -> "  (Δ ${fmtElev(b - a, units)})" } } ?: ""), color = HudColors.OnPanel, fontSize = 13.sp)
     Text("Climb ${fmtElev(p.climbM, units)}, descent ${fmtElev(p.descentM, units)}, min ${fmtElev(lo, units)}, max ${fmtElev(hi, units)}" +
-        (p.overallSlopeDeg?.let { String.format(Locale.ROOT, ", grade %.1f°", it) } ?: "") + (p.maxSlopeDeg?.let { String.format(Locale.ROOT, ", steepest %.0f°", it) } ?: ""), color = Color(0xFFB0BEC5), fontSize = 12.sp)
+        (p.overallSlopeDeg?.let { String.format(Locale.ROOT, ", grade %.1f°", it) } ?: "") + (p.maxSlopeDeg?.let { String.format(Locale.ROOT, ", steepest %.0f°", it) } ?: ""), color = HudColors.Muted, fontSize = 12.sp)
     val sources = p.samples.mapNotNull { it.source }.distinctBy { it.id }
     Text("From " + sources.joinToString("; ") { String.format(Locale.ROOT, "%s (%.1f m, %s, %s)", it.label, it.resolutionM, it.surface.label, it.verticalInfo) } +
-        if (p.missing > 0) ". ${p.missing} sample(s) without data are left as gaps." else "", color = Color(0xFF90A4AE), fontSize = 11.sp)
-    Canvas(Modifier.fillMaxWidth().height(110.dp).background(Color(0x22FFFFFF))) {
+        if (p.missing > 0) ". ${p.missing} sample(s) without data are left as gaps." else "", color = HudColors.Hint, fontSize = 11.sp)
+    Canvas(Modifier.fillMaxWidth().height(110.dp).background(HudColors.OnPanel.copy(alpha = 0.13f))) {
         var prev: Offset? = null
         for (s in p.samples) {
             val z = s.elevationM
             if (z == null) { prev = null; continue }
             val pt = Offset((s.distanceM / p.lengthM * size.width).toFloat(), (size.height - (z - lo) / span * size.height * 0.9 - size.height * 0.05).toFloat())
-            prev?.let { drawLine(Color(0xFFFFEA00), it, pt, 3f) }
+            prev?.let { drawLine(HudColors.Highlight, it, pt, 3f) }
             prev = pt
         }
-        drawRect(Color(0x55FFFFFF), style = Stroke(1f))
+        drawRect(HudColors.OnPanel.copy(alpha = 0.33f), style = Stroke(1f))
     }
 }
 
@@ -593,7 +593,7 @@ private fun LayerSheet(c: AppContainer, cfg: com.fieldsurvey.app.map.MapConfig, 
     Surface(Modifier.fillMaxSize().safeDrawingPadding().padding(10.dp), shape = RoundedCornerShape(14.dp), color = Color(0xF2101418)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Layers", style = MaterialTheme.typography.titleMedium, color = Color.White, modifier = Modifier.weight(1f))
+                Text("Layers", style = MaterialTheme.typography.titleMedium, color = HudColors.OnPanel, modifier = Modifier.weight(1f))
                 TextButton(onOfflineData) { Text("Offline data…") }
                 TextButton(onClose) { Text("Done") }
             }
@@ -602,28 +602,28 @@ private fun LayerSheet(c: AppContainer, cfg: com.fieldsurvey.app.map.MapConfig, 
                     AssistChip({ c.mapLayers.quick(k) }, { Text(l) })
                 }
             }
-            if (datasets.none { it.kind == DatasetKind.IMAGERY }) Text("No aerial imagery imported: import an MBTiles package in Offline data.", color = Color(0xFFFFB74D), fontSize = 12.sp)
-            if (datasets.none { it.kind == DatasetKind.DEM } && c.targets.srtm() == null) Text("No terrain imported: terrain layers stay empty until you import a DEM GeoTIFF (or SRTM tiles).", color = Color(0xFFFFB74D), fontSize = 12.sp)
-            Text("Top of the list draws on top.", color = Color(0xFF90A4AE), fontSize = 11.sp)
+            if (datasets.none { it.kind == DatasetKind.IMAGERY }) Text("No aerial imagery imported: import an MBTiles package in Offline data.", color = HudColors.Caution, fontSize = 12.sp)
+            if (datasets.none { it.kind == DatasetKind.DEM } && c.targets.srtm() == null) Text("No terrain imported: terrain layers stay empty until you import a DEM GeoTIFF (or SRTM tiles).", color = HudColors.Caution, fontSize = 12.sp)
+            Text("Top of the list draws on top.", color = HudColors.Hint, fontSize = 11.sp)
             // a dataset switched off in Offline data has no layer entry here (its position and opacity are kept for when it is switched back on)
             val shown = cfg.layers.reversed().filter { l -> !(l.id.startsWith("img:") || l.id.startsWith("vec:")) || datasets.any { d -> d.id == l.id.substring(4) && d.enabled } }
             for (l in shown) {
                 var op by remember(l.id, l.opacity) { mutableFloatStateOf(l.opacity) }
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Color(0x22FFFFFF)).padding(6.dp)) {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(HudColors.OnPanel.copy(alpha = 0.13f)).padding(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(l.visible, { v -> c.mapLayers.set(l.id, visible = v) })
-                        Text(MapLayerStore.label(l.id, datasets), color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                        Text(MapLayerStore.label(l.id, datasets), color = HudColors.OnPanel, fontSize = 14.sp, modifier = Modifier.weight(1f))
                         TextButton({ c.mapLayers.move(l.id, up = true) }) { Text("▲") }
                         TextButton({ c.mapLayers.move(l.id, up = false) }) { Text("▼") }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Opacity", color = Color(0xFFB0BEC5), fontSize = 12.sp)
+                        Text("Opacity", color = HudColors.Muted, fontSize = 12.sp)
                         Slider(op, { op = it }, Modifier.weight(1f), valueRange = 0f..1f, onValueChangeFinished = { c.mapLayers.set(l.id, opacity = op) })
                     }
                 }
             }
-            HorizontalDivider(color = Color(0x55FFFFFF))
-            Text("Terrain lighting and styles", color = Color.White, fontSize = 14.sp)
+            HorizontalDivider(color = HudColors.OnPanel.copy(alpha = 0.33f))
+            Text("Terrain lighting and styles", color = HudColors.OnPanel, fontSize = 14.sp)
             val t = cfg.terrain
             ParamSlider("Light direction", t.azimuthDeg.toFloat(), 0f..360f, "%.0f°") { v -> c.mapLayers.update { it.copy(terrain = it.terrain.copy(azimuthDeg = v.toDouble())) } }
             ParamSlider("Light height", t.altitudeDeg.toFloat(), 5f..85f, "%.0f°") { v -> c.mapLayers.update { it.copy(terrain = it.terrain.copy(altitudeDeg = v.toDouble())) } }
@@ -631,13 +631,13 @@ private fun LayerSheet(c: AppContainer, cfg: com.fieldsurvey.app.map.MapConfig, 
             ParamSlider("Local relief radius", t.reliefRadiusM.toFloat(), 3f..60f, "%.0f m") { v -> c.mapLayers.update { it.copy(terrain = it.terrain.copy(reliefRadiusM = v.toDouble())) } }
             ParamSlider("Local relief colour range", t.reliefRangeM.toFloat(), 0.2f..5f, "±%.1f m") { v -> c.mapLayers.update { it.copy(terrain = it.terrain.copy(reliefRangeM = v.toDouble())) } }
             Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Contours", color = Color(0xFFB0BEC5), fontSize = 12.sp)
+                Text("Contours", color = HudColors.Muted, fontSize = 12.sp)
                 listOf<Double?>(null, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0).forEach { v ->
                     FilterChip(t.contourM == v, { c.mapLayers.update { it.copy(terrain = it.terrain.copy(contourM = v)) } }, { Text(v?.let { if (it < 1) "${it} m" else "${it.toInt()} m" } ?: "auto") })
                 }
             }
             ParamSlider("Photo cone length (display only)", cfg.coneLengthM.toFloat(), 10f..500f, "%.0f m") { v -> c.mapLayers.update { it.copy(coneLengthM = v.toDouble()) } }
-            Text("Terrain is drawn only from imported data. Past each dataset's native resolution the map magnifies the last tiles instead of inventing detail.", color = Color(0xFF90A4AE), fontSize = 11.sp)
+            Text("Terrain is drawn only from imported data. Past each dataset's native resolution the map magnifies the last tiles instead of inventing detail.", color = HudColors.Hint, fontSize = 11.sp)
         }
     }
 }
@@ -646,7 +646,7 @@ private fun LayerSheet(c: AppContainer, cfg: com.fieldsurvey.app.map.MapConfig, 
 private fun ParamSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, fmt: String, onDone: (Float) -> Unit) {
     var v by remember(value) { mutableFloatStateOf(value) }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("$label ${String.format(Locale.ROOT, fmt, v)}", color = Color(0xFFB0BEC5), fontSize = 12.sp, modifier = Modifier.width(170.dp))
+        Text("$label ${String.format(Locale.ROOT, fmt, v)}", color = HudColors.Muted, fontSize = 12.sp, modifier = Modifier.width(170.dp))
         Slider(v, { v = it }, Modifier.weight(1f), valueRange = range, onValueChangeFinished = { onDone(v) })
     }
 }

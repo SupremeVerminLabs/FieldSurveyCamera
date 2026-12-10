@@ -113,7 +113,7 @@ fun RepeatPanel(
             Text("REPEAT  ${reference.originalFilename}" + (reference.user.title?.let { "  “$it”" } ?: ""), color = HudColors.Accent,
                 fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, maxLines = 1)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Opacity ${(opacity * 100).roundToInt()}%", color = Color.White, fontSize = 12.sp, modifier = Modifier.width(96.dp))
+                Text("Opacity ${(opacity * 100).roundToInt()}%", color = HudColors.OnPanel, fontSize = 12.sp, modifier = Modifier.width(96.dp))
                 Slider(opacity, onOpacity, valueRange = 0.1f..0.9f, enabled = shown && !imageMissing, modifier = Modifier.weight(1f)
                     .semantics { contentDescription = "Reference opacity" })
             }
@@ -123,13 +123,13 @@ fun RepeatPanel(
                 onGuideToSpot?.let { SmallChip("Guide to spot", it) }
                 SmallChip("Exit repeat", onExit)
             }
-            Text("Visual alignment only: sensor and GPS differences, not a surveyed station.", color = Color.LightGray, fontSize = 10.sp)
+            Text("Visual alignment only: sensor and GPS differences, not a surveyed station.", color = HudColors.Muted, fontSize = 10.sp)
         }
     }
 }
 
 @Composable
 private fun SmallChip(text: String, onClick: () -> Unit) {
-    Text(text, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+    Text(text, color = HudColors.OnPanel, fontSize = 12.sp, fontWeight = FontWeight.Medium,
         modifier = Modifier.minimumInteractiveComponentSize().padding(2.dp).clip(RoundedCornerShape(14.dp)).background(HudColors.Panel).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 10.dp, vertical = 6.dp))
 }

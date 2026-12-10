@@ -45,6 +45,15 @@ object HudColors {
     val Pin get() = if (night) R1 else day(HudRole.PIN, Color(0xFFFF6EC7))
     /** Buttons, icons and labels in the camera control area (white by day, dim red at night). */
     val Control get() = if (night) R1 else Color(0xFFF2F5F2)
+    // Map, PRO, Repeat and Tracks panels: their own colours by day, dim reds at night (they used to stay white, blue and yellow)
+    val OnPanel get() = if (night) R1 else Color.White
+    val Muted get() = if (night) R2 else Color(0xFFB0BEC5)
+    val Hint get() = if (night) R2 else Color(0xFF90A4AE)
+    val Info get() = if (night) R1 else Color(0xFF80D8FF)
+    val Highlight get() = if (night) R1 else Color(0xFFFFEA00)
+    val Caution get() = if (night) Color(0xFFFF7050) else Color(0xFFFFB74D)
+    val MapActive get() = if (night) Color(0xFF6A1010) else Color(0xFF00B0FF)
+    val OnMapActive get() = if (night) R1 else Color.Black
     val Panel = Color(0x8C000000)
     val PanelStrong = Color(0xCC0B0F0B)
     val Shadow = Color(0xAA000000)
