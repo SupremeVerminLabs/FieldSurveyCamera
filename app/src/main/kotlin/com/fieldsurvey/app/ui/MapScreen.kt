@@ -119,6 +119,7 @@ fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenP
     var status by remember { mutableStateOf<String?>(null) }
     var initialCameraDone by remember { mutableStateOf(false) }
     var heading by remember { mutableStateOf<Double?>(null) }
+    var headingSigma by remember { mutableStateOf<Double?>(null) }       // default compass uncertainty for the sensor's reported accuracy level
     var mapReady by remember { mutableStateOf(false) }
     var trackJson by remember { mutableStateOf(MapFeatures.empty()) }
     var liveJson by remember { mutableStateOf(MapFeatures.empty()) }
@@ -245,11 +246,13 @@ fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenP
             val a = LocationPolicy.assess(c.location.latest, SystemClock.elapsedRealtimeNanos())
             val f = a.fix
             val rot = ((ctx.display?.rotation ?: Surface.ROTATION_0) * 90)
-            val q = c.orientation.latest()?.quaternion
+            val sample = c.orientation.latest()
+            val q = sample?.quaternion
+            headingSigma = sample?.let { OrientationWedge.halfWidthDeg(CompassAccuracy.fromAndroid(it.accuracy)) }
             val mag = q?.let { MapHeading.magneticDeg(it, rot) }?.let { c.settings.current.calibration.correctHeading(it) }
             heading = Declination.trueBearing(mag, LocationSource.declinationDeg(f, System.currentTimeMillis()))
             if (f != null) {
-                setSource("position", MapFeatures.position(f.latitude, f.longitude, f.horizontalAccuracyM, heading, a.isLastKnown))
+                setSource("position", MapFeatures.position(f.latitude, f.longitude, f.horizontalAccuracyM, heading, a.isLastKnown, if (heading != null) headingSigma else null))
                 val m = map
                 if (m != null && !initialCameraDone) withContext(Dispatchers.Main) { m.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(f.latitude, f.longitude), 15.0)); initialCameraDone = true }
                 if (m != null && follow != FollowMode.FREE) {
@@ -416,7 +419,7 @@ fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenP
                 MapButton("📷 Camera", false, wide = true, onClick = onCamera)
                 MapButton(if (panelOpen) "▼" else "▲", false) { panelOpen = !panelOpen }
             }
-            if (panelOpen) InfoPanel(c, centre, centreElev, heading, units, settings.coordinateMode, selection, tool, measure, profile, status,
+            if (panelOpen) InfoPanel(c, centre, centreElev, heading, headingSigma, units, settings.coordinateMode, selection, tool, measure, profile, status,
                 onOpenPhoto = onOpenPhoto, onUndo = { if (tool == MapTool.MEASURE) measure = measure.dropLast(1) else profilePts = emptyList() },
                 onClearSel = { selection = null; setSource("selection", MapFeatures.empty()) })
         }
@@ -504,13 +507,14 @@ private fun SearchBox(c: AppContainer, photos: List<MapPhoto>, markers: List<Map
 
 @Composable
 private fun InfoPanel(
-    c: AppContainer, centre: LatLng?, centreElev: String?, heading: Double?, units: UnitSystem, coordMode: CoordMode,
+    c: AppContainer, centre: LatLng?, centreElev: String?, heading: Double?, headingSigma: Double?, units: UnitSystem, coordMode: CoordMode,
     sel: Selection?, tool: MapTool, measure: List<Pair<Double, Double>>, profile: TerrainProfile?, status: String?,
     onOpenPhoto: (String) -> Unit, onUndo: () -> Unit, onClearSel: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().heightIn(max = 320.dp).background(Color(0xEE101418)).verticalScroll(rememberScrollState()).padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        centre?.let { Text("Centre " + CoordFormat.format(coordMode, it.latitude, it.longitude) + (heading?.let { h -> String.format(Locale.ROOT, "   heading %.0f°T", h) } ?: ""),
+        centre?.let { Text("Centre " + CoordFormat.format(coordMode, it.latitude, it.longitude) + (heading?.let { h -> String.format(Locale.ROOT, "   heading %.0f°T", h) + (headingSigma?.let { sg -> String.format(Locale.ROOT, " ±%.0f° (est.)", sg) } ?: "") } ?: ""),
             color = Color.White, fontSize = 13.sp, fontFamily = FontFamily.Monospace) }
+        if (heading != null && headingSigma != null) Text(OrientationWedge.CAVEAT, color = Color(0xFFB0BEC5), fontSize = 11.sp)
         centreElev?.let { Text(it, color = Color(0xFFB0BEC5), fontSize = 12.sp) }
         status?.let { Text(it, color = Color(0xFF80D8FF), fontSize = 12.sp) }
         if (tool == MapTool.MEASURE) {
@@ -623,7 +627,7 @@ private fun LayerSheet(c: AppContainer, cfg: com.fieldsurvey.app.map.MapConfig, 
                     FilterChip(t.contourM == v, { c.mapLayers.update { it.copy(terrain = it.terrain.copy(contourM = v)) } }, { Text(v?.let { if (it < 1) "${it} m" else "${it.toInt()} m" } ?: "auto") })
                 }
             }
-            ParamSlider("Photo cone length", cfg.coneLengthM.toFloat(), 10f..500f, "%.0f m") { v -> c.mapLayers.update { it.copy(coneLengthM = v.toDouble()) } }
+            ParamSlider("Photo cone length (display only)", cfg.coneLengthM.toFloat(), 10f..500f, "%.0f m") { v -> c.mapLayers.update { it.copy(coneLengthM = v.toDouble()) } }
             Text("Terrain is drawn only from imported data. Past each dataset's native resolution the map magnifies the last tiles instead of inventing detail.", color = Color(0xFF90A4AE), fontSize = 11.sp)
         }
     }

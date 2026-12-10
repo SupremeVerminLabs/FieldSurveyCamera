@@ -68,11 +68,23 @@ object MapFeatures {
     fun lines(ls: List<MapLine>) = fc(ls.flatMap { l -> l.segments.filter { it.size >= 2 }.map { seg ->
         f("{\"type\":\"LineString\",\"coordinates\":[${seg.joinToString(",") { c(it.first, it.second) }}]}", "\"id\":${s(l.id)},\"name\":${s(l.name)},\"kind\":${s(l.kind)}") } })
 
-    /** Current position: dot, accuracy disc and (if known) a heading wedge. */
-    fun position(lat: Double, lon: Double, accM: Double?, headingDeg: Double?, stale: Boolean): String {
+    /**
+     * Current position: dot, accuracy disc and (if known) a heading wedge.
+     * With [headingSigmaDeg] the wedge is the heading's own uncertainty (heading +/- sigma, an estimate) with a thin axis line along the heading itself;
+     * without it the wedge is the old fixed 40 degree arrow, which says nothing about how well the heading is known.
+     */
+    fun position(lat: Double, lon: Double, accM: Double?, headingDeg: Double?, stale: Boolean, headingSigmaDeg: Double? = null): String {
         val out = ArrayList<String>()
         accM?.takeIf { it > 0 }?.let { out += f(polygon(circle(lat, lon, it)), "\"kind\":\"accuracy\"") }
-        headingDeg?.let { out += f(polygon(wedge(lat, lon, it, 40.0, maxOf(15.0, (accM ?: 10.0) * 1.5))), "\"kind\":\"heading\"") }
+        headingDeg?.let {
+            val len = maxOf(15.0, (accM ?: 10.0) * 1.5)
+            val sigma = headingSigmaDeg?.takeIf { sg -> sg.isFinite() && sg > 0.0 }
+            out += f(polygon(wedge(lat, lon, it, if (sigma != null) minOf(2 * sigma, 180.0) else 40.0, len)), "\"kind\":\"heading\"")
+            if (sigma != null) {
+                val tip = Geo.destination(lat, lon, it, len)
+                out += f("{\"type\":\"LineString\",\"coordinates\":[${c(lat, lon)},${c(tip.first, tip.second)}]}", "\"kind\":\"headingaxis\"")
+            }
+        }
         out += f("{\"type\":\"Point\",\"coordinates\":${c(lat, lon)}}", "\"kind\":\"${if (stale) "stale" else "me"}\"")
         return fc(out)
     }
