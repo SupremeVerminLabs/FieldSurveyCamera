@@ -94,3 +94,5 @@ Written from the actual state of the code and evidence, not from intent.
 Cause: a restart of the map style build (layers or data changed while it ran, or the screen closed) cancelled it, and the cancellation was caught and shown as an error. Cancellation is now passed on, a later successful build clears the message, and real failures still show. Not yet confirmed on the S20 FE.
 
 - **Online basemap (USGS, US only):** uses the network only while an "Online" map layer is on. It reveals the viewed area and the phone's IP address to USGS. It is blank outside the US and when there is no signal (the offline map shows instead). Only recently viewed tiles are cached (100 MB); it is not an offline map. Not device-verified.
+
+- **In-app updater "hanging":** the cause on the reporting phone is not confirmed. The updater now shows each stage (download MB, file check, installer), drops stale install sessions, checks the download size, and says so if Android shows no install prompt within 20 s (or reports that it blocked the prompt). Not device-verified; report the on-screen message if it still stalls.

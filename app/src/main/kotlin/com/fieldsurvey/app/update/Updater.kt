@@ -74,7 +74,7 @@ class Updater(private val context: Context, private val channel: () -> UpdateCha
     } catch (e: Exception) { UpdateCheck.Failed("Could not check: ${e.javaClass.simpleName}: ${e.message}") }
 
     /** Downloads the APK; returns the file or throws with a readable message. */
-    fun download(info: UpdateInfo, onProgress: (Float) -> Unit): File {
+    fun download(info: UpdateInfo, onProgress: (String) -> Unit): File {
         val dir = File(context.cacheDir, "update").apply { deleteRecursively(); mkdirs() }
         val out = File(dir, "update.apk")
         // the versioned file named by the manifest, so the APK always matches the version that was checked
@@ -82,10 +82,20 @@ class Updater(private val context: Context, private val channel: () -> UpdateCha
         val c = open("$base/$name")
         if (c.responseCode != 200) throw java.io.IOException("Download failed: HTTP ${c.responseCode}")
         val total = c.contentLengthLong
+        var lastReport = 0L
         c.inputStream.use { input -> out.outputStream().use { o ->
             val buf = ByteArray(64 * 1024); var done = 0L
-            while (true) { val n = input.read(buf); if (n < 0) break; o.write(buf, 0, n); done += n; if (total > 0) onProgress(done.toFloat() / total) }
+            while (true) {
+                val n = input.read(buf); if (n < 0) break; o.write(buf, 0, n); done += n
+                val now = System.nanoTime()
+                if (now - lastReport > 300_000_000L) {      // a few updates per second; also shown when the server gives no length
+                    lastReport = now
+                    onProgress(if (total > 0) "Downloading ${(done * 100 / total)}% (${done / 1_000_000} of ${total / 1_000_000} MB)" else "Downloading ${done / 1_000_000} MB")
+                }
+            }
         } }
+        c.disconnect()
+        if (total > 0 && out.length() != total) throw java.io.IOException("Download incomplete (${out.length()} of $total bytes); try again")
         return out
     }
 
@@ -115,6 +125,9 @@ class Updater(private val context: Context, private val channel: () -> UpdateCha
     /** Streams the APK into a PackageInstaller session; Android then asks the user to confirm. */
     fun install(apk: File) {
         val installer = context.packageManager.packageInstaller
+        // a session left over from an earlier attempt that never finished can leave the installer waiting; drop those first
+        installer.mySessions.forEach { runCatching { installer.abandonSession(it.sessionId) } }
+        InstallStatus.reset()
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply { setAppPackageName(context.packageName) }
         val id = installer.createSession(params)
         installer.openSession(id).use { s ->
@@ -126,19 +139,36 @@ class Updater(private val context: Context, private val channel: () -> UpdateCha
     }
 }
 
+/** What the system installer last told us, so Settings can show it instead of a silent "handing over". */
+object InstallStatus {
+    @Volatile var message: String? = null
+    @Volatile var answered = false
+    fun reset() { message = null; answered = false }
+}
+
 /** Receives the installer's status; forwards the system confirmation screen to the user. */
 class InstallResultReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        InstallStatus.answered = true
         when (val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 @Suppress("DEPRECATION")
                 val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
-                confirm?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)?.let { context.startActivity(it) }
+                try {
+                    if (confirm == null) throw IllegalStateException("no confirmation screen supplied")
+                    context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    InstallStatus.message = "Android's install prompt is open: tap Update"
+                } catch (e: Exception) {
+                    DiagnosticLog.add("Install prompt could not be opened: ${e.javaClass.simpleName}: ${e.message}")
+                    InstallStatus.message = "Android blocked the install prompt (${e.message}). Keep this app on screen and press Download & install again."
+                    Toast.makeText(context, InstallStatus.message, Toast.LENGTH_LONG).show()
+                }
             }
-            PackageInstaller.STATUS_SUCCESS -> DiagnosticLog.add("Update installed")
+            PackageInstaller.STATUS_SUCCESS -> { DiagnosticLog.add("Update installed"); InstallStatus.message = "Update installed" }
             else -> {
                 val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "status $status"
                 DiagnosticLog.add("Update install failed: $msg")
+                InstallStatus.message = "Update failed: $msg"
                 Toast.makeText(context, "Update failed: $msg", Toast.LENGTH_LONG).show()
             }
         }
