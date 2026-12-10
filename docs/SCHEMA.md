@@ -80,6 +80,8 @@ last-known location), `UNAVAILABLE`. `CORRECTED` is reserved for derived values.
 
 ## CSV columns (`captures.csv`)
 
+Text cells that start with `=`, `+`, `-` or `@` (and are not numbers) are written with a leading `'`, so Excel and Google Sheets show them as text instead of running them as formulas. Numbers, including negative coordinates, are unchanged.
+
 `capture_id, photo_filename, time_local_iso, time_utc_iso, timezone, location_status, location_fix_age_ms, latitude, longitude,
 gps_altitude_m, gps_altitude_msl_m, gps_horizontal_accuracy_m, gps_vertical_accuracy_m, magnetic_bearing_raw_deg, true_bearing_raw_deg,
 magnetic_bearing_corrected_deg, true_bearing_corrected_deg, bearing_status, declination_deg, elevation_raw_deg,
