@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.fieldsurvey.app.settings.ReticleStyle
 import com.fieldsurvey.core.Angles
 import com.fieldsurvey.core.HudRole
@@ -96,7 +97,7 @@ fun HeadingTape(bearing: Double?, suffix: String, warn: Boolean, modifier: Modif
                 val norm = Math.floorMod(d, 360)
                 val major = norm % 45 == 0; val mid = norm % 15 == 0
                 val tick = when { major -> h * 0.42f; mid -> h * 0.3f; else -> h * 0.18f }
-                drawLine(col.copy(alpha = 0.9f), Offset(x, h), Offset(x, h - tick), strokeWidth = if (major) 3f else 2f)
+                drawLine(col.copy(alpha = 0.9f), Offset(x, h), Offset(x, h - tick), strokeWidth = if (major) 1.2.dp.toPx() else 0.8.dp.toPx())
                 if (major) {
                     val label = when (norm) { 0 -> "N"; 45 -> "NE"; 90 -> "E"; 135 -> "SE"; 180 -> "S"; 225 -> "SW"; 270 -> "W"; else -> "NW" }
                     text(label, x, h * 0.42f, h * 0.34f, if (norm == 0) HudColors.Accent else col, bold = true)
@@ -112,14 +113,14 @@ fun HeadingTape(bearing: Double?, suffix: String, warn: Boolean, modifier: Modif
             if (kotlin.math.abs(d) > spanDeg / 2) continue
             val x = cx + (d * pxPerDeg).toFloat()
             val c = if (active) HudColors.Accent else HudColors.Pin
-            val dia = Path().apply { moveTo(x, h * 0.55f); lineTo(x + 7f, h * 0.68f); lineTo(x, h * 0.81f); lineTo(x - 7f, h * 0.68f); close() }
+            val dia = Path().apply { moveTo(x, h * 0.55f); lineTo(x + 3.dp.toPx(), h * 0.68f); lineTo(x, h * 0.81f); lineTo(x - 3.dp.toPx(), h * 0.68f); close() }
             drawPath(dia, c)
             text(name.take(8), x, h * 0.98f, h * 0.2f, c)
         }
         // centre marker
         val tri = Path().apply { moveTo(cx - h * 0.16f, h); lineTo(cx + h * 0.16f, h); lineTo(cx, h * 0.72f); close() }
         drawPath(tri, HudColors.Accent)
-        drawLine(HudColors.Accent, Offset(cx, 0f), Offset(cx, h * 0.12f), strokeWidth = 3f)
+        drawLine(HudColors.Accent, Offset(cx, 0f), Offset(cx, h * 0.12f), strokeWidth = 1.2.dp.toPx())
     }
 }
 
@@ -147,6 +148,8 @@ fun PreviewGraphics(
     Canvas(Modifier.fillMaxSize()) {
         val r = contentRect(size.width, size.height, imageAspect)
         val cx = r.center.x; val cy = r.center.y
+        // line widths and marks in dp, labels in sp: the same size on every phone, and labels follow the phone's font size
+        val thin = 0.75.dp.toPx(); val line = 1.dp.toPx(); val bold = 1.5.dp.toPx()
         val hF = screenFov?.first; val vF = screenFov?.second
         fun px(uv: Pair<Double, Double>) = Offset(cx + (uv.first * r.width / 2).toFloat(), cy - (uv.second * r.height / 2).toFloat())
 
@@ -154,8 +157,8 @@ fun PreviewGraphics(
             val g = Color(0x66FFFFFF)
             for (i in 1..2) {
                 val x = r.left + r.width * i / 3f; val y = r.top + r.height * i / 3f
-                drawLine(g, Offset(x, r.top), Offset(x, r.bottom), 1.5f)
-                drawLine(g, Offset(r.left, y), Offset(r.right, y), 1.5f)
+                drawLine(g, Offset(x, r.top), Offset(x, r.bottom), thin)
+                drawLine(g, Offset(r.left, y), Offset(r.right, y), thin)
             }
         }
 
@@ -168,7 +171,7 @@ fun PreviewGraphics(
             for (k in 0 until pts.size - 1) {
                 val a = pts[k]; val b = pts[k + 1]
                 if (abs(a.x - cx) < gap && abs(b.x - cx) < gap) continue
-                drawLine(hc, a, b, 2.5f)
+                drawLine(hc, a, b, bold)
             }
             // pitch ladder every 5° (short ticks), labelled every 10°: each mark where a pin at that elevation would be
             val labelPx = min(r.width, r.height) * 0.032f
@@ -180,7 +183,7 @@ fun PreviewGraphics(
                         val o = px(m)
                         val len = if (a % 10 == 0) r.width * 0.06f else r.width * 0.03f
                         rotate(-roll.toFloat(), pivot = o) {
-                            drawLine(hc.copy(alpha = 0.6f), Offset(o.x - len, o.y), Offset(o.x + len, o.y), 1.5f)
+                            drawLine(hc.copy(alpha = 0.6f), Offset(o.x - len, o.y), Offset(o.x + len, o.y), thin)
                             if (a % 10 == 0) text(String.format(Locale.ROOT, "%+d", a), o.x + len + labelPx * 0.4f, o.y + labelPx * 0.35f, labelPx, hc.copy(alpha = 0.85f), center = false)
                         }
                     }
@@ -196,14 +199,14 @@ fun PreviewGraphics(
             val top = r.center.y - r.height * 0.28f; val bot = r.center.y + r.height * 0.28f
             val lp = min(r.width, r.height) * 0.032f
             fun gy(a: Double) = bot - ((a.coerceIn(-90.0, 90.0) + 90.0) / 180.0 * (bot - top)).toFloat()
-            drawLine(Color.White.copy(alpha = 0.5f), Offset(gx, top), Offset(gx, bot), 2f)
+            drawLine(Color.White.copy(alpha = 0.5f), Offset(gx, top), Offset(gx, bot), line)
             for (a in -90..90 step 30) {
-                drawLine(Color.White.copy(alpha = 0.7f), Offset(gx - 8f, gy(a.toDouble())), Offset(gx + 8f, gy(a.toDouble())), 1.5f)
-                text(String.format(Locale.ROOT, "%+d", a), gx + 14f, gy(a.toDouble()) + lp * 0.35f, lp, Color.White.copy(alpha = 0.8f), center = false)
+                drawLine(Color.White.copy(alpha = 0.7f), Offset(gx - 3.dp.toPx(), gy(a.toDouble())), Offset(gx + 3.dp.toPx(), gy(a.toDouble())), thin)
+                text(String.format(Locale.ROOT, "%+d", a), gx + 6.dp.toPx(), gy(a.toDouble()) + lp * 0.35f, lp, Color.White.copy(alpha = 0.8f), center = false)
             }
-            drawCircle(HudColors.Warn, 8f, Offset(gx, gy(elevation)))
-            text(String.format(Locale.ROOT, "%+.1f°", elevation), gx + 14f, gy(elevation) - lp * 0.8f, lp * 1.2f, HudColors.Warn, center = false, bold = true)
-            text("near vertical: roll n/a", gx - 8f, bot + lp * 1.6f, lp * 0.9f, HudColors.Warn, center = false)
+            drawCircle(HudColors.Warn, 3.dp.toPx(), Offset(gx, gy(elevation)))
+            text(String.format(Locale.ROOT, "%+.1f°", elevation), gx + 6.dp.toPx(), gy(elevation) - lp * 0.8f, lp * 1.2f, HudColors.Warn, center = false, bold = true)
+            text("near vertical: roll n/a", gx - 3.dp.toPx(), bot + lp * 1.6f, lp * 0.9f, HudColors.Warn, center = false)
         }
 
         val rc = HudColors.Accent
@@ -211,28 +214,28 @@ fun PreviewGraphics(
             ReticleStyle.SIMPLE -> {
                 val s = min(r.width, r.height) * 0.045f; val gap = s * 0.3f
                 listOf(Offset(1f, 0f), Offset(-1f, 0f), Offset(0f, 1f), Offset(0f, -1f)).forEach { d ->
-                    drawLine(Color.Black.copy(alpha = 0.6f), Offset(cx + d.x * gap, cy + d.y * gap), Offset(cx + d.x * s, cy + d.y * s), 5f)
-                    drawLine(rc, Offset(cx + d.x * gap, cy + d.y * gap), Offset(cx + d.x * s, cy + d.y * s), 2.5f)
+                    drawLine(Color.Black.copy(alpha = 0.6f), Offset(cx + d.x * gap, cy + d.y * gap), Offset(cx + d.x * s, cy + d.y * s), 2.dp.toPx())
+                    drawLine(rc, Offset(cx + d.x * gap, cy + d.y * gap), Offset(cx + d.x * s, cy + d.y * s), bold)
                 }
-                drawCircle(rc, 2.5f, Offset(cx, cy))
+                drawCircle(rc, bold, Offset(cx, cy))
             }
             ReticleStyle.WIRE -> {
-                val gap = 10f
+                val gap = 4.dp.toPx()
                 drawLine(rc.copy(alpha = 0.8f), Offset(r.left, cy), Offset(cx - gap, cy), 1.5f)
                 drawLine(rc.copy(alpha = 0.8f), Offset(cx + gap, cy), Offset(r.right, cy), 1.5f)
                 drawLine(rc.copy(alpha = 0.8f), Offset(cx, r.top), Offset(cx, cy - gap), 1.5f)
                 drawLine(rc.copy(alpha = 0.8f), Offset(cx, cy + gap), Offset(cx, r.bottom), 1.5f)
             }
             ReticleStyle.RINGS -> {
-                drawLine(rc, Offset(cx - 14f, cy), Offset(cx + 14f, cy), 2f)
-                drawLine(rc, Offset(cx, cy - 14f), Offset(cx, cy + 14f), 2f)
+                drawLine(rc, Offset(cx - 6.dp.toPx(), cy), Offset(cx + 6.dp.toPx(), cy), line)
+                drawLine(rc, Offset(cx, cy - 6.dp.toPx()), Offset(cx, cy + 6.dp.toPx()), line)
                 if (vF != null) {
                     for (deg in listOf(1, 2, 5, 10)) {
                         // exact pinhole radius: tan(θ) / tan(vFov/2) of the half-height
                         val rad = (kotlin.math.tan(Math.toRadians(deg.toDouble())) / kotlin.math.tan(Math.toRadians(vF / 2)) * r.height / 2).toFloat()
-                        if (rad > 12f && rad < min(r.width, r.height) / 2f) {
-                            drawCircle(rc.copy(alpha = 0.75f), rad, Offset(cx, cy), style = Stroke(1.5f))
-                            text("${deg}°", cx + rad * 0.72f + 4f, cy - rad * 0.72f - 4f, 22f, rc, center = false)
+                        if (rad > 5.dp.toPx() && rad < min(r.width, r.height) / 2f) {
+                            drawCircle(rc.copy(alpha = 0.75f), rad, Offset(cx, cy), style = Stroke(thin))
+                            text("${deg}°", cx + rad * 0.72f + 2.dp.toPx(), cy - rad * 0.72f - 2.dp.toPx(), 12.sp.toPx(), rc, center = false)
                         }
                     }
                 }
@@ -244,18 +247,19 @@ fun PreviewGraphics(
             if (kotlin.math.abs(p.u) > 1.02 || kotlin.math.abs(p.v) > 1.02) continue
             val x = cx + (p.u * r.width / 2).toFloat(); val y = cy - (p.v * r.height / 2).toFloat()
             val c = if (p.active) HudColors.Accent else HudColors.Pin
-            val pin = Path().apply { moveTo(x, y); lineTo(x - 12f, y - 26f); lineTo(x + 12f, y - 26f); close() }
-            drawPath(pin, c); drawCircle(c, 12f, Offset(x, y - 30f))
-            text(p.label + if (p.noHeight) " (no height)" else "", x, y - 50f, 28f, c, bold = p.active)
+            val pw = 5.dp.toPx(); val ph = 11.dp.toPx(); val labelSize = 13.sp.toPx()
+            val pin = Path().apply { moveTo(x, y); lineTo(x - pw, y - ph); lineTo(x + pw, y - ph); close() }
+            drawPath(pin, c); drawCircle(c, pw, Offset(x, y - ph - 1.5.dp.toPx()))
+            text(p.label + if (p.noHeight) " (no height)" else "", x, y - ph - pw * 2 - 4.dp.toPx(), labelSize, c, bold = p.active)
         }
 
         if (night) drawRect(Color(0xFFFF1A1A), blendMode = androidx.compose.ui.graphics.BlendMode.Multiply)
 
         focusPoint?.let { p ->
-            val s = 46f
+            val s = 18.dp.toPx()
             val c = if (focusLocked) HudColors.Warn else Color.White
-            drawRect(c, Offset(p.x - s, p.y - s), Size(2 * s, 2 * s), style = Stroke(2.5f))
-            if (focusLocked) text("AE/AF LOCK", p.x, p.y - s - 12f, 26f, c, bold = true)
+            drawRect(c, Offset(p.x - s, p.y - s), Size(2 * s, 2 * s), style = Stroke(bold))
+            if (focusLocked) text("AE/AF LOCK", p.x, p.y - s - 5.dp.toPx(), 12.sp.toPx(), c, bold = true)
         }
     }
 }

@@ -15,6 +15,7 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,9 +23,11 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -32,6 +35,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -136,6 +140,8 @@ fun CameraScreen(
     val previewView = remember { PreviewView(ctx).apply { implementationMode = PreviewView.ImplementationMode.COMPATIBLE } }
     val main = remember { Handler(Looper.getMainLooper()) }
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    // the HUD text and status chips may use at most this much of the screen height; anything longer scrolls inside its box
+    val hudCap = (LocalConfiguration.current.screenHeightDp * (if (landscape) 0.45f else 0.4f)).dp
 
     var record by remember { mutableStateOf<CaptureRecord?>(null) }
     val shootNowRef = remember { arrayOfNulls<() -> Unit>(1) }      // plain holder: written during composition, so not state
@@ -544,7 +550,7 @@ fun CameraScreen(
                             modifier = Modifier.align(Alignment.TopCenter).padding(top = 1.dp).background(HudColors.PanelStrong, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp))
                     }
                 }
-                Row(Modifier.fillMaxWidth().padding(6.dp), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.SpaceBetween) {
+                Row(Modifier.fillMaxWidth().heightIn(max = hudCap).padding(6.dp), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.SpaceBetween) {
                     if (hudLines.isNotEmpty()) HudTextPanel(hudLines, Modifier.weight(1f, fill = false).widthIn(max = 420.dp)) else Spacer(Modifier.width(1.dp))
                     StatusChips(st, pro, settings, onLens = { proOpen = !proOpen }, trackStatus = trackRec.status, onTracks = onTracks, guiding = activeMarker != null, onStopGuide = { c.markers.setActive(null) })
                 }
@@ -661,11 +667,12 @@ fun CameraScreen(
         if (!landscape) {
             Column(Modifier.fillMaxSize().safeDrawingPadding()) {
                 top()
-                Spacer(Modifier.weight(1f))
-                messages()
-                pro_()
-                zoom()
-                toggles(false)
+                ControlStack(Modifier.weight(1f)) {
+                    messages()
+                    pro_()
+                    zoom()
+                    toggles(false)
+                }
                 Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     galleryButton(); shutterButton(); settingsButton()
                 }
@@ -674,11 +681,12 @@ fun CameraScreen(
             Row(Modifier.fillMaxSize().safeDrawingPadding()) {
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     top()
-                    Spacer(Modifier.weight(1f))
-                    messages()
-                    Box(Modifier.widthIn(max = 560.dp)) { pro_() }
-                    zoom()
-                    toggles(false)
+                    ControlStack(Modifier.weight(1f)) {
+                        messages()
+                        Box(Modifier.widthIn(max = 560.dp)) { pro_() }
+                        zoom()
+                        toggles(false)
+                    }
                 }
                 Column(Modifier.width(96.dp).fillMaxHeight().padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.SpaceBetween) {
@@ -748,9 +756,21 @@ private fun LevelReadoutBox(l: com.fieldsurvey.core.LevelReadout, modifier: Modi
     }
 }
 
+/**
+ * The panels between the HUD and the shutter (messages, PRO, zoom, chip rows). They sit at the bottom of the space they are given and
+ * scroll when too many are open at once. The shutter row is laid out outside this weighted area, so it can never be squeezed off screen.
+ * reverseScrolling: an overflowing stack opens scrolled to the bottom, so the zoom and chip rows next to the shutter stay in view.
+ */
+@Composable
+private fun ControlStack(modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState(), reverseScrolling = true), content = content)
+    }
+}
+
 @Composable
 private fun HudTextPanel(lines: List<Pair<String, Color>>, modifier: Modifier = Modifier) {
-    Column(modifier.background(HudColors.Panel, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 5.dp)) {
+    Column(modifier.background(HudColors.Panel, RoundedCornerShape(6.dp)).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 5.dp)) {
         lines.forEach { (t, col) -> Text(t, color = col, fontSize = 12.sp, lineHeight = 15.sp, fontFamily = FontFamily.Monospace, softWrap = true) }
     }
 }
@@ -764,15 +784,17 @@ private fun Banner(text: String, color: Color) {
 private fun Chip(text: String, active: Boolean = false, warn: Boolean = false, onClick: (() -> Unit)? = null) {
     val fg = when { warn -> HudColors.Warn; active -> Color.Black; else -> HudColors.Control }
     val bg = when { active -> HudColors.Accent; else -> HudColors.Panel }
+    // a tappable chip keeps its slim pill but gets a 48dp touch area (Android's minimum); status-only chips stay compact
     Text(text, color = fg, fontSize = 12.sp, fontWeight = FontWeight.Medium,
-        modifier = Modifier.padding(2.dp).clip(RoundedCornerShape(14.dp)).background(bg)
-            .let { if (onClick != null) it.clickable(onClick = onClick) else it }
+        modifier = Modifier.then(if (onClick != null) Modifier.minimumInteractiveComponentSize() else Modifier)
+            .padding(2.dp).clip(RoundedCornerShape(14.dp)).background(bg)
+            .let { if (onClick != null) it.clickable(role = Role.Button, onClick = onClick) else it }
             .padding(horizontal = 10.dp, vertical = 6.dp))
 }
 
 @Composable
 private fun StatusChips(st: EngineState, pro: ProSettings, s: AppSettings, onLens: () -> Unit, trackStatus: com.fieldsurvey.app.track.RecStatus = com.fieldsurvey.app.track.RecStatus.IDLE, onTracks: () -> Unit = {}, guiding: Boolean = false, onStopGuide: () -> Unit = {}) {
-    Column(horizontalAlignment = Alignment.End) {
+    Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.End) {
         if (guiding) Chip("Stop guide ✕", warn = true, onClick = onStopGuide)
         if (trackStatus != com.fieldsurvey.app.track.RecStatus.IDLE) Chip(if (trackStatus == com.fieldsurvey.app.track.RecStatus.RECORDING) "● REC track" else "❚❚ track paused", warn = true, onClick = onTracks)
         if (!pro.isAuto) Chip("PRO", warn = true, onClick = onLens)
@@ -788,7 +810,7 @@ private fun ZoomBar(st: EngineState, sliderOpen: Boolean, activeLens: String?, o
     // at a lens base show the chip's label (3× not 2.9×); in between, the true ratio. Tap = zoom slider.
     val readout: @Composable () -> Unit = {
         Text(st.chips.firstOrNull { kotlin.math.abs(st.zoom - it.zoom) < 0.05 }?.label?.let { if (it.endsWith("×")) it else "$it×" } ?: String.format(Locale.ROOT, "%.1f×", st.zoom), color = HudColors.Accent, fontSize = 13.sp, fontFamily = FontFamily.Monospace,
-            modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onToggleSlider).padding(horizontal = 10.dp, vertical = 10.dp))
+            modifier = Modifier.minimumInteractiveComponentSize().clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onToggleSlider).padding(horizontal = 10.dp, vertical = 10.dp))
     }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         // [ Multi-Lens ] [ 0.6x ] [ 1.0x ] [ 3.0x ]: one button per real rear lens, generated from this phone's cameras
@@ -796,13 +818,13 @@ private fun ZoomBar(st: EngineState, sliderOpen: Boolean, activeLens: String?, o
             verticalAlignment = Alignment.CenterVertically) {
             val autoOn = !locked
             Text("Multi-Lens", color = if (autoOn) Color.Black else HudColors.Control, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(3.dp).clip(RoundedCornerShape(16.dp)).background(if (autoOn) HudColors.Accent else Color.Transparent)
-                    .clickable { onLens(null) }.testTag("lens_auto").padding(horizontal = 10.dp, vertical = 8.dp))
+                modifier = Modifier.minimumInteractiveComponentSize().padding(3.dp).clip(RoundedCornerShape(16.dp)).background(if (autoOn) HudColors.Accent else Color.Transparent)
+                    .clickable(role = Role.Button) { onLens(null) }.testTag("lens_auto").padding(horizontal = 10.dp, vertical = 8.dp))
             st.lensOptions.forEach { o ->
                 val on = st.selectedLens == o.cameraId
                 Text((if (on) "🔒 " else "") + o.label, color = if (on) Color.Black else HudColors.Control, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(3.dp).clip(RoundedCornerShape(16.dp)).background(if (on) HudColors.Accent else Color.Transparent)
-                        .clickable { onLens(o) }.testTag("lens_${o.cameraId}").padding(horizontal = 10.dp, vertical = 8.dp))
+                    modifier = Modifier.minimumInteractiveComponentSize().padding(3.dp).clip(RoundedCornerShape(16.dp)).background(if (on) HudColors.Accent else Color.Transparent)
+                        .clickable(role = Role.Button) { onLens(o) }.testTag("lens_${o.cameraId}").padding(horizontal = 10.dp, vertical = 8.dp))
             }
             readout()      // the current zoom sits in the same pill as the lens buttons, so the group is centred as one
         }
@@ -822,9 +844,13 @@ private fun ZoomBar(st: EngineState, sliderOpen: Boolean, activeLens: String?, o
             // with lens buttons shown, the zoom-stop chips would duplicate them; keep only the readout (tap = slider)
             if (st.lensOptions.size < 2) st.chips.forEach { chip ->
                 val active = kotlin.math.abs(st.zoom - chip.zoom) < 0.05
-                Text(chip.label, color = if (active) Color.Black else HudColors.Control, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(3.dp).size(40.dp).clip(CircleShape).background(if (active) HudColors.Accent else Color.Transparent)
-                        .clickable { onZoom(chip.zoom) }.padding(top = 10.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                // centred in a circle that grows with the phone's font size, inside a 48dp touch area
+                Box(Modifier.minimumInteractiveComponentSize().padding(2.dp).sizeIn(minWidth = 40.dp, minHeight = 40.dp).clip(CircleShape)
+                    .background(if (active) HudColors.Accent else Color.Transparent).clickable(role = Role.Button) { onZoom(chip.zoom) },
+                    contentAlignment = Alignment.Center) {
+                    Text(chip.label, color = if (active) Color.Black else HudColors.Control, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, modifier = Modifier.padding(horizontal = 4.dp))
+                }
             }
             readout()
         }
