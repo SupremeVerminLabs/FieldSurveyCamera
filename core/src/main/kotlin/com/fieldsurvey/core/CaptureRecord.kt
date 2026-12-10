@@ -30,6 +30,10 @@ data class CaptureRecord(
     val points: List<TargetEstimate> = emptyList(),
     /** Set when this photo was taken with Repeat Photo: which photo it repeats and how closely it matched (visual only). */
     val repeat: RepeatSection? = null,
+    /** Which phone made this photo; null on photos made before it was recorded (never assumed). See [DeviceInfo]. */
+    val device: DeviceInfo? = null,
+    /** Photographic height estimates made from this photo (base and top tapped); estimates, never measurements. See [PhotoHeight]. */
+    val heights: List<HeightEstimate> = emptyList(),
 ) {
     companion object { const val SCHEMA_VERSION = 1 }
 
@@ -40,6 +44,8 @@ data class CaptureRecord(
         // a target estimate was computed from the previous corrected angles; it would silently be wrong now
         target = if (offsets == calibration.offsets) target else null,
         points = if (offsets == calibration.offsets) points else emptyList(),
+        // a height was computed from the previous corrected elevation and roll; it is dropped like tapped points
+        heights = if (offsets == calibration.offsets) heights else emptyList(),
         // the link stays; the angle deltas were computed from the previous corrected angles, so they are dropped like the target
         repeat = if (offsets == calibration.offsets) repeat
             else repeat?.copy(bearingDeltaDeg = null, bearingReference = null, elevationDeltaDeg = null, rollDeltaDeg = null),
@@ -101,7 +107,14 @@ data class OrientationSection(
     )
 }
 
-data class CalibrationSection(val offsets: CalibrationOffsets, val offsetsAtCapture: CalibrationOffsets, val modifiedAfterCapture: Boolean)
+data class CalibrationSection(
+    val offsets: CalibrationOffsets, val offsetsAtCapture: CalibrationOffsets, val modifiedAfterCapture: Boolean,
+    /** Calibration epoch in force at capture (see [CalibrationEpoch]); null on photos from before it was recorded. */
+    val epochIdAtCapture: String? = null,
+) {
+    /** The epoch of the offsets now applied: the capture epoch while the offsets are the ones used at capture, otherwise unknown (a manual per-photo change). */
+    val epochId: String? get() = if (offsets == offsetsAtCapture) epochIdAtCapture else null
+}
 
 data class TimingSection(
     val syncMethod: String, val syncNote: String,
@@ -187,6 +200,8 @@ data class AssemblyInput(
     val project: String?,
     val sensorType: String = "TYPE_ROTATION_VECTOR",
     val magnetic: MagneticEnvironment? = null,
+    val device: DeviceInfo? = null,
+    val calibrationEpochId: String? = null,
 )
 
 object CaptureRecordFactory {
@@ -263,10 +278,11 @@ object CaptureRecordFactory {
             captureId = i.captureId, app = i.app, originalFilename = i.originalFilename,
             time = time, location = location,
             orientation = orientation.withCorrections(i.calibration),
-            calibration = CalibrationSection(i.calibration, i.calibration, false),
+            calibration = CalibrationSection(i.calibration, i.calibration, false, i.calibrationEpochId),
             timing = timing, camera = i.camera, image = i.image,
             validity = ValiditySection(location = i.location.dataStatus.name, bearing = bearingValidity, elevation = elevationValidity, roll = rollValidity, trueBearing = trueValidity),
             user = UserSection(i.title, i.notes, i.project),
+            device = i.device,
         )
     }
 }

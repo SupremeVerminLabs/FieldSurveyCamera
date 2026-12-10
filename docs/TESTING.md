@@ -27,6 +27,7 @@ known-elevation target estimates from the recorded fix - and compares the text w
 * A deliberate change regenerates the goldens in the same commit so the diff is reviewed:
   `REPLAY_UPDATE=1 REPLAY_GOLDEN_DIR=core/src/test/resources/replay tools/core-test.sh com.fieldsurvey.core.ReplayRegressionTest`
 * Probes with `truth=` are checked against values built independently by the generator, so a golden file cannot just enshrine a wrong answer.
+* `height_from_photo` carries height probes (`htaps=`, `hcamh=` or `hdist=`; grammar in the generator's header): the same raw pose, offsets and refusal rules the app uses give a photographic height, checked against `htruth=` values built with plain trigonometry in the generator, and the rendered ± budget is compared with the golden.
 * The checked-in fixtures are synthetic. Real phone recordings (Test mode, sensor log) can be added as a new `.csv` with probe events,
   its name added to `replay/index.txt`, and goldens regenerated. A real recording is evidence about the phone's sensors; a synthetic one is not.
 * Known gap the goldens make visible: the target estimate does not change with the age of the location fix (`stale_fix_60s`

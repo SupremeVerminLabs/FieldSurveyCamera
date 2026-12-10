@@ -16,6 +16,8 @@ object TestRecords {
         calibration: CalibrationOffsets = CalibrationOffsets.NONE,
         captureId: String = "id-$base",
         magnetic: MagneticEnvironment? = null,
+        device: DeviceInfo? = null, epochId: String? = null,
+        fov: Pair<Double, Double>? = null,
     ): CaptureRecord {
         val sel = heading?.let {
             SampleSelection(TestPoses.quaternionOf(TestPoses.portraitMatrix(it, elev, roll)), 3, 10_000 * MS, false, 0, null, SelectionEdge.WITHIN)
@@ -27,7 +29,7 @@ object TestRecords {
             cameraTimestampNs = 10_100 * MS, exposureTimeNs = 20 * MS, cameraTimestampSource = "REALTIME", timestampCompatible = true,
             displayRotation = ScreenRotation.ROT_0, location = LocationPolicy.assess(location, 10_000 * MS),
             declinationDeg = declination, declinationSource = "GeomagneticField", calibration = calibration,
-            camera = CameraSection("0", "back", null, 5.4, 1.0, 90, 0.02, 50, 1.8), image = ImageSection(4000, 3000, 6, 3_900_000L, "4000x3000"),
-            title = title, notes = notes, project = project, magnetic = magnetic))
+            camera = CameraSection("0", "back", null, 5.4, 1.0, 90, 0.02, 50, 1.8, horizontalFovDeg = fov?.first, verticalFovDeg = fov?.second), image = ImageSection(4000, 3000, 6, 3_900_000L, "4000x3000"),
+            title = title, notes = notes, project = project, magnetic = magnetic, device = device, calibrationEpochId = epochId))
     }
 }

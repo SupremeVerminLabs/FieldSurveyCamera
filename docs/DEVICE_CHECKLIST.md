@@ -208,3 +208,12 @@ Easiest way to run this whole checklist: Settings › Guided hardware test (or c
 - [ ] Edit feature: add a description and a reference line ("Sheet 3 | https://example.org"); both show in every assigned photo's detail. Rename it: the photos still show the new name in the feature section.
 - [ ] Remove one photo from the feature: the count drops. Nothing else about the photo changes (bearing, elevation and position the same as before).
 - [ ] Close and reopen the app: assignments and the feature are still there.
+
+## X. Batch 5 prerequisites and photographic height
+- [ ] Take a photo, open its details: "PHONE" shows your phone's make and model, and the calibration line shows an epoch id (or "not recorded" if you have never changed the offsets). Older photos say "not recorded".
+- [ ] Change the heading offset in Settings, take another photo: its epoch id differs from the first photo's. Take a second photo without changing anything: the epoch id is the same as the previous one.
+- [ ] Calibrate on a landmark twice (different places if you can), cancel one and apply the other. The calibrate window shows how many checks this phone has and says whether that is enough separate places (it needs three). Nothing is applied by cancelling.
+- [ ] Height with a typed distance: pick a tall object whose height you can measure (a flagpole, a building storey count, a door frame). Stand level with its base, measure the distance to its base with a tape or rangefinder, open the photo, Measure on photo > Height, tap the base then the top, enter the distance. Compare with the real height: write down both. The result should show the ± and the list of what contributes; the distance should dominate.
+- [ ] The same photo with "From camera height": enter your lens height. Compare with the typed-distance result: they should agree within the stated ±. Note which is closer.
+- [ ] Refusals: tap the base too close to the horizon with "From camera height": the app should refuse and suggest a typed distance. Tap two points almost on top of each other: it should say the angle is too small.
+- [ ] Open the saved height after closing the app: it is still listed as ESTIMATED. Recalibrate the photo (Settings offsets in its details): the saved height disappears, as saved points do.

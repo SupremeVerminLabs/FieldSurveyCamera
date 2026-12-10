@@ -46,6 +46,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fieldsurvey.app.AppContainer
 import com.fieldsurvey.core.CaptureRecord
 import com.fieldsurvey.core.CoordFormat
+import com.fieldsurvey.core.HeightDistance
+import com.fieldsurvey.core.HeightEstimate
+import com.fieldsurvey.core.HeightResult
+import com.fieldsurvey.core.HeightText
+import com.fieldsurvey.core.PhotoHeight
+import com.fieldsurvey.core.RangeKind
 import com.fieldsurvey.core.Stadia
 import com.fieldsurvey.core.TargetResult
 import com.fieldsurvey.core.ViewGeometry
@@ -60,7 +66,7 @@ import kotlin.math.sin
 /** Upright-image coordinates: u = -1 (left) .. 1 (right), v = -1 (bottom) .. 1 (top). */
 data class ImagePoint(val u: Double, val v: Double)
 
-enum class MeasureMode(val label: String) { OFF("Off"), POINT("Point"), SIZE("Size / distance") }
+enum class MeasureMode(val label: String) { OFF("Off"), POINT("Point"), SIZE("Size / distance"), HEIGHT("Height") }
 
 private fun f1(v: Double) = String.format(Locale.ROOT, "%.1f", v)
 
@@ -82,7 +88,7 @@ fun MeasurablePhoto(bitmap: Bitmap, record: CaptureRecord, mode: MeasureMode, ta
                 if (u != null && v != null) { val o = pos(ImagePoint(u, v)); drawCircle(Color(0xFF8BE0A0), 10f, o, style = Stroke(3f)); label(pt.label ?: "point", o.x + 14f, o.y - 10f, Color(0xFF8BE0A0)) }
             }
             taps.forEach { p -> val o = pos(p); drawLine(HudColors.Accent, o.copy(x = o.x - 18f), o.copy(x = o.x + 18f), 3f); drawLine(HudColors.Accent, o.copy(y = o.y - 18f), o.copy(y = o.y + 18f), 3f) }
-            if (mode == MeasureMode.SIZE && taps.size == 2) drawLine(HudColors.Accent, pos(taps[0]), pos(taps[1]), 2.5f)
+            if ((mode == MeasureMode.SIZE || mode == MeasureMode.HEIGHT) && taps.size == 2) drawLine(HudColors.Accent, pos(taps[0]), pos(taps[1]), 2.5f)
         }
     }
 }
@@ -155,10 +161,10 @@ fun MeasurePanel(c: AppContainer, record: CaptureRecord, mode: MeasureMode, onMo
         Row(Modifier.horizontalScroll(rememberScrollState())) {
             MeasureMode.values().forEach { m -> TextButton({ onMode(m); onClear() }) { Text(m.label, color = if (m == mode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) } }
         }
-        if (mode == MeasureMode.OFF) { Text("Point: tap anything in the photo to get its bearing, elevation and estimated coordinates. Size: tap two ends of an object.", fontSize = 11.sp); return@Column }
+        if (mode == MeasureMode.OFF) { Text("Point: tap anything in the photo to get its bearing, elevation and estimated coordinates. Size: tap two ends of an object. Height: tap the base and the top of an object.", fontSize = 11.sp); return@Column }
         if (record.camera.horizontalFovDeg == null) { Text("This photo has no recorded field of view (taken with an older build), so points cannot be measured.", fontSize = 12.sp); return@Column }
         val dirs = taps.mapNotNull { ViewGeometry.forRecord(record, it.u, it.v) }
-        if (taps.isNotEmpty() && dirs.size < taps.size) Text("This photo has no measured true bearing, so tapped points have no direction.", fontSize = 12.sp)
+        if (mode != MeasureMode.HEIGHT && taps.isNotEmpty() && dirs.size < taps.size) Text("This photo has no measured true bearing, so tapped points have no direction.", fontSize = 12.sp)
         when (mode) {
             MeasureMode.POINT -> {
                 val d = dirs.lastOrNull()
@@ -200,8 +206,10 @@ fun MeasurePanel(c: AppContainer, record: CaptureRecord, mode: MeasureMode, onMo
                     knownDist.toDoubleOrNull()?.let { d -> Text("→ size ≈ ${String.format(Locale.ROOT, "%.2f", Stadia.sizeM(d, ang))} m", fontSize = 12.sp) }
                 }
             }
+            MeasureMode.HEIGHT -> HeightTool(c, record, taps, onClear)
             MeasureMode.OFF -> Unit
         }
+        if (record.heights.isNotEmpty()) SavedHeights(c, record)
         if (record.points.isNotEmpty()) {
             Text("Saved points (estimates):", fontSize = 12.sp)
             record.points.forEachIndexed { i, p ->
@@ -289,6 +297,91 @@ fun AiPanel(c: AppContainer, record: CaptureRecord, onLocate: (ImagePoint, Strin
                 }
             }
             Text("Model ${res.model ?: "?"}, ${res.createdUtc ?: ""}", fontSize = 10.sp)
+        }
+    }
+}
+
+
+/** Height of an object from one photo: tap its base and top, then give a distance (yours, or from the camera height over level ground). */
+@Composable
+private fun HeightTool(c: AppContainer, record: CaptureRecord, taps: List<ImagePoint>, onClear: () -> Unit) {
+    val settings by c.settings.state.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    var useGround by remember { mutableStateOf(false) }
+    var distText by remember { mutableStateOf("") }
+    var kind by remember { mutableStateOf(RangeKind.HORIZONTAL) }
+    var sigmaText by remember { mutableStateOf("") }
+    var camText by remember { mutableStateOf(String.format(Locale.ROOT, "%.2f", settings.cameraHeightM)) }
+    var label by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf<String?>(null) }
+    val accent = MaterialTheme.colorScheme.primary; val plain = MaterialTheme.colorScheme.onSurface
+
+    Text("Tap the base of the object, then its top, in the same photo. The compass is not used: the height comes from the two angles and one distance.", fontSize = 11.sp)
+    if (taps.size < 2) { Text("Tap the base and the top (${taps.size}/2).", fontSize = 12.sp); return }
+    Row {
+        TextButton({ useGround = false }) { Text("My distance", color = if (!useGround) accent else plain, fontSize = 13.sp) }
+        TextButton({ useGround = true }) { Text("From camera height", color = if (useGround) accent else plain, fontSize = 13.sp) }
+    }
+    if (!useGround) {
+        Text("A distance you measured or read (rangefinder, tape, map), to the BASE of the object. Preferred: it needs no assumptions about the ground.", fontSize = 11.sp)
+        Num("Distance to the base (m)", distText, Modifier.fillMaxWidth()) { distText = it }
+        Row {
+            TextButton({ kind = RangeKind.HORIZONTAL }) { Text("Horizontal", color = if (kind == RangeKind.HORIZONTAL) accent else plain, fontSize = 13.sp) }
+            TextButton({ kind = RangeKind.SLANT }) { Text("Slant (line of sight)", color = if (kind == RangeKind.SLANT) accent else plain, fontSize = 13.sp) }
+        }
+        Num("Distance uncertainty ± (m, optional)", sigmaText, Modifier.fillMaxWidth()) { sigmaText = it }
+    } else {
+        Text("Assumes level ground between you and the base. Very sensitive to the camera height and to a shallow angle down to the base; the app refuses when that is too uncertain.", fontSize = 11.sp)
+        Num("Camera height above the ground (m)", camText, Modifier.fillMaxWidth()) { camText = it }
+    }
+    // the lower of the two taps in the picture is taken as the base
+    val (base, top) = taps.sortedBy { it.v }.let { it[0] to it[1] }
+    val distance: HeightDistance? = if (useGround) camText.toDoubleOrNull()?.let { HeightDistance.GroundPlane(it) }
+        else distText.trim().toDoubleOrNull()?.let { d -> HeightDistance.UserEntered(d, kind, sigmaText.trim().let { s -> if (s.isEmpty()) null else s.toDoubleOrNull() ?: Double.NaN }) }
+    val outcome: HeightResult? = distance?.let { PhotoHeight.estimate(record, base.u, base.v, top.u, top.v, it) }
+    if (distance == null) Text("Enter ${if (useGround) "the camera height" else "a distance"} as a number.", fontSize = 12.sp)
+    when (outcome) {
+        is HeightResult.Refused -> outcome.reasons.forEach { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+        is HeightResult.Ok -> {
+            HeightDetails(outcome.estimate)
+            OutlinedTextField(label, { label = it }, label = { Text("Label (e.g. tower height)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Button({
+                scope.launch {
+                    val cur = c.repository.find(record.captureId) ?: record
+                    if (cur.calibration.offsets != record.calibration.offsets) { status = "This photo was recalibrated; reopen it and measure again"; return@launch }
+                    val est = outcome.estimate.copy(computedUtcIso = Instant.now().toString(), label = label.trim().ifEmpty { "height ${cur.heights.size + 1}" })
+                    runCatching { c.repository.save(cur.copy(heights = cur.heights + est)) }
+                        .onSuccess { status = "Height saved to the photo (ESTIMATED)"; label = ""; onClear(); if (useGround) camText.toDoubleOrNull()?.let { h -> c.settings.update { it.copy(cameraHeightM = h) } } }
+                        .onFailure { status = "Save failed: ${it.message}" }
+                }
+            }) { Text("Save height") }
+        }
+        null -> Unit
+    }
+    status?.let { Text(it, color = MaterialTheme.colorScheme.secondary, fontSize = 12.sp) }
+}
+
+/** The result with its confidence level, what contributes, the assumptions and any warnings. */
+@Composable
+private fun HeightDetails(e: HeightEstimate) {
+    Text(HeightText.summary(e), fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+    HeightText.banner(e)?.let { Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.tertiary) }
+    Text("What contributes (largest first):", fontSize = 11.sp)
+    HeightText.budgetLines(e).forEach { Text("• $it", fontSize = 11.sp) }
+    e.flags.forEach { Text("⚠ $it", fontSize = 11.sp, color = MaterialTheme.colorScheme.tertiary) }
+    Text("Assumes: " + e.assumptions.joinToString("; "), fontSize = 11.sp)
+}
+
+@Composable
+private fun SavedHeights(c: AppContainer, record: CaptureRecord) {
+    val scope = rememberCoroutineScope()
+    Text("Saved heights (estimates):", fontSize = 12.sp)
+    record.heights.forEachIndexed { i, h ->
+        Column {
+            Row {
+                Text("${h.label ?: "height"}: ${HeightText.summary(h)}", fontSize = 12.sp, modifier = Modifier.weight(1f))
+                TextButton({ scope.launch { val cur = c.repository.find(record.captureId) ?: record; c.repository.save(cur.copy(heights = cur.heights.filterIndexed { j, _ -> j != i })) } }) { Text("Remove") }
+            }
         }
     }
 }

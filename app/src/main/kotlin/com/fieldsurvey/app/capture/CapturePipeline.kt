@@ -173,6 +173,8 @@ class CapturePipeline(
                 title = title?.takeIf { it.isNotBlank() }, notes = notes?.takeIf { it.isNotBlank() },
                 project = cfg.project.takeIf { it.isNotBlank() },
                 magnetic = magnetic,
+                device = com.fieldsurvey.core.DeviceInfo(android.os.Build.MANUFACTURER, android.os.Build.MODEL, android.os.Build.VERSION.SDK_INT),
+                calibrationEpochId = cfg.calibrationEpochId,
             )
         )
 

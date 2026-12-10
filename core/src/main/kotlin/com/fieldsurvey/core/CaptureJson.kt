@@ -64,7 +64,10 @@ object CaptureJson {
                 "deviation_ut" to d(m.deviationUt), "deviation_pct" to d(m.deviationPct), "band" to s(m.band.name)) } ?: JsonNull)),
         "calibration" to obj(
             "offsets_deg" to offsets(r.calibration.offsets), "offsets_at_capture_deg" to offsets(r.calibration.offsetsAtCapture),
-            "modified_after_capture" to b(r.calibration.modifiedAfterCapture)),
+            "modified_after_capture" to b(r.calibration.modifiedAfterCapture)).let { c ->
+            // written only when known, so records without an epoch are byte-identical to before
+            r.calibration.epochIdAtCapture?.let { JsonObject(c + ("epoch_id_at_capture" to JsonPrimitive(it))) } ?: c
+        },
         "timing" to obj("sync_method" to s(r.timing.syncMethod), "sync_note" to s(r.timing.syncNote),
             "press_elapsed_ns" to l(r.timing.pressElapsedNs), "camera_timestamp_ns" to l(r.timing.cameraTimestampNs),
             "exposure_time_ns" to l(r.timing.exposureTimeNs), "target_ns" to l(r.timing.targetNs),
@@ -99,7 +102,13 @@ object CaptureJson {
         "target_estimate" to (r.target?.let { target(it) } ?: JsonNull),
         "point_estimates" to JsonArray(r.points.map { target(it) }),
         "repeat_of" to (r.repeat?.let { repeat(it) } ?: JsonNull),
-    )
+    ).let { m ->
+        // written only when present, so photos without them are byte-identical to before
+        var out = m
+        r.device?.let { out = JsonObject(out + ("device" to DeviceJson.encode(it))) }
+        if (r.heights.isNotEmpty()) out = JsonObject(out + ("height_estimates" to HeightJson.encode(r.heights)))
+        out
+    }
 
     private fun repeat(x: RepeatSection) = obj("reference_capture_id" to s(x.referenceCaptureId), "reference_filename" to s(x.referenceFilename),
         "reference_utc_iso" to s(x.referenceUtcIso), "alignment_method" to s(x.alignmentMethod),
@@ -175,7 +184,8 @@ object CaptureJson {
                     ori.int("display_rotation_deg"), ori.list("quaternion_wxyz"), ori.list("rotation_matrix_row_major"),
                     ori.str("sensor_type"), ori.int("sensor_accuracy"), ori.str("sensor_accuracy_label"), ori.dbl("timing_uncertainty_ms"),
                     readMagnetic(ori)),
-                calibration = CalibrationSection(readOffsets(cal.o("offsets_deg")), atCap, cal.bool("modified_after_capture") ?: false),
+                calibration = CalibrationSection(readOffsets(cal.o("offsets_deg")), atCap, cal.bool("modified_after_capture") ?: false,
+                    cal.str("epoch_id_at_capture")?.takeIf { it.isNotBlank() }),
                 timing = TimingSection(tm.str("sync_method") ?: "", tm.str("sync_note") ?: "", tm.lng("press_elapsed_ns"), tm.lng("camera_timestamp_ns"),
                     tm.lng("exposure_time_ns"), tm.lng("target_ns"), tm.str("camera_timestamp_source"), tm.bool("timestamp_compatible"),
                     tm.str("selection_edge"), tm.bool("interpolated"), tm.dbl("nearest_sample_offset_ms")),
@@ -194,6 +204,8 @@ object CaptureJson {
                 target = (j["target_estimate"] as? JsonObject)?.let { readTarget(it) },
                 points = (j["point_estimates"] as? JsonArray)?.mapNotNull { (it as? JsonObject)?.let { o -> readTarget(o) } } ?: emptyList(),
                 repeat = (j["repeat_of"] as? JsonObject)?.let { readRepeat(it) },
+                device = (j["device"] as? JsonObject)?.let { DeviceJson.decode(it) },
+                heights = HeightJson.decode(j["height_estimates"]),
             )
         } catch (e: RuntimeException) {
             throw InvalidRecordException("Malformed record: ${e.message}", e)

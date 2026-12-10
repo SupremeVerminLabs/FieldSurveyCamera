@@ -1,0 +1,12 @@
+# FieldSurveyCamera sensor log v1
+# photographic height: tapped base and top in one photo, with a user-entered or ground-plane distance; htruth is independent trigonometry
+ori,10000000000,0.619582397,0.706498319,-0.257144359,-0.225509550,3
+ori,10020000000,0.619582397,0.706498319,-0.257144359,-0.225509550,3
+evt,10020000000,probe name=ground_plane rot=ROT_0 hfov=40.0 vfov=60.0 himg=4000 htaps=0/-0.383986/0/0.383986 hcamh=1.6 htruth=8.2563
+evt,10020000000,probe name=user_horizontal rot=ROT_0 hfov=40.0 vfov=60.0 himg=4000 htaps=0/-0.383986/0/0.383986 hdist=18.288 hkind=H hsig=0.5 htruth=8.2563
+evt,10020000000,probe name=user_slant rot=ROT_0 hfov=40.0 vfov=60.0 himg=4000 htaps=0/-0.383986/0/0.383986 hdist=18.358 hkind=S hsig=0.5 htruth=8.2563
+evt,10020000000,probe name=user_sigma_not_given rot=ROT_0 hfov=40.0 vfov=60.0 himg=4000 htaps=0/-0.383986/0/0.383986 hdist=18.288 hkind=H
+evt,10020000000,probe name=ground_plane_elev_offset rot=ROT_0 hfov=40.0 vfov=60.0 himg=4000 htaps=0/-0.383986/0/0.383986 hcamh=1.6 calib=0.0/0.5/0.0 htruth=9.2010
+evt,10020000000,probe name=user_distance_elev_offset rot=ROT_0 hfov=40.0 vfov=60.0 himg=4000 htaps=0/-0.383986/0/0.383986 hdist=18.288 hkind=H hsig=0.5 calib=0.0/0.5/0.0 htruth=8.2769
+evt,10020000000,probe name=refused_shallow_base rot=ROT_0 hfov=40.0 vfov=60.0 himg=4000 htaps=0/-0.243424/0/0.383986 hcamh=1.6
+evt,10020000000,probe name=refused_span_too_small rot=ROT_0 hfov=40.0 vfov=60.0 himg=4000 htaps=0/0.0/0/0.0005 hdist=20.0 hkind=H hsig=0.5

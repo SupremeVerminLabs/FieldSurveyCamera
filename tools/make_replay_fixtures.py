@@ -7,6 +7,7 @@ reviewing a scenario. Real phone recordings (Test mode -> sensor log) can be dro
 
 Probe event grammar (one `evt` line per probe, no commas):
   probe name=<id> rot=<ROT_0|ROT_90|ROT_180|ROT_270> [truth=<bearing>/<elev>/<roll>] [calib=<h>/<e>/<r>] [decl=<deg>] [camh=<m>] [alt=<mslM>]
+  height probes add: hfov=<deg> vfov=<deg> himg=<px> htaps=<ub>/<vb>/<ut>/<vt> and either hcamh=<m> (ground plane) or hdist=<m> hkind=<H|S> [hsig=<m>]; [htruth=<m>]
 """
 import math, pathlib
 
@@ -120,5 +121,36 @@ lines.append(f"evt,{T0 + 20_000_000},probe name=wrap_through_north rot=ROT_0 cal
 lines.append(f"evt,{T0 + 60 * S},probe name=stale_fix_60s rot=ROT_0 calib=5.0/-0.5/0.0 decl=13.2 camh=1.6")
 lines.append(f"evt,{T0 + 20_000_000},probe name=known_elev rot=ROT_0 calib=5.0/-0.5/0.0 decl=13.2 camh=1.6 alt=800.0")
 write("corrections_and_target", lines)
-(OUT / "index.txt").write_text("\n".join(["steady_portrait","rotations","north_sweep","timing_edges","near_vertical","corrections_and_target"]) + "\n")
+
+# 7. height_from_photo: base and top of an object tapped in one photo (camera 1.6 m above level ground, base 5 deg below the horizon, top 20 deg above,
+#    camera aimed 7.5 deg up, 60 deg vertical field of view). Tap positions and the expected heights are built here with plain trigonometry,
+#    independently of the app code, so the golden file cannot simply enshrine a wrong answer (probe htruth=).
+import math
+VF = 60.0
+def tap_v(delta_deg): return math.tan(math.radians(delta_deg)) / math.tan(math.radians(VF / 2))
+def truth_height(cam_elev_deg, base_deg, top_deg, d): return d * (math.tan(math.radians(top_deg)) - math.tan(math.radians(base_deg)))
+CAMH = 1.6
+D_GP = CAMH / math.tan(math.radians(5.0))                      # ground-plane distance for a base 5 deg below the horizon
+VB = tap_v(-5.0 - 7.5); VT = tap_v(20.0 - 7.5)                  # pixel v of base and top for the camera elevation of 7.5 deg
+taps = f"0/{VB:.6f}/0/{VT:.6f}"
+cam = "hfov=40.0 vfov=60.0 himg=4000"
+lines = ["# photographic height: tapped base and top in one photo, with a user-entered or ground-plane distance; htruth is independent trigonometry"]
+lines.append(ori(T0, 40.0, 7.5, 0.0)); lines.append(ori(T0 + 20_000_000, 40.0, 7.5, 0.0))
+def hprobe(name, extra, truth=None):
+    t = f" htruth={truth:.4f}" if truth is not None else ""
+    lines.append(f"evt,{T0 + 20_000_000},probe name={name} rot=ROT_0 {cam} htaps={taps}{extra}{t}")
+hprobe("ground_plane", f" hcamh={CAMH}", truth_height(7.5, -5.0, 20.0, D_GP))
+hprobe("user_horizontal", f" hdist={D_GP:.3f} hkind=H hsig=0.5", truth_height(7.5, -5.0, 20.0, D_GP))
+hprobe("user_slant", f" hdist={D_GP / math.cos(math.radians(5.0)):.3f} hkind=S hsig=0.5", truth_height(7.5, -5.0, 20.0, D_GP))
+hprobe("user_sigma_not_given", f" hdist={D_GP:.3f} hkind=H")
+# +0.5 deg elevation offset (calibration), distance from the ground plane: the camera elevation is 8.0 deg, taps unchanged
+hprobe("ground_plane_elev_offset", f" hcamh={CAMH} calib=0.0/0.5/0.0", truth_height(8.0, -4.5, 20.5, CAMH / math.tan(math.radians(4.5))))
+# the same offset with a user-entered distance: the height barely moves
+hprobe("user_distance_elev_offset", f" hdist={D_GP:.3f} hkind=H hsig=0.5 calib=0.0/0.5/0.0", truth_height(8.0, -4.5, 20.5, D_GP))
+# a base only 0.5 deg below the horizon cannot give a ground-plane distance: refused
+lines.append(f"evt,{T0 + 20_000_000},probe name=refused_shallow_base rot=ROT_0 {cam} htaps=0/{tap_v(-0.5 - 7.5):.6f}/0/{VT:.6f} hcamh={CAMH}")
+# tap points a fraction of a degree apart: too small to measure
+lines.append(f"evt,{T0 + 20_000_000},probe name=refused_span_too_small rot=ROT_0 {cam} htaps=0/0.0/0/0.0005 hdist=20.0 hkind=H hsig=0.5")
+write("height_from_photo", lines)
+(OUT / "index.txt").write_text("\n".join(["steady_portrait","rotations","north_sweep","timing_edges","near_vertical","corrections_and_target","height_from_photo"]) + "\n")
 print("wrote", sorted(p.name for p in OUT.glob("*.csv")))

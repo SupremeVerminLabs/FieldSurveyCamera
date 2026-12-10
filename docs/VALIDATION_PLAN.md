@@ -15,6 +15,9 @@ Each one gates later work, which is why they are first.
 | 4 | Offline map: airplane mode, import a known GeoTIFF/MBTiles/KMZ, check that positions match Google Earth, measure a known distance | R | The mapping and historical-georeferencing batches build on the existing map, so it has to be trusted first. |
 | 5 | Update path: install a new CI build over the current one (Settings > Updates) | A, L | Confirms the release signing key is the same between builds. Photos survive only if this works. Export or archive photos first. |
 
+## Height checks (new, about 15 minutes, checklist X)
+Measure one object of known height with a typed distance and again with the camera-height method, and write down the true height. This is the first real evidence for the default uncertainty numbers. It does not depend on the compass.
+
 ## Can wait (does not block anything planned next)
 Camera controls and lens items (J, S, T), Repeat Photo (O), HUD tracking and guide (U), tracks (Q), exports (H) and the rest of the guided test.
 

@@ -116,7 +116,7 @@ fun DetailScreen(c: AppContainer, record: CaptureRecord, onBack: () -> Unit, onR
                 }
             }, enabled = spot != null, modifier = Modifier.testTag("pin_spot")) { Text(if (spot != null) "Pin this spot (camera position)" else "No camera position saved: cannot pin") }
             preview?.let { bmp ->
-                MeasurablePhoto(bmp, record, measureMode, taps) { p -> taps = if (measureMode == MeasureMode.SIZE) (taps + p).takeLast(2) else listOf(p) }
+                MeasurablePhoto(bmp, record, measureMode, taps) { p -> taps = if (measureMode == MeasureMode.SIZE || measureMode == MeasureMode.HEIGHT) (taps + p).takeLast(2) else listOf(p) }
             }
                 ?: Text(if (c.storage.original(base).exists()) "Loading image…" else "Original image file is missing", fontSize = 12.sp)
 

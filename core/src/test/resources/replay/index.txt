@@ -4,3 +4,4 @@ north_sweep
 timing_edges
 near_vertical
 corrections_and_target
+height_from_photo

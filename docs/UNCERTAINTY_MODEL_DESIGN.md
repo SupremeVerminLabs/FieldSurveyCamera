@@ -247,6 +247,8 @@ edited.
 Additive and optional. No `schema_version` bump. Older readers ignore the new keys. Exports are unchanged until a separate decision.
 
 ## 9. Prerequisites (small, Sonnet-level, before any Batch 5 code)
+**Status: implemented** in `Provenance.kt` (`DeviceInfo`, `CalibrationEpoch`, `BearingSigma`), `LandmarkCheckLog.kt` and the capture pipeline. H1 height (section 5.1) is implemented in `PhotoHeight.kt`; its parameters are the section 6.2 thresholds plus the default sigmas listed in `HeightParameters`, recorded with every result.
+
 1. **Phone and lens identity in each sidecar**: manufacturer, model, camera id and lens label at capture. Without it, photos from the S22+,
    the S20 FE and a cousin's phone cannot be put into separate offset groups.
 2. **Calibration epoch**: an id that changes whenever the heading offset changes. It defines the E4/E7/E8 groups. Today only the offsets
