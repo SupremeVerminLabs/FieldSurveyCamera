@@ -444,7 +444,7 @@ private fun zoomTo(m: MapLibreMap, pts: List<Pair<Double, Double>>, density: Flo
 
 @Composable
 private fun MapButton(text: String, active: Boolean, wide: Boolean = false, onClick: () -> Unit) {
-    Box(Modifier.then(if (wide) Modifier.height(44.dp) else Modifier.size(44.dp)).clip(RoundedCornerShape(12.dp))
+    Box(Modifier.then(if (wide) Modifier.height(48.dp) else Modifier.size(48.dp)).clip(RoundedCornerShape(12.dp))
         .background(if (active) Color(0xFF00B0FF) else Color(0xCC101418)).clickable(onClick = onClick).padding(horizontal = if (wide) 12.dp else 0.dp),
         contentAlignment = Alignment.Center) { Text(text, color = if (active) Color.Black else Color.White, fontSize = 15.sp) }
 }

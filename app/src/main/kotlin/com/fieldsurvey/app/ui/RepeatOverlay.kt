@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Slider
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -28,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -106,7 +108,7 @@ fun RepeatPanel(
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 3.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         // same look as the active lens button: yellow, centred
         Text(if (open) "Repeat options ▴" else "Repeat options ▾", color = Color.Black, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(HudColors.Accent).clickable { open = !open }.padding(horizontal = 14.dp, vertical = 8.dp))
+            modifier = Modifier.minimumInteractiveComponentSize().clip(RoundedCornerShape(16.dp)).background(HudColors.Accent).clickable(role = Role.Button) { open = !open }.padding(horizontal = 14.dp, vertical = 8.dp))
         if (open) Column(Modifier.fillMaxWidth().padding(top = 4.dp).background(HudColors.PanelStrong, RoundedCornerShape(10.dp)).padding(8.dp)) {
             Text("REPEAT  ${reference.originalFilename}" + (reference.user.title?.let { "  “$it”" } ?: ""), color = HudColors.Accent,
                 fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, maxLines = 1)
@@ -129,5 +131,5 @@ fun RepeatPanel(
 @Composable
 private fun SmallChip(text: String, onClick: () -> Unit) {
     Text(text, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium,
-        modifier = Modifier.padding(2.dp).clip(RoundedCornerShape(14.dp)).background(HudColors.Panel).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 6.dp))
+        modifier = Modifier.minimumInteractiveComponentSize().padding(2.dp).clip(RoundedCornerShape(14.dp)).background(HudColors.Panel).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 10.dp, vertical = 6.dp))
 }
