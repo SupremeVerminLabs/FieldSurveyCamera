@@ -1,4 +1,4 @@
-# Uncertainty model: multi-photo reconciliation and photographic height (design, not implemented)
+# Uncertainty model: multi-photo reconciliation and photographic height (design; core implemented)
 
 Status: design for Batch 5. Nothing here is implemented. The structure can be built and tested now. The **numbers** it needs (how big the
 compass offset is, how much of it is shared between photos) come from the phone validation in `VALIDATION_PLAN.md`. Until then the app must
@@ -281,6 +281,29 @@ Additive and optional. No `schema_version` bump. Older readers ignore the new ke
 
 After phone validation item 1 (landmark bearings, ideally at 3 or more sites), replace the default sigmas with measured ones. Until then
 every result carries the defaults banner.
+
+### 11.1 Status of step 3 (reconciliation core)
+Implemented in `core/.../Reconcile.kt` with `ReconcileTest`. Not yet wired into the app: steps 4 (map display) and 5 (feature storage and
+staleness) remain. What was built, and where it differs from the text above:
+* Groups: per photo (compass random), per station (GPS east, GPS north, aiming, local disturbance), per phone + calibration epoch (compass
+  offset; the group's sigma is the largest of its members'), one region group (declination). Defaults: local disturbance 1.0°, declination
+  0.3°, GPS 10 m when unknown (flagged). All are recorded with the result.
+* Weights use everything that differs between stations (random, GPS, aiming, local); shared rotations are left out of the weights and carried
+  through A Σ Aᵀ only, as in 4.2.
+* **Change from 4.3:** the consistency check tests the residuals against their full covariance (I − JA) Σ (I − JA)ᵀ, using a pseudo-inverse,
+  with the degrees of freedom set by its rank. Normalising by the random sigma alone flagged "photos disagree" whenever two phones with
+  different compass offsets were combined, which then inflated the uncertainty: the coverage test showed 56% of fixes inside the stated
+  1σ region where 39% belong. With the full covariance it matches. Per-photo "expected ±" uses the residual's own sigma.
+* The "behind the camera" check is done on the best-crossing pair before solving, and on every photo after.
+* Coverage tests (1500 simulated sets each, fixed seeds, also re-run on two other seeds): 90° crossing with one phone, and four stations with
+  two phones, a duplicate spot and a small-structure feature. Mutation checks (drop the shared term, count a duplicate spot as a new station,
+  wrong 95% multiplier) each fail a test.
+* Not done yet: replay goldens for reconciliation (add when the app path exists), timing-based hand-motion term (E2; covered by the default
+  random part), height of the reconciled target (4.4).
+
+Defaults taken for section 12 while the questions are open: (1) photos from different phones are allowed and get separate compass-offset
+groups; photos with no recorded phone share one group and are flagged. (2) Feature size is a three-way choice (point 0.5 m, small structure
+5 m, large area 25 m wide); a typed width can be added later without changing the model. (3) Does not affect reconciliation.
 
 ## 12. Questions for you
 1. Shall photos from different phones be allowed in one reconciliation? The model handles it once phone identity is recorded. Before that,
