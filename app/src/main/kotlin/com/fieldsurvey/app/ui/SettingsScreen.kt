@@ -1,5 +1,7 @@
 package com.fieldsurvey.app.ui
 
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.minimumInteractiveComponentSize
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -484,16 +486,18 @@ private fun Section(title: String, defaultOpen: Boolean = false, content: @Compo
 
 @Composable
 private fun SwitchRow(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    // the whole row (label included) flips the switch, not just the small switch itself
+    Row(Modifier.fillMaxWidth().toggleable(value, role = Role.Switch, onValueChange = onChange), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), fontSize = 14.sp)
-        Switch(value, onChange)
+        Switch(value, null)
     }
 }
 
 @Composable
 private fun CheckRow(label: String, value: Boolean, tag: String? = null, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        androidx.compose.material3.Checkbox(value, onChange, modifier = if (tag != null) Modifier.testTag(tag) else Modifier)
+    Row(Modifier.fillMaxWidth().toggleable(value, role = Role.Checkbox, onValueChange = onChange).then(if (tag != null) Modifier.testTag(tag) else Modifier),
+        verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.material3.Checkbox(value, null, modifier = Modifier.minimumInteractiveComponentSize())
         Text(label, Modifier.weight(1f), fontSize = 14.sp)
     }
 }

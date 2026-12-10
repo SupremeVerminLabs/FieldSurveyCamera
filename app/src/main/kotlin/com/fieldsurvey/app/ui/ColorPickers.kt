@@ -1,5 +1,6 @@
 package com.fieldsurvey.app.ui
 
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -43,10 +44,10 @@ fun ColorSwatchRow(label: String, hint: String?, selectedArgb: Int?, allowDefaul
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 0.dp)) { Text("Default", fontSize = 12.sp) }
             HudPalette.SWATCHES.forEach { sw ->
                 val on = selectedArgb == sw.argb
-                Row(Modifier.size(36.dp).clip(CircleShape).background(Color(sw.argb))
+                Row(Modifier.minimumInteractiveComponentSize().size(36.dp).clip(CircleShape).background(Color(sw.argb))
                     .border(if (on) 3.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, CircleShape)
                     .semantics { role = Role.RadioButton; selected = on; contentDescription = sw.label }
-                    .clickable { onPick(sw.argb) }) {}
+                    .clickable(role = Role.RadioButton) { onPick(sw.argb) }) {}
             }
         }
     }

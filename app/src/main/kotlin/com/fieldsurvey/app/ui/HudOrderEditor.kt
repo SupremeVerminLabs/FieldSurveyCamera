@@ -1,5 +1,8 @@
 package com.fieldsurvey.app.ui
 
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -57,9 +60,9 @@ fun HudElementsEditor(current: Set<HudElement>, onChange: (Set<HudElement>) -> U
             Text(title, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 4.dp))
             HudElement.values().filter { it.graphic == graphic }.forEach { e ->
                 val on = e in current
-                Row(Modifier.fillMaxWidth().clickable { onChange(if (on) current - e else current + e) }.testTag("hud_el_${e.name}"),
+                Row(Modifier.fillMaxWidth().toggleable(on, role = Role.Checkbox) { onChange(if (it) current + e else current - e) }.testTag("hud_el_${e.name}"),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(on, { onChange(if (it) current + e else current - e) })
+                    Checkbox(on, null, modifier = Modifier.minimumInteractiveComponentSize())
                     Text(e.label, fontSize = 14.sp)
                 }
             }

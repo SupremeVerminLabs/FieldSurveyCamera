@@ -1,5 +1,8 @@
 package com.fieldsurvey.app.ui
 
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material3.minimumInteractiveComponentSize
 import android.net.Uri
 import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -237,7 +240,7 @@ private fun RangeLimitPanel(c: AppContainer, markers: List<Marker>, imperial: Bo
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
         Text("Groups", style = MaterialTheme.typography.titleSmall)
         markers.groupBy { RangeLimits.groupKey(it) }.entries.sortedBy { groupLabel(it.key) }.forEach { (k, list) ->
-            Row(Modifier.fillMaxWidth().clickable { onTarget(RangeTarget(RangeScope.GROUP, k, groupLabel(k))) }, verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { onTarget(RangeTarget(RangeScope.GROUP, k, groupLabel(k))) }, verticalAlignment = Alignment.CenterVertically) {
                 Text("${groupLabel(k)} (${list.size})", Modifier.weight(1f), fontSize = 13.sp)
                 TextButton({ onTarget(RangeTarget(RangeScope.GROUP, k, groupLabel(k))) }) { Text(ruleLabel(limits.rules.firstOrNull { it.scope == RangeScope.GROUP && it.key == k }, limits.defaultLimitM, imperial), fontSize = 12.sp) }
             }
@@ -247,7 +250,7 @@ private fun RangeLimitPanel(c: AppContainer, markers: List<Marker>, imperial: Bo
         if (tags.isEmpty()) Text("No tags yet. Use Tag on a marker, or import a KML whose layers are named (they become tags).", fontSize = 12.sp)
         tags.entries.sortedBy { it.key }.forEach { (k, list) ->
             val name = list.first()
-            Row(Modifier.fillMaxWidth().clickable { onTarget(RangeTarget(RangeScope.TAG, name, "tag $name")) }, verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { onTarget(RangeTarget(RangeScope.TAG, name, "tag $name")) }, verticalAlignment = Alignment.CenterVertically) {
                 Text("$name (${list.size})", Modifier.weight(1f), fontSize = 13.sp)
                 TextButton({ onTarget(RangeTarget(RangeScope.TAG, name, "tag $name")) }) { Text(ruleLabel(limits.rules.firstOrNull { it.scope == RangeScope.TAG && it.key.trim().lowercase() == k }, limits.defaultLimitM, imperial), fontSize = 12.sp) }
             }
@@ -269,7 +272,7 @@ private fun RangeRuleDialog(target: RangeTarget, limits: RangeLimits, imperial: 
         title = { Text("Range limit: ${target.label}") },
         text = { Column {
             listOf("Follow the broader setting (default: no limit)", "Hide when farther than…", "Always show (ignore broader limits)").forEachIndexed { i, label ->
-                Row(Modifier.fillMaxWidth().clickable { mode = i }, verticalAlignment = Alignment.CenterVertically) { RadioButton(mode == i, { mode = i }); Text(label, fontSize = 14.sp) }
+                Row(Modifier.fillMaxWidth().selectable(mode == i, role = Role.RadioButton) { mode = i }, verticalAlignment = Alignment.CenterVertically) { RadioButton(mode == i, null, Modifier.minimumInteractiveComponentSize()); Text(label, fontSize = 14.sp) }
             }
             if (mode == 1) OutlinedTextField(text, { text = it }, label = { Text("Distance (${if (imperial) "mi" else "km"})") }, singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), isError = parsed == null)

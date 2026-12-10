@@ -1,5 +1,7 @@
 package com.fieldsurvey.app.ui
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -121,7 +123,7 @@ fun GalleryScreen(c: AppContainer, onBack: () -> Unit, onRepeat: (CaptureRecord)
                 }
             }
             OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("Search text, tag:shaft, dir:NE, date") }, modifier = Modifier.fillMaxWidth())
-            aiStatus?.let { Text("$it  ✕", fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.clickable { aiStatus = null }) }
+            aiStatus?.let { Text("$it  ✕", fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.minimumInteractiveComponentSize().clickable(role = Role.Button, onClickLabel = "Dismiss") { aiStatus = null }) }
             if (projects.isNotEmpty()) {
                 Box {
                     TextButton({ projectMenu = true }) { Text("Project: ${project ?: "All"}") }
