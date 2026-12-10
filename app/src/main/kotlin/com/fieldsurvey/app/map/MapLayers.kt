@@ -77,7 +77,11 @@ class MapLayerStore(context: Context) {
         }
         var l = l0.filter { !(it.id.startsWith("img:") || it.id.startsWith("vec:")) || it.id in ids }
         for (d in datasets) when (d.kind) {
-            DatasetKind.IMAGERY -> if (l.none { it.id == "img:${d.id}" }) l = listOf(LayerState("img:${d.id}", true, 1f)) + l
+            DatasetKind.IMAGERY -> if (l.none { it.id == "img:${d.id}" }) {
+                // imported imagery goes just above the built-in and online maps (list order is bottom first), else the opaque built-in land would hide it
+                val i = l.indexOfLast { it.id.startsWith("base:") || it.id.startsWith("online:") } + 1
+                l = l.take(i) + LayerState("img:${d.id}", true, 1f) + l.drop(i)
+            }
             DatasetKind.VECTOR -> if (l.none { it.id == "vec:${d.id}" }) { val i = l.indexOfFirst { it.id.startsWith("srv:") }.let { if (it < 0) l.size else it }; l = l.take(i) + LayerState("vec:${d.id}", true, 1f) + l.drop(i) }
             DatasetKind.DEM -> {}
         }
