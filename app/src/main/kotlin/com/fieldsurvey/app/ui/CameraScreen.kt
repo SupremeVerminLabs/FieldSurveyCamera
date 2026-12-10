@@ -478,7 +478,8 @@ fun CameraScreen(
         captureHud.accuracy?.takeIf { it.needsCalibration }?.let { out += "Compass ${it.label}: move phone in a figure-8" to HudColors.Warn }
         if (captureHud.accuracy == null) out += "Orientation sensor: no data" to HudColors.Warn
         if (record?.location?.latitude == null && settings.showHud) out += (if (locationGranted) "GPS: waiting for fix" else "Location permission off") to HudColors.Warn
-        liveTarget?.let { out += it to (if (it.startsWith("Target≈")) HudColors.Accent else HudColors.Warn) }
+        // the live target line is hidden while repeating a photo (the alignment panel needs the room); it comes back when Repeat ends
+        if (repeatRef == null) liveTarget?.let { out += it to (if (it.startsWith("Target≈")) HudColors.Accent else HudColors.Warn) }
         guideLine?.let { out += it to HudColors.Accent }
         extraLines.forEach { out += it.text to (if (it.warn) HudColors.Warn else HudColors.Accent) }
         if (frozenLines != null) out += "HUD FROZEN (photos use live sensors)" to Color(0xFF80D8FF)

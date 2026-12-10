@@ -16,7 +16,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,23 +78,30 @@ fun RepeatPanel(
     opacity: Float, shown: Boolean, onOpacity: (Float) -> Unit, onToggleShown: () -> Unit, onRestoreZoom: () -> Unit, onExit: () -> Unit,
     onGuideToSpot: (() -> Unit)? = null,
 ) {
+    // compact by default: just the alignment hints. The opacity slider and the buttons are behind "Options" so the camera stays clear.
+    var options by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 3.dp).background(HudColors.PanelStrong, RoundedCornerShape(10.dp)).padding(8.dp)) {
-        Text("REPEAT  ${reference.originalFilename}" + (reference.user.title?.let { "  “$it”" } ?: ""), color = HudColors.Accent,
-            fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("REPEAT  ${reference.originalFilename}" + (reference.user.title?.let { "  “$it”" } ?: ""), color = HudColors.Accent,
+                fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, maxLines = 1, modifier = Modifier.weight(1f))
+            SmallChip(if (options) "Options ▴" else "Options ▾") { options = !options }
+            SmallChip("Exit", onExit)
+        }
         if (imageMissing) Text("Reference image file is missing: matching by the numbers only", color = HudColors.Warn, fontSize = 12.sp)
         live?.let { s -> AlignmentLines(s) }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Opacity ${(opacity * 100).roundToInt()}%", color = Color.White, fontSize = 12.sp, modifier = Modifier.width(96.dp))
-            Slider(opacity, onOpacity, valueRange = 0.1f..0.9f, enabled = shown && !imageMissing, modifier = Modifier.weight(1f)
-                .semantics { contentDescription = "Reference opacity" })
+        if (options) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Opacity ${(opacity * 100).roundToInt()}%", color = Color.White, fontSize = 12.sp, modifier = Modifier.width(96.dp))
+                Slider(opacity, onOpacity, valueRange = 0.1f..0.9f, enabled = shown && !imageMissing, modifier = Modifier.weight(1f)
+                    .semantics { contentDescription = "Reference opacity" })
+            }
+            Row(Modifier.horizontalScroll(rememberScrollState())) {
+                SmallChip(if (shown) "Hide reference" else "Show reference", onToggleShown)
+                SmallChip("Restore lens + zoom", onRestoreZoom)
+                onGuideToSpot?.let { SmallChip("Guide to spot", it) }
+            }
+            Text("Visual alignment only: sensor and GPS differences, not a surveyed station.", color = Color.LightGray, fontSize = 10.sp)
         }
-        Row(Modifier.horizontalScroll(rememberScrollState())) {
-            SmallChip(if (shown) "Hide reference" else "Show reference", onToggleShown)
-            SmallChip("Restore lens + zoom", onRestoreZoom)
-            onGuideToSpot?.let { SmallChip("Guide to spot", it) }
-            SmallChip("Exit repeat", onExit)
-        }
-        Text("Visual alignment only: sensor and GPS differences, not a surveyed station.", color = Color.LightGray, fontSize = 10.sp)
     }
 }
 
