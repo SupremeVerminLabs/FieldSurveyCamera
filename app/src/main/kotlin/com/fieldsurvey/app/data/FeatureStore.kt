@@ -1,0 +1,46 @@
+package com.fieldsurvey.app.data
+
+import android.content.Context
+import com.fieldsurvey.core.Feature
+import com.fieldsurvey.core.FeatureJson
+import com.fieldsurvey.core.Features
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import java.io.File
+
+/**
+ * Features (sites, structures, portals) that photos are grouped under, stored as features.json in app storage, like markers.json.
+ * A photo's own sidecar also carries the feature id and the name it had when assigned, so losing this file never orphans a photo
+ * (see [Features.recoverMissing]).
+ */
+class FeatureStore(context: Context) {
+    private val file = File(context.filesDir, "features.json")
+    private val _features = MutableStateFlow(load())
+    val features: StateFlow<List<Feature>> = _features
+
+    private fun load(): List<Feature> = try { if (file.exists()) FeatureJson.decode(file.readText()) else emptyList() } catch (e: Exception) {
+        DiagnosticLog.add("features.json unreadable: ${e.message}"); emptyList()
+    }
+
+    @Synchronized private fun save(list: List<Feature>) {
+        val part = File(file.path + ".part")
+        part.writeText(FeatureJson.encode(list)); part.renameTo(file)
+        _features.value = list
+    }
+
+    /** Creates a feature; null when the name is blank. */
+    @Synchronized fun create(name: String, description: String? = null, project: String? = null): Feature? {
+        val f = Features.create(name, java.time.Instant.now().toString(), description, project) ?: return null
+        save(_features.value + f); return f
+    }
+
+    @Synchronized fun update(f: Feature) { save(_features.value.map { if (it.id == f.id) f else it }) }
+    @Synchronized fun remove(id: String) { save(Features.withoutFeature(_features.value, id)) }
+
+    /** Adds any feature that photos refer to but this file lacks (rebuilt from the photos' name snapshots). Returns how many. */
+    @Synchronized fun recover(records: List<com.fieldsurvey.core.CaptureRecord>): Int {
+        val missing = Features.recoverMissing(records, _features.value)
+        if (missing.isNotEmpty()) save(_features.value + missing)
+        return missing.size
+    }
+}

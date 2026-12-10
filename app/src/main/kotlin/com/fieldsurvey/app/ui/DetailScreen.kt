@@ -181,6 +181,7 @@ fun DetailScreen(c: AppContainer, record: CaptureRecord, onBack: () -> Unit, onR
                 status = "Located \"$label\" on the photo: see the cross and the bearing under it"
                 scope.launch { detailScroll.animateScrollTo(0) }
             }
+            FeatureSection(c, record)
             TagsAndVoice(c, record, requestMic)
             CameraInfoPanel(record)
             ViewDiagram(record)
