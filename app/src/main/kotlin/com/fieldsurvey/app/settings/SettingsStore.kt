@@ -81,6 +81,8 @@ data class AppSettings(
     val cameraSettingsDisplay: Boolean = false,
     /** Show the live lens name ("main 26 mm") above the zoom buttons. Off by default: it is a diagnostic, not something needed on every shot. */
     val showActiveLens: Boolean = false,
+    /** Colour chosen per live HUD graphic (palette key); a role with no entry keeps its built-in colour. Night mode ignores these. */
+    val hudColors: Map<com.fieldsurvey.core.HudRole, String> = emptyMap(),
     val cameraDisplayItems: Set<CameraDisplayItem> = CameraDisplayItem.values().toSet(),
     /** How the live HUD follows the phone (graphics only; saved photos are unaffected). */
     val hudTracking: HudTracking = HudTracking.SMOOTH,
@@ -169,6 +171,7 @@ class SettingsStore(context: Context) {
             nightMode = prefs.getBoolean("night_mode", d.nightMode),
             cameraSettingsDisplay = prefs.getBoolean("camera_settings_display", d.cameraSettingsDisplay),
             showActiveLens = prefs.getBoolean("show_active_lens", d.showActiveLens),
+            hudColors = com.fieldsurvey.core.HudPalette.parse(prefs.getString("hud_colors", null)),
             cameraDisplayItems = prefs.getString("camera_display_items", null)?.let { CameraDisplayItem.parse(it) } ?: d.cameraDisplayItems,
             hudTracking = HudTracking.parse(prefs.getString("hud_tracking", null)),
             liveHudItems = LiveHudItem.parse(prefs.getString("live_hud_items", null)),
@@ -198,7 +201,7 @@ class SettingsStore(context: Context) {
             putBoolean("target_estimation", s.targetEstimation).putBoolean("live_target", s.liveTargetEstimate)
             putString("quick_tags", s.quickTags.joinToString("|"))
             putBoolean("ar_spots", s.arMarkers).remove("ar_markers").putString("range_limits", RangeLimitsJson.encode(s.rangeLimits)).putBoolean("night_mode", s.nightMode)
-            putBoolean("show_active_lens", s.showActiveLens).putBoolean("camera_settings_display", s.cameraSettingsDisplay).putString("camera_display_items", CameraDisplayItem.encode(s.cameraDisplayItems))
+            putString("hud_colors", com.fieldsurvey.core.HudPalette.encode(s.hudColors)).putBoolean("show_active_lens", s.showActiveLens).putBoolean("camera_settings_display", s.cameraSettingsDisplay).putString("camera_display_items", CameraDisplayItem.encode(s.cameraDisplayItems))
             putString("hud_tracking", s.hudTracking.name).putString("live_hud_items", LiveHudItem.encode(s.liveHudItems)).putBoolean("guide_seen", s.guideSeen)
             putString("target_method", s.targetMethod.name).putFloat("camera_height_m", s.cameraHeightM.toFloat())
             if (s.knownTargetElevationM != null) putFloat("known_target_elev_m", s.knownTargetElevationM.toFloat()) else remove("known_target_elev_m")

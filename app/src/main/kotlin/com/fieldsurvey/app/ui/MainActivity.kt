@@ -58,8 +58,10 @@ class MainActivity : ComponentActivity() {
         setContent {
             // "screen" extra lets instrumented tests open a screen directly (used for CI screenshots).
             val start = Screen.values().firstOrNull { it.name == intent?.getStringExtra("screen") } ?: Screen.CAMERA
-            val night = container.settings.state.collectAsState().value.nightMode
-            FieldSurveyTheme(night) { AppRoot(container, surfaceRotation = { surfaceRotation() }, start) }
+            val st = container.settings.state.collectAsState().value
+            val night = st.nightMode
+            val hudColors = remember(st.hudColors) { com.fieldsurvey.core.HudPalette.resolve(st.hudColors) }
+            FieldSurveyTheme(night, hudColors) { AppRoot(container, surfaceRotation = { surfaceRotation() }, start) }
         }
     }
 

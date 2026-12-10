@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.fieldsurvey.app.settings.ReticleStyle
 import com.fieldsurvey.core.Angles
+import com.fieldsurvey.core.HudRole
 import com.fieldsurvey.core.ScreenMapping
 import java.util.Locale
 import kotlin.math.abs
@@ -31,13 +32,16 @@ import kotlin.math.min
 object HudColors {
     /** Night mode: everything in dim reds to keep dark adaptation. */
     @Volatile var night: Boolean = false
+    /** The user's colour choices (Settings > HUD colours). Empty = every built-in colour, exactly as before. Ignored at night. */
+    @Volatile var custom: Map<HudRole, Int> = emptyMap()
+    private fun day(role: HudRole, builtIn: Color) = custom[role]?.let { Color(it) } ?: builtIn
     private val R1 = Color(0xFFFF4040); private val R2 = Color(0xFFB02020)
-    val Text get() = if (night) R1 else Color(0xFFF2F5F2)
-    val Accent get() = if (night) R1 else Color(0xFFFFD54F)        // reticle / bearing marker (amber, readable on sky and terrain)
-    val Warn get() = if (night) Color(0xFFFF7050) else Color(0xFFFFA040)
-    val Good get() = if (night) R2 else Color(0xFF8BE0A0)
-    val Horizon get() = if (night) R2 else Color(0xCC6EE7FF)
-    val Pin get() = if (night) R1 else Color(0xFFFF6EC7)
+    val Text get() = if (night) R1 else day(HudRole.TEXT, Color(0xFFF2F5F2))
+    val Accent get() = if (night) R1 else day(HudRole.ACCENT, Color(0xFFFFD54F))        // reticle / bearing marker (amber, readable on sky and terrain)
+    val Warn get() = if (night) Color(0xFFFF7050) else day(HudRole.WARN, Color(0xFFFFA040))
+    val Good get() = if (night) R2 else day(HudRole.GOOD, Color(0xFF8BE0A0))
+    val Horizon get() = if (night) R2 else day(HudRole.HORIZON, Color(0xCC6EE7FF))
+    val Pin get() = if (night) R1 else day(HudRole.PIN, Color(0xFFFF6EC7))
     /** Buttons, icons and labels in the camera control area (white by day, dim red at night). */
     val Control get() = if (night) R1 else Color(0xFFF2F5F2)
     val Panel = Color(0x8C000000)
