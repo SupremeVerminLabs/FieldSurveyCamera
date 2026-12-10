@@ -28,6 +28,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -63,6 +64,12 @@ import com.fieldsurvey.core.PhotoHeight
 import com.fieldsurvey.core.RangeKind
 import com.fieldsurvey.core.Stadia
 import com.fieldsurvey.core.TargetResult
+import com.fieldsurvey.core.Geo
+import com.fieldsurvey.core.TwoSpotEstimate
+import com.fieldsurvey.core.TwoSpotHeight
+import com.fieldsurvey.core.TwoSpotResult
+import com.fieldsurvey.core.TwoSpotText
+import com.fieldsurvey.core.distanceBearing
 import com.fieldsurvey.core.UnitSystem
 import com.fieldsurvey.core.Units
 import com.fieldsurvey.core.ViewGeometry
@@ -78,7 +85,7 @@ import kotlin.math.sin
 /** Upright-image coordinates: u = -1 (left) .. 1 (right), v = -1 (bottom) .. 1 (top). */
 data class ImagePoint(val u: Double, val v: Double)
 
-enum class MeasureMode(val label: String) { OFF("Off"), POINT("Point"), SIZE("Size / distance"), HEIGHT("Height") }
+enum class MeasureMode(val label: String) { OFF("Off"), POINT("Point"), SIZE("Size / distance"), HEIGHT("Height"), TOP2("Height, top only (2 photos)") }
 
 private fun f1(v: Double) = String.format(Locale.ROOT, "%.1f", v)
 
@@ -238,11 +245,11 @@ fun MeasurePanel(c: AppContainer, record: CaptureRecord, mode: MeasureMode, onMo
         Row(Modifier.horizontalScroll(rememberScrollState())) {
             MeasureMode.values().forEach { m -> TextButton({ onMode(m); onClear() }) { Text(m.label, color = if (m == mode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) } }
         }
-        if (mode == MeasureMode.OFF) { Text("Point: tap anything in the photo to get its bearing, elevation and estimated coordinates. Size: tap two ends of an object. Height: tap the base and the top of an object.", fontSize = 11.sp); return@Column }
+        if (mode == MeasureMode.OFF) { Text("Point: tap anything in the photo to get its bearing, elevation and estimated coordinates. Size: tap two ends of an object. Height: tap the base and the top of an object. Height, top only: tap the top in two photos taken from two spots on a line toward it (for a hidden base).", fontSize = 11.sp); return@Column }
         if (record.camera.horizontalFovDeg == null) { Text("This photo has no recorded field of view (taken with an older build), so points cannot be measured.", fontSize = 12.sp); return@Column }
         Text("Press the photo and slide: a magnifier shows above your finger; lift to place the pin. The arrows under the photo nudge a pin.", fontSize = 11.sp)
         val dirs = taps.mapNotNull { ViewGeometry.forRecord(record, it.u, it.v) }
-        if (mode != MeasureMode.HEIGHT && taps.isNotEmpty() && dirs.size < taps.size) Text("This photo has no measured true bearing, so tapped points have no direction.", fontSize = 12.sp)
+        if (mode != MeasureMode.HEIGHT && mode != MeasureMode.TOP2 && taps.isNotEmpty() && dirs.size < taps.size) Text("This photo has no measured true bearing, so tapped points have no direction.", fontSize = 12.sp)
         when (mode) {
             MeasureMode.POINT -> {
                 val d = dirs.lastOrNull()
@@ -285,9 +292,11 @@ fun MeasurePanel(c: AppContainer, record: CaptureRecord, mode: MeasureMode, onMo
                 }
             }
             MeasureMode.HEIGHT -> HeightTool(c, record, taps, onClear, units)
+            MeasureMode.TOP2 -> TwoSpotTool(c, record, taps, onClear, units)
             MeasureMode.OFF -> Unit
         }
         if (record.heights.isNotEmpty()) SavedHeights(c, record, units)
+        if (record.twoSpotHeights.isNotEmpty()) SavedTwoSpot(c, record, units)
         if (record.points.isNotEmpty()) {
             Text("Saved points (estimates):", fontSize = 12.sp)
             record.points.forEachIndexed { i, p ->
@@ -465,4 +474,126 @@ private fun SavedHeights(c: AppContainer, record: CaptureRecord, units: UnitSyst
             }
         }
     }
+}
+
+/**
+ * H2 (design 5.3): the top only, seen from two spots on one line toward the object. The top is tapped in this photo and in a second photo the
+ * person picks; the distance between the spots is typed in (GPS is shown only as a rough check). Saved on this photo, ESTIMATED.
+ */
+@Composable
+private fun TwoSpotTool(c: AppContainer, record: CaptureRecord, taps: List<ImagePoint>, onClear: () -> Unit, units: UnitSystem) {
+    val scope = rememberCoroutineScope()
+    val snapshot by c.repository.state.collectAsStateWithLifecycle()
+    var otherId by remember(record.captureId) { mutableStateOf<String?>(null) }
+    var otherTaps by remember(otherId) { mutableStateOf(listOf<ImagePoint>()) }
+    var baseText by remember { mutableStateOf("") }
+    var baseSigmaText by remember { mutableStateOf("") }
+    var riseText by remember { mutableStateOf("0") }
+    var riseSigmaText by remember { mutableStateOf("") }
+    var camText by remember { mutableStateOf("") }
+    var label by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf<String?>(null) }
+    val imperial = units == UnitSystem.IMPERIAL
+    val unit = if (imperial) "ft" else "m"; val toM = if (imperial) 0.3048 else 1.0
+    fun num(t: String): Double? = t.trim().takeIf { it.isNotEmpty() }?.let { it.toDoubleOrNull()?.times(toM) ?: Double.NaN }
+
+    Text("For a top whose base you cannot see. Take one photo of the top, walk straight toward (or away from) it, and take a second. " +
+        "Measure the distance between the two spots (tape or paces). Tap the top here, pick the other photo, and tap the same top there.", fontSize = 11.sp)
+    if (taps.isEmpty()) Text("Tap the top in this photo.", fontSize = 12.sp)
+    val other = otherId?.let { id -> snapshot.records.firstOrNull { it.captureId == id } }
+    if (other == null) {
+        val candidates = remember(snapshot.records, record.captureId) {
+            snapshot.records.filter { it.captureId != record.captureId && it.camera.horizontalFovDeg != null }
+                .sortedBy { kotlin.math.abs(it.time.epochMs - record.time.epochMs) }.take(12)
+        }
+        Text(if (candidates.isEmpty()) "No other photo with a recorded field of view." else "Pick the other photo (closest in time first):", fontSize = 12.sp)
+        candidates.forEach { p ->
+            val apart = gpsApartM(record, p)?.let { ", ${Units.lengthLabel(it, units)} away by GPS" } ?: ""
+            val mins = kotlin.math.abs(p.time.epochMs - record.time.epochMs) / 60_000
+            TextButton({ otherId = p.captureId }) { Text("${p.originalFilename} (${mins} min apart$apart)", fontSize = 12.sp) }
+        }
+        status?.let { Text(it, color = MaterialTheme.colorScheme.secondary, fontSize = 12.sp) }
+        return
+    }
+    Row {
+        Text("Other photo: ${other.originalFilename}", fontSize = 12.sp, modifier = Modifier.weight(1f))
+        TextButton({ otherId = null }) { Text("Change") }
+    }
+    val bmp by produceState<android.graphics.Bitmap?>(null, other.captureId) {
+        value = withContext(Dispatchers.IO) { runCatching { ImageLoading.loadUpright(c.storage.original(c.repository.baseOf(other)), other.image.exifOrientation, 1600) }.getOrNull() }
+    }
+    bmp?.let { b ->
+        Text("Tap the same top in the other photo:", fontSize = 12.sp)
+        MeasurablePhoto(b, other, MeasureMode.TOP2, otherTaps, { otherTaps = listOf(it) }, { _, p -> otherTaps = listOf(p) })
+    } ?: Text("Loading the other photo…", fontSize = 12.sp)
+
+    val gps = gpsApartM(record, other)
+    Num("Distance between the two spots ($unit)", baseText, Modifier.fillMaxWidth()) { baseText = it }
+    gps?.let { Text("GPS puts them about ${Units.lengthLabel(it, units)} apart: only a rough check, GPS is not good enough for this distance.", fontSize = 11.sp) }
+    Num("Distance uncertainty ± ($unit, optional)", baseSigmaText, Modifier.fillMaxWidth()) { baseSigmaText = it }
+    Num("Nearer spot's camera is higher by ($unit, 0 if level; negative if lower)", riseText, Modifier.fillMaxWidth()) { riseText = it }
+    Num("Height difference uncertainty ± ($unit, optional)", riseSigmaText, Modifier.fillMaxWidth()) { riseSigmaText = it }
+    Num("Camera height above the ground at the nearer spot ($unit, optional)", camText, Modifier.fillMaxWidth()) { camText = it }
+
+    val tA = taps.lastOrNull(); val tB = otherTaps.lastOrNull()
+    if (tA == null || tB == null) { Text("Tap the top in both photos (${listOfNotNull(tA, tB).size}/2).", fontSize = 12.sp); return }
+    val baseline = num(baseText)
+    if (baseline == null) { Text("Enter the distance between the two spots.", fontSize = 12.sp); return }
+    val (pa, whyA) = TwoSpotHeight.photoOf(record, tA.u, tA.v)
+    val (pb, whyB) = TwoSpotHeight.photoOf(other, tB.u, tB.v)
+    if (pa == null || pb == null) { listOfNotNull(whyA, whyB).forEach { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }; return }
+    val outcome = TwoSpotHeight.estimate(pa, pb, baseline, num(baseSigmaText), num(riseText) ?: 0.0, num(riseSigmaText), num(camText))
+    when (outcome) {
+        is TwoSpotResult.Refused -> outcome.reasons.forEach { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+        is TwoSpotResult.Ok -> {
+            TwoSpotDetails(outcome.estimate, units)
+            OutlinedTextField(label, { label = it }, label = { Text("Label (e.g. headframe top)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Button({
+                scope.launch {
+                    val cur = c.repository.find(record.captureId) ?: record
+                    if (cur.calibration.offsets != record.calibration.offsets) { status = "This photo was recalibrated; reopen it and measure again"; return@launch }
+                    val est = outcome.estimate.copy(computedUtcIso = Instant.now().toString(), label = label.trim().ifEmpty { "top height ${cur.twoSpotHeights.size + 1}" })
+                    runCatching { c.repository.save(cur.copy(twoSpotHeights = cur.twoSpotHeights + est)) }
+                        .onSuccess { status = "Height saved to this photo (ESTIMATED)"; label = ""; onClear(); otherTaps = emptyList() }
+                        .onFailure { status = "Save failed: ${it.message}" }
+                }
+            }) { Text("Save height") }
+        }
+    }
+    status?.let { Text(it, color = MaterialTheme.colorScheme.secondary, fontSize = 12.sp) }
+}
+
+@Composable
+private fun TwoSpotDetails(e: TwoSpotEstimate, units: UnitSystem) {
+    Text(TwoSpotText.summary(e, units), fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+    if (e.defaultsUsed) Text(HeightText.DEFAULTS_BANNER, fontSize = 11.sp, color = MaterialTheme.colorScheme.tertiary)
+    Text("What contributes (largest first):", fontSize = 11.sp)
+    TwoSpotText.budgetLines(e, units).forEach { Text("• $it", fontSize = 11.sp) }
+    e.flags.forEach { Text("⚠ $it", fontSize = 11.sp, color = MaterialTheme.colorScheme.tertiary) }
+    Text("Assumes: " + e.assumptions.joinToString("; "), fontSize = 11.sp)
+}
+
+@Composable
+private fun SavedTwoSpot(c: AppContainer, record: CaptureRecord, units: UnitSystem) {
+    val scope = rememberCoroutineScope()
+    val snapshot by c.repository.state.collectAsStateWithLifecycle()
+    Text("Saved top heights from two photos (estimates):", fontSize = 12.sp)
+    record.twoSpotHeights.forEachIndexed { i, h ->
+        val otherId = if (h.near.captureId == record.captureId) h.far.captureId else h.near.captureId
+        val stale = TwoSpotHeight.otherChanged(h, record.captureId, snapshot.records.firstOrNull { it.captureId == otherId })
+        Column {
+            Row {
+                Text("${h.label ?: "top height"}: ${TwoSpotText.summary(h, units)}", fontSize = 12.sp, modifier = Modifier.weight(1f))
+                TextButton({ scope.launch { val cur = c.repository.find(record.captureId) ?: record; c.repository.save(cur.copy(twoSpotHeights = cur.twoSpotHeights.filterIndexed { j, _ -> j != i })) } }) { Text("Remove") }
+            }
+            stale?.let { Text(it, fontSize = 12.sp, color = Color(0xFFFFB74D)) }
+        }
+    }
+}
+
+/** GPS distance between two photos' positions, or null when either has none. Only a rough check: never used as the H2 baseline. */
+private fun gpsApartM(a: CaptureRecord, b: CaptureRecord): Double? {
+    val la = a.location.latitude ?: return null; val oa = a.location.longitude ?: return null
+    val lb = b.location.latitude ?: return null; val ob = b.location.longitude ?: return null
+    return Geo.distanceBearing(la, oa, lb, ob).first
 }

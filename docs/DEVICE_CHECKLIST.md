@@ -265,3 +265,10 @@ Easiest way to run this whole checklist: Settings › Guided hardware test (or c
 - [ ] Reset all to default puts every colour back. Restart the app: the choices are still there.
 - [ ] Night mode on: everything stays red whatever was chosen; off again brings the choices back.
 - [ ] Settings > Custom HUD styles > Edit (or copy a built-in): Text colour and Crosshair colour circles. Take a photo with that style: the _HUD.jpg copy uses them. Built-in styles keep white text and a yellow crosshair.
+
+## AG. Heights from several photos (NOT yet verified on a phone)
+- [ ] Position from several photos, with 3 photos of a feature whose height you know (a survey benchmark, a building with known elevation, a summit on the map): the dialog shows "Height above sea level ≈ … ±…" with a budget. Write down the shown value and the known value.
+- [ ] Settings › Units imperial: the height leads with feet and keeps metres.
+- [ ] Measure on photo › Height, top only (2 photos): take a photo of a tall top, walk 20 to 30 m straight toward it, take another. Tape or pace the distance. Tap the top in one photo, pick the other, tap the top there, type the distance. Compare with a known height (or the one-photo Height tool with a taped distance).
+- [ ] Spots too close (2 m apart, far from the object): the tool refuses and says to walk further.
+- [ ] Recalibrate the other photo: the saved top height on this photo shows STALE.
