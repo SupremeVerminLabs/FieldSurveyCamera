@@ -10,7 +10,7 @@ import org.json.JSONObject
  */
 object MapStyle {
     /** GeoJSON sources the screen fills after the style loads. */
-    val DATA_SOURCES = listOf("photos", "cones", "targets", "uncertainty", "markers", "tracks", "livetrack", "position", "measure", "selection")
+    val DATA_SOURCES = listOf("photos", "cones", "targets", "uncertainty", "recon", "markers", "tracks", "livetrack", "position", "measure", "selection")
 
     /** Layer ids the screen can tap on, by kind. */
     val TAPPABLE = mutableListOf("photos-c", "targets-c", "markers-c")
@@ -123,6 +123,21 @@ object MapStyle {
                     // estimated locations: hollow orange rings, never the same look as a measured camera position
                     layers.put(JSONObject().put("id", "targets-c").put("type", "circle").put("source", "targets").put("layout", vis(st.visible))
                         .put("paint", JSONObject().put("circle-color", "rgba(0,0,0,0)").put("circle-radius", 7).put("circle-stroke-color", JSONArray(listOf("match", JSONArray(listOf("get", "kind")), "point", "#E040FB", "#FF9100"))).put("circle-stroke-width", 3).put("circle-stroke-opacity", op)))
+                }
+                id == "srv:recon" -> {
+                    // estimated from several photos: magenta, grey when an input photo has changed since (stale). Never the look of a measured point.
+                    fun kind(k: String) = JSONArray(listOf("==", JSONArray(listOf("get", "kind")), k))
+                    val colour = JSONArray(listOf("case", JSONArray(listOf("==", JSONArray(listOf("get", "stale")), true)), "#9E9E9E", "#E040FB"))
+                    val dash = JSONArray(listOf(2, 2))
+                    layers.put(JSONObject().put("id", "recon-ellipse-f").put("type", "fill").put("source", "recon").put("filter", kind("recon-ellipse")).put("layout", vis(st.visible)).put("paint", JSONObject().put("fill-color", colour).put("fill-opacity", 0.14 * op)))
+                    layers.put(JSONObject().put("id", "recon-ellipse-l").put("type", "line").put("source", "recon").put("filter", kind("recon-ellipse")).put("layout", vis(st.visible)).put("paint", JSONObject().put("line-color", colour).put("line-width", 2).put("line-opacity", op)))
+                    layers.put(JSONObject().put("id", "recon-wedge-f").put("type", "fill").put("source", "recon").put("filter", kind("recon-wedge")).put("layout", vis(st.visible)).put("paint", JSONObject().put("fill-color", colour).put("fill-opacity", 0.10 * op)))
+                    layers.put(JSONObject().put("id", "recon-excluded-l").put("type", "line").put("source", "recon").put("filter", kind("recon-excluded")).put("layout", vis(st.visible)).put("paint", JSONObject().put("line-color", "#9E9E9E").put("line-width", 1.5).put("line-dasharray", dash).put("line-opacity", op)))
+                    // a line that misses the combined fix by more than twice what was expected is drawn dashed
+                    layers.put(JSONObject().put("id", "recon-line-l").put("type", "line").put("source", "recon").put("filter", JSONArray(listOf("all", kind("recon-line"), JSONArray(listOf("!=", JSONArray(listOf("get", "miss")), true))))).put("layout", vis(st.visible)).put("paint", JSONObject().put("line-color", colour).put("line-width", 1.5).put("line-opacity", op)))
+                    layers.put(JSONObject().put("id", "recon-miss-l").put("type", "line").put("source", "recon").put("filter", JSONArray(listOf("all", kind("recon-line"), JSONArray(listOf("==", JSONArray(listOf("get", "miss")), true))))).put("layout", vis(st.visible)).put("paint", JSONObject().put("line-color", "#FFB300").put("line-width", 2).put("line-dasharray", dash).put("line-opacity", op)))
+                    layers.put(JSONObject().put("id", "recon-fix-c").put("type", "circle").put("source", "recon").put("filter", kind("recon-fix")).put("layout", vis(st.visible))
+                        .put("paint", JSONObject().put("circle-color", "rgba(0,0,0,0)").put("circle-radius", 6).put("circle-stroke-color", colour).put("circle-stroke-width", 3).put("circle-stroke-opacity", op)))
                 }
                 id == "srv:markers" -> circle(layers, "markers", "#FF1744", "#FFFFFF", 7.0, st, op)
             }

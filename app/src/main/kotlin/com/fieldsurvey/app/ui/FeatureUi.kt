@@ -81,6 +81,7 @@ fun FeatureSection(c: AppContainer, record: CaptureRecord) {
             TextButton({ picker = true }) { Text(if (id == null) "Assign to feature…" else "Change feature…") }
             if (feature != null) TextButton({ editing = true }) { Text("Edit feature…") }
         }
+        if (feature != null) ReconcileSection(c, feature, Features.photosOf(feature.id, repo.records))
     }
     if (picker) FeaturePickerDialog(c, record.user.project, showRemove = id != null, onDismiss = { picker = false }) { f ->
         picker = false

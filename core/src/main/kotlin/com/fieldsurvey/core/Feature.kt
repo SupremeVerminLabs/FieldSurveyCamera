@@ -21,6 +21,8 @@ data class Feature(
     val latitude: Double? = null, val longitude: Double? = null, val altitudeMslM: Double? = null,
     val createdUtcIso: String? = null, val notes: String? = null,
     val references: List<FeatureRef> = emptyList(),
+    /** Saved multi-photo position estimates (design 8.1). Optional and additive: absent in older files. */
+    val estimates: List<StoredReconcile> = emptyList(),
 )
 
 object FeatureJson {
@@ -30,7 +32,10 @@ object FeatureJson {
         JsonObject(linkedMapOf("id" to JsonPrimitive(f.id), "name" to JsonPrimitive(f.name), "description" to s(f.description), "project" to s(f.project),
             "latitude" to d(f.latitude), "longitude" to d(f.longitude), "altitude_msl_m" to d(f.altitudeMslM),
             "created_utc_iso" to s(f.createdUtcIso), "notes" to s(f.notes),
-            "references" to JsonArray(f.references.map { JsonObject(linkedMapOf("text" to JsonPrimitive(it.text), "url" to s(it.url))) })))
+            "references" to JsonArray(f.references.map { JsonObject(linkedMapOf("text" to JsonPrimitive(it.text), "url" to s(it.url))) }))).let { base ->
+            // the key is written only when there is something to store, so files without estimates are byte-for-byte what they were
+            if (f.estimates.isEmpty()) base else JsonObject(base + ("estimates" to JsonArray(f.estimates.map { ReconcileJson.encode(it) })))
+        }
     }).toString()
 
     /** Tolerant: unknown keys ignored, entries without an id or name skipped, never throws. Duplicate ids keep the first. */
@@ -49,7 +54,8 @@ object FeatureJson {
                 val t = (ro["text"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
                 FeatureRef(t, (ro["url"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() })
             } ?: emptyList()
-            Feature(id, name, str("description"), str("project"), dbl("latitude"), dbl("longitude"), dbl("altitude_msl_m"), str("created_utc_iso"), str("notes"), refs)
+            val est = (o["estimates"] as? JsonArray)?.mapNotNull { (it as? JsonObject)?.let { x -> ReconcileJson.decode(x) } } ?: emptyList()
+            Feature(id, name, str("description"), str("project"), dbl("latitude"), dbl("longitude"), dbl("altitude_msl_m"), str("created_utc_iso"), str("notes"), refs, est)
         }
     }
 }
