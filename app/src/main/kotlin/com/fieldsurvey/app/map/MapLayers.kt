@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** One entry in the layer manager. Ids: img:<dataset>, ter:<STYLE>, vec:<dataset>, srv:<photos|cones|targets|markers|tracks>. */
+/** One entry in the layer manager. Ids: img:<dataset>, ter:<STYLE>, vec:<dataset>, srv:<photos|cones|targets|recon|markers|tracks>. */
 data class LayerState(val id: String, val visible: Boolean, val opacity: Float)
 
 data class MapConfig(
@@ -27,7 +27,7 @@ class MapLayerStore(context: Context) {
     val config: StateFlow<MapConfig> = _cfg
 
     companion object {
-        val SURVEY = listOf("srv:tracks", "srv:cones", "srv:photos", "srv:targets", "srv:markers")
+        val SURVEY = listOf("srv:tracks", "srv:cones", "srv:photos", "srv:targets", "srv:recon", "srv:markers")
         fun label(id: String, datasets: List<DatasetInfo>): String = when {
             id == "base:usa" -> "Basic USA map (states, lakes, cities)"
             id == "base:detail" -> "Major roads and mountain peaks"
@@ -35,7 +35,7 @@ class MapLayerStore(context: Context) {
             id == "online:imagery" -> "Online aerial imagery (USGS, US only; needs signal)"
             id.startsWith("ter:") -> runCatching { TerrainStyle.valueOf(id.removePrefix("ter:")).label }.getOrDefault(id)
             id.startsWith("img:") || id.startsWith("vec:") -> datasets.firstOrNull { it.id == id.substring(4) }?.name ?: id
-            else -> when (id) { "srv:tracks" -> "GPS tracks"; "srv:cones" -> "Photo view cones (estimated viewing geometry)"; "srv:photos" -> "Photo positions"; "srv:targets" -> "Estimated targets and points"; "srv:markers" -> "Markers"; else -> id }
+            else -> when (id) { "srv:tracks" -> "GPS tracks"; "srv:cones" -> "Photo view cones (estimated viewing geometry)"; "srv:photos" -> "Photo positions"; "srv:targets" -> "Estimated targets and points"; "srv:recon" -> "Reconciled positions (estimated from several photos)"; "srv:markers" -> "Markers"; else -> id }
         }
     }
 
@@ -75,6 +75,8 @@ class MapLayerStore(context: Context) {
             val i = l0.indexOfLast { it.id == "base:detail" || it.id == "online:topo" }.takeIf { it >= 0 } ?: l0.indexOfFirst { it.id == "base:usa" }
             l0 = l0.take(i + 1) + LayerState(oid, on, 1f) + l0.drop(i + 1)
         }
+        // saved layouts from before reconciled positions: add the layer just above the estimated targets
+        if (l0.none { it.id == "srv:recon" }) { val i = l0.indexOfFirst { it.id == "srv:targets" }; l0 = if (i < 0) l0 + LayerState("srv:recon", true, 1f) else l0.take(i + 1) + LayerState("srv:recon", true, 1f) + l0.drop(i + 1) }
         var l = l0.filter { !(it.id.startsWith("img:") || it.id.startsWith("vec:")) || it.id in ids }
         for (d in datasets) when (d.kind) {
             DatasetKind.IMAGERY -> if (l.none { it.id == "img:${d.id}" }) {

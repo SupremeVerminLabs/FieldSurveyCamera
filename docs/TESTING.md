@@ -17,6 +17,11 @@ The test discipline was test-first (red, then green), and mutation checks were d
 implementation (sign flips, off-by-one in wraparound, dropped staleness check, etc.) and confirming a test fails.
 Every mutant tried is caught; sources were restored afterwards.
 
+## Reconciliation storage and map drawing
+`ReconcileStoreTest` covers the save round trip (exact), features.json without estimates being unchanged, damaged estimate entries being skipped,
+the stale rules (bearing, position, calibration epoch, a missing photo, a photo that becomes usable) and the map GeoJSON (ellipse, fix, lines,
+wedges, grey excluded lines, stale flag). The app screens are checked by CI compile and the device checklist (section AC) only.
+
 ## Uncertainty coverage (reconciliation)
 `ReconcileTest` simulates photo sets from the stated error model (shared offsets included, fixed seeds) and checks that about 39% / 95% of
 fixes fall inside the stated 1σ / 95% ellipses. A failing coverage test means the stated uncertainty is not honest: fix the model, never

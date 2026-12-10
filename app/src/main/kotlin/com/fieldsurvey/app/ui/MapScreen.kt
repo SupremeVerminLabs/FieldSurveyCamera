@@ -99,6 +99,7 @@ fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenP
     val settings by c.settings.state.collectAsStateWithLifecycle()
     val snap by c.repository.state.collectAsStateWithLifecycle()
     val markers by c.markers.markers.collectAsStateWithLifecycle()
+    val featureList by c.features.features.collectAsStateWithLifecycle()
     val rec by TrackState.state.collectAsStateWithLifecycle()
     val units = settings.unitSystem
 
@@ -133,6 +134,9 @@ fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenP
     val estPoints = remember(records) { records.flatMap { r -> val n = r.user.title ?: r.originalFilename
         listOfNotNull(r.target?.let { MapPoint(r.captureId, "$n (target est.)", it.latitude, it.longitude, "target", it.uncertaintyM) }) +
             r.points.mapIndexed { i, p -> MapPoint("${r.captureId}#$i", "${p.label ?: "point"} in $n", p.latitude, p.longitude, "point", p.uncertaintyM) } } }
+    // saved multi-photo estimates, each checked against the photos as they are now (grey on the map when stale)
+    val recons = remember(featureList, snap) { featureList.flatMap { f -> if (f.estimates.isEmpty()) emptyList() else { val ph = Features.photosOf(f.id, snap.records)
+        f.estimates.map { e -> MapRecon(e.id, f.name, e.estimate, ReconcileStale.check(e, ph).isStale) } } } }
     val markerPts = remember(markers) { markers.map { MapPoint(it.id, it.name, it.latitude, it.longitude, "marker") } }
     LaunchedEffect(cfg.project, rec.status) {
         trackJson = withContext(Dispatchers.IO) {
@@ -228,6 +232,7 @@ fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenP
     // push data into the (new) style
     LaunchedEffect(style, photos, cfg.coneLengthM) { setSource("photos", MapFeatures.photos(photos)); setSource("cones", MapFeatures.cones(photos, cfg.coneLengthM)) }
     LaunchedEffect(style, estPoints) { setSource("targets", MapFeatures.points(estPoints)); setSource("uncertainty", MapFeatures.uncertainty(estPoints)) }
+    LaunchedEffect(style, recons) { setSource("recon", MapFeatures.reconciled(recons)) }
     LaunchedEffect(style, markerPts) { setSource("markers", MapFeatures.points(markerPts)) }
     LaunchedEffect(style, trackJson) { setSource("tracks", trackJson) }
     LaunchedEffect(style, liveJson) { setSource("livetrack", liveJson) }

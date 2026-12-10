@@ -240,3 +240,13 @@ Easiest way to run this whole checklist: Settings › Guided hardware test (or c
 - [ ] On a phone with two or more lenses the zoom readout (for example "1×") sits inside the same pill as Multi-Lens / 0.5x / 1.0x, and the whole group is centred.
 - [ ] The "main 26 mm" label is no longer above the buttons. Settings > HUD > "Active lens name above the zoom buttons" brings it back.
 - [ ] During Repeat Photo, "Repeat options" is a yellow, centred pill like the active lens button; it still opens and closes the options.
+
+## AC. Position from several photos (NOT yet verified on a phone)
+- [ ] Photo details > Feature: a feature with at least 2 photos taken from different spots shows "Estimate position from photos…". With fewer it says it needs 2 photos.
+- [ ] The dialog shows the feature-size choice, a tick box per photo, an orange "default sensor assumptions" line, the position with ±, the 95% ellipse size, the budget (shared compass offset says more photos will not reduce it) and each photo's miss in degrees. It never says accurate, confirmed or verified.
+- [ ] Un-ticking a photo recomputes at once. Two photos from one spot say they are one spot. Aiming photos that do not cross says why there is no estimate.
+- [ ] Save, close and reopen the app: the estimate is still listed under the feature (Details shows the numbers).
+- [ ] Map > Layers > "Reconciled positions (estimated from several photos)": magenta ellipse, lines from each photo spot to the fix, narrow wedges; turning the layer off hides all of it.
+- [ ] Change one input photo (for example change its calibration offsets in photo details): the saved estimate says STALE and turns grey on the map; nothing is recomputed on its own.
+- [ ] Take a new photo of the same feature: the estimate is not stale, it says "1 newer photo(s) are not part of it".
+- [ ] Write down: how far the ellipse is from where the thing really is (a landmark you can stand at). That is evidence for the defaults, not for the map.

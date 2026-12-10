@@ -283,8 +283,7 @@ After phone validation item 1 (landmark bearings, ideally at 3 or more sites), r
 every result carries the defaults banner.
 
 ### 11.1 Status of step 3 (reconciliation core)
-Implemented in `core/.../Reconcile.kt` with `ReconcileTest`. Not yet wired into the app: steps 4 (map display) and 5 (feature storage and
-staleness) remain. What was built, and where it differs from the text above:
+Implemented in `core/.../Reconcile.kt` with `ReconcileTest`. Wired into the app in steps 4 and 5 (see 11.2). What was built, and where it differs from the text above:
 * Groups: per photo (compass random), per station (GPS east, GPS north, aiming, local disturbance), per phone + calibration epoch (compass
   offset; the group's sigma is the largest of its members'), one region group (declination). Defaults: local disturbance 1.0°, declination
   0.3°, GPS 10 m when unknown (flagged). All are recorded with the result.
@@ -300,6 +299,16 @@ staleness) remain. What was built, and where it differs from the text above:
   wrong 95% multiplier) each fail a test.
 * Not done yet: replay goldens for reconciliation (add when the app path exists), timing-based hand-motion term (E2; covered by the default
   random part), height of the reconciled target (4.4).
+
+### 11.2 Status of steps 4 and 5 (map display, feature storage)
+Implemented, not device-verified. `StoredReconcile` / `ReconcileJson` (core/.../ReconcileStore.kt) save the result with a full snapshot of every input
+(position, accuracy, corrected true bearing, sigmas, phone and calibration epoch, residual, exclusion and who made it) and the user's overrides,
+under the feature as `estimates[]` in features.json (key written only when present, so older files are unchanged; unreadable entries are skipped).
+`ReconcileStale.check` rebuilds each input from today's record and compares it with the snapshot: a photo that is gone, moved, re-calibrated,
+changed in accuracy or bearing, or that became usable or unusable makes the result STALE; photos added later are counted only. The map layer
+"Reconciled positions" draws the 95% ellipse, a line and ±1σ wedge per photo used (amber dashed line when a photo misses by more than twice
+its expected amount), grey dashed lines for photos left out, and the fix as a hollow ring; stale results are grey. Exports are unchanged.
+Not done: replay goldens (need real captures), height of the reconciled target (4.4), H2 (5.3).
 
 Defaults taken for section 12 while the questions are open: (1) photos from different phones are allowed and get separate compass-offset
 groups; photos with no recorded phone share one group and are flagged. (2) Feature size is a three-way choice (point 0.5 m, small structure

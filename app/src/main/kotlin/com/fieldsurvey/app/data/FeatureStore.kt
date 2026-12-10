@@ -37,6 +37,14 @@ class FeatureStore(context: Context) {
     @Synchronized fun update(f: Feature) { save(_features.value.map { if (it.id == f.id) f else it }) }
     @Synchronized fun remove(id: String) { save(Features.withoutFeature(_features.value, id)) }
 
+    /** Saves a multi-photo estimate under its feature. The result is stored with its input snapshot and never recomputed silently. */
+    @Synchronized fun addEstimate(featureId: String, e: com.fieldsurvey.core.StoredReconcile) {
+        save(_features.value.map { if (it.id == featureId) it.copy(estimates = it.estimates + e) else it })
+    }
+    @Synchronized fun removeEstimate(featureId: String, estimateId: String) {
+        save(_features.value.map { if (it.id == featureId) it.copy(estimates = it.estimates.filterNot { x -> x.id == estimateId }) else it })
+    }
+
     /** Adds any feature that photos refer to but this file lacks (rebuilt from the photos' name snapshots). Returns how many. */
     @Synchronized fun recover(records: List<com.fieldsurvey.core.CaptureRecord>): Int {
         val missing = Features.recoverMissing(records, _features.value)
