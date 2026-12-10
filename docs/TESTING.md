@@ -17,6 +17,11 @@ The test discipline was test-first (red, then green), and mutation checks were d
 implementation (sign flips, off-by-one in wraparound, dropped staleness check, etc.) and confirming a test fails.
 Every mutant tried is caught; sources were restored afterwards.
 
+## Uncertainty coverage (reconciliation)
+`ReconcileTest` simulates photo sets from the stated error model (shared offsets included, fixed seeds) and checks that about 39% / 95% of
+fixes fall inside the stated 1σ / 95% ellipses. A failing coverage test means the stated uncertainty is not honest: fix the model, never
+the tolerance.
+
 ## Sensor-replay regression (protects validated measurement behaviour)
 `core/src/test/resources/replay/*.csv` are sensor logs in the same format the app records. Each carries `probe` events
 (see the header of `tools/make_replay_fixtures.py` for the grammar). `ReplayRegressionTest` runs every probe through the shipped
