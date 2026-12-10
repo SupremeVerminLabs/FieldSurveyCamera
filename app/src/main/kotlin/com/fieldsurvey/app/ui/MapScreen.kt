@@ -465,7 +465,7 @@ private fun ScaleBar(map: MapLibreMap?, tick: Int, units: UnitSystem, modifier: 
     }
     val wDp = (len / mpp).toFloat()
     Column(modifier.clip(RoundedCornerShape(6.dp)).background(Color(0x99000000)).padding(horizontal = 6.dp, vertical = 3.dp)) {
-        Text(label, color = HudColors.OnPanel, fontSize = 11.sp)
+        Text(label, color = HudColors.OnPanel, fontSize = 12.sp)
         Canvas(Modifier.width(wDp.dp).height(6.dp)) {
             drawLine(HudColors.OnPanel, Offset(0f, size.height), Offset(size.width, size.height), 3f)
             drawLine(HudColors.OnPanel, Offset(0f, 0f), Offset(0f, size.height), 3f); drawLine(HudColors.OnPanel, Offset(size.width, 0f), Offset(size.width, size.height), 3f)
@@ -521,7 +521,7 @@ private fun InfoPanel(
     Column(Modifier.fillMaxWidth().heightIn(max = 320.dp).background(Color(0xEE101418)).verticalScroll(rememberScrollState()).padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         centre?.let { Text("Centre " + CoordFormat.format(coordMode, it.latitude, it.longitude) + (heading?.let { h -> String.format(Locale.ROOT, "   heading %.0f°T", h) + (headingSigma?.let { sg -> String.format(Locale.ROOT, " ±%.0f° (est.)", sg) } ?: "") } ?: ""),
             color = HudColors.OnPanel, fontSize = 13.sp, fontFamily = FontFamily.Monospace) }
-        if (heading != null && headingSigma != null) Text(OrientationWedge.CAVEAT, color = HudColors.Muted, fontSize = 11.sp)
+        if (heading != null && headingSigma != null) Text(OrientationWedge.CAVEAT, color = HudColors.Muted, fontSize = 12.sp)
         centreElev?.let { Text(it, color = HudColors.Muted, fontSize = 12.sp) }
         status?.let { Text(it, color = HudColors.Info, fontSize = 12.sp) }
         if (tool == MapTool.MEASURE) {
@@ -574,7 +574,7 @@ private fun ProfileView(p: TerrainProfile, units: UnitSystem) {
         (p.overallSlopeDeg?.let { String.format(Locale.ROOT, ", grade %.1f°", it) } ?: "") + (p.maxSlopeDeg?.let { String.format(Locale.ROOT, ", steepest %.0f°", it) } ?: ""), color = HudColors.Muted, fontSize = 12.sp)
     val sources = p.samples.mapNotNull { it.source }.distinctBy { it.id }
     Text("From " + sources.joinToString("; ") { String.format(Locale.ROOT, "%s (%.1f m, %s, %s)", it.label, it.resolutionM, it.surface.label, it.verticalInfo) } +
-        if (p.missing > 0) ". ${p.missing} sample(s) without data are left as gaps." else "", color = HudColors.Hint, fontSize = 11.sp)
+        if (p.missing > 0) ". ${p.missing} sample(s) without data are left as gaps." else "", color = HudColors.Hint, fontSize = 12.sp)
     Canvas(Modifier.fillMaxWidth().height(110.dp).background(HudColors.OnPanel.copy(alpha = 0.13f))) {
         var prev: Offset? = null
         for (s in p.samples) {
@@ -604,7 +604,7 @@ private fun LayerSheet(c: AppContainer, cfg: com.fieldsurvey.app.map.MapConfig, 
             }
             if (datasets.none { it.kind == DatasetKind.IMAGERY }) Text("No aerial imagery imported: import an MBTiles package in Offline data.", color = HudColors.Caution, fontSize = 12.sp)
             if (datasets.none { it.kind == DatasetKind.DEM } && c.targets.srtm() == null) Text("No terrain imported: terrain layers stay empty until you import a DEM GeoTIFF (or SRTM tiles).", color = HudColors.Caution, fontSize = 12.sp)
-            Text("Top of the list draws on top.", color = HudColors.Hint, fontSize = 11.sp)
+            Text("Top of the list draws on top.", color = HudColors.Hint, fontSize = 12.sp)
             // a dataset switched off in Offline data has no layer entry here (its position and opacity are kept for when it is switched back on)
             val shown = cfg.layers.reversed().filter { l -> !(l.id.startsWith("img:") || l.id.startsWith("vec:")) || datasets.any { d -> d.id == l.id.substring(4) && d.enabled } }
             for (l in shown) {
@@ -637,7 +637,7 @@ private fun LayerSheet(c: AppContainer, cfg: com.fieldsurvey.app.map.MapConfig, 
                 }
             }
             ParamSlider("Photo cone length (display only)", cfg.coneLengthM.toFloat(), 10f..500f, "%.0f m") { v -> c.mapLayers.update { it.copy(coneLengthM = v.toDouble()) } }
-            Text("Terrain is drawn only from imported data. Past each dataset's native resolution the map magnifies the last tiles instead of inventing detail.", color = HudColors.Hint, fontSize = 11.sp)
+            Text("Terrain is drawn only from imported data. Past each dataset's native resolution the map magnifies the last tiles instead of inventing detail.", color = HudColors.Hint, fontSize = 12.sp)
         }
     }
 }

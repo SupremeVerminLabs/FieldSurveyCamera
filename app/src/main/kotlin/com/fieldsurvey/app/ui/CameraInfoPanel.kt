@@ -24,7 +24,7 @@ fun CameraInfoPanel(r: CaptureRecord) {
         Text("Camera and lens", style = MaterialTheme.typography.titleSmall)
         CameraInfoText.summary(r).forEach { Text(it, fontSize = 13.sp) }
         TextButton({ open = !open }, modifier = Modifier.testTag("camera_info_more")) { Text(if (open) "Hide lens details" else "Show lens details") }
-        if (open) CameraInfoText.details(r).forEach { Text(it, fontSize = 11.sp, fontFamily = FontFamily.Monospace) }
-        Text("Field of view comes from camera metadata and is not survey-grade without independent calibration.", fontSize = 11.sp, color = MaterialTheme.colorScheme.secondary)
+        if (open) CameraInfoText.details(r).forEach { Text(it, fontSize = 12.sp, fontFamily = FontFamily.Monospace) }
+        Text("Field of view comes from camera metadata and is not survey-grade without independent calibration.", fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
     }
 }

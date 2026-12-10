@@ -126,7 +126,7 @@ fun TestModeScreen(c: AppContainer, onBack: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Record sensors during the test", fontSize = 14.sp)
-                    Text(if (recording) "Recording (${c.recorder.sizeBytes / 1024} KB). The log contains your GPS track." else "Off. Turn on to let the developer replay what the compass and GPS did.", fontSize = 11.sp)
+                    Text(if (recording) "Recording (${c.recorder.sizeBytes / 1024} KB). The log contains your GPS track." else "Off. Turn on to let the developer replay what the compass and GPS did.", fontSize = 12.sp)
                 }
                 Switch(recording, { on -> if (on) c.recorder.start() else c.recorder.stop() }, modifier = Modifier.testTag("test_record_switch"))
             }
@@ -199,10 +199,10 @@ private fun StepCard(step: TestStep, session: TestSession, save: (StepOutcome) -
                 }
             }
             step.numberLabel?.let { lbl ->
-                OutlinedTextField(number, { number = it; commit(verdict) }, label = { Text(lbl, fontSize = 11.sp) }, singleLine = true,
+                OutlinedTextField(number, { number = it; commit(verdict) }, label = { Text(lbl, fontSize = 12.sp) }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
             }
-            OutlinedTextField(note, { note = it; commit(verdict) }, label = { Text("Note (optional)", fontSize = 11.sp) }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(note, { note = it; commit(verdict) }, label = { Text("Note (optional)", fontSize = 12.sp) }, modifier = Modifier.fillMaxWidth())
         }
     }
 }

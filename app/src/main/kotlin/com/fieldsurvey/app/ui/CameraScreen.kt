@@ -828,11 +828,11 @@ private fun ZoomBar(st: EngineState, sliderOpen: Boolean, activeLens: String?, o
             }
             readout()      // the current zoom sits in the same pill as the lens buttons, so the group is centred as one
         }
-        if (st.transitioning) Text("Switching lens…", color = HudColors.Warn, fontSize = 11.sp)
+        if (st.transitioning) Text("Switching lens…", color = HudColors.Warn, fontSize = 12.sp)
         if (st.mode == com.fieldsurvey.app.camera.ZoomMode.PHYSICAL_LOCK && st.lensConfirmed == false)
-            Text("⚠ phone reports a different lens than the one locked", color = HudColors.Warn, fontSize = 11.sp)
+            Text("⚠ phone reports a different lens than the one locked", color = HudColors.Warn, fontSize = 12.sp)
         // which physical lens is live, so lens hand-offs (wide / main / tele) can be checked while zooming
-        activeLens?.let { Text(it, color = HudColors.Text, fontSize = 11.sp, fontFamily = FontFamily.Monospace,
+        activeLens?.let { Text(it, color = HudColors.Text, fontSize = 12.sp, fontFamily = FontFamily.Monospace,
             modifier = Modifier.padding(bottom = 2.dp).background(HudColors.Panel, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 2.dp)) }
         if (sliderOpen && st.maxZoom > st.minZoom && st.mode != com.fieldsurvey.app.camera.ZoomMode.PHYSICAL_LOCK) {
             // logarithmic so 0.6x-1x and 10x-30x get comparable travel
@@ -965,7 +965,7 @@ private fun ProPanel(
         val manualOk = lens?.manualSensor == true
         when (tab) {
             ProTab.LENS -> {
-                Text("Auto hands over between lenses as you zoom. Picking a lens locks it (digital zoom only).", color = HudColors.Muted, fontSize = 11.sp)
+                Text("Auto hands over between lenses as you zoom. Picking a lens locks it (digital zoom only).", color = HudColors.Muted, fontSize = 12.sp)
                 Row(Modifier.horizontalScroll(rememberScrollState())) {
                     Chip("Auto", active = c.engine.lockedLensId == null) { c.engine.lockLens(null) }
                     lenses.forEach { l -> Chip("${l.label} ${String.format(Locale.ROOT, "%.0f", l.spec.equivalentFocalMm)}mm", active = c.engine.lockedLensId == l.id) { c.engine.lockLens(l.id) } }

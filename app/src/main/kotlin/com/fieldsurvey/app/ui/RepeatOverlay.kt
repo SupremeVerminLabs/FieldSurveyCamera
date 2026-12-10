@@ -123,7 +123,7 @@ fun RepeatPanel(
                 onGuideToSpot?.let { SmallChip("Guide to spot", it) }
                 SmallChip("Exit repeat", onExit)
             }
-            Text("Visual alignment only: sensor and GPS differences, not a surveyed station.", color = HudColors.Muted, fontSize = 10.sp)
+            Text("Visual alignment only: sensor and GPS differences, not a surveyed station.", color = HudColors.Muted, fontSize = 12.sp)
         }
     }
 }

@@ -127,9 +127,9 @@ private fun SettingsTab(c: AppContainer, onTest: () -> Unit, onGuide: () -> Unit
 
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(onGuide, modifier = Modifier.fillMaxWidth().testTag("open_guide")) { Text("User guide") }
-        Text("What each screen does, how photos are saved, and what the labels measured / calculated / estimated mean.", fontSize = 11.sp)
+        Text("What each screen does, how photos are saved, and what the labels measured / calculated / estimated mean.", fontSize = 12.sp)
         Button(onTest, modifier = Modifier.testTag("open_test")) { Text("Guided hardware test…") }
-        Text("Steps through the field checklist, records pass/fail, and builds one report ZIP to send back.", fontSize = 11.sp)
+        Text("Steps through the field checklist, records pass/fail, and builds one report ZIP to send back.", fontSize = 12.sp)
         Section("Capture", defaultOpen = true) {
             Text("Resolution per lens (native sensor modes first; 'crop' sizes cut the sensor's field of view)", fontSize = 13.sp)
             if (lenses.isEmpty()) Text("Open the camera screen once to list the lenses.", fontSize = 12.sp)
@@ -174,7 +174,7 @@ private fun SettingsTab(c: AppContainer, onTest: () -> Unit, onGuide: () -> Unit
 
         }
         Section("HUD colours", defaultOpen = false) {
-            Text("Pick a colour for each live camera graphic, for example yellow text on dark rock or cyan on bright snow. Default keeps today's colour. Night mode always stays red. Saved _HUD.jpg copies have their own text and crosshair colours in each custom overlay.", fontSize = 11.sp)
+            Text("Pick a colour for each live camera graphic, for example yellow text on dark rock or cyan on bright snow. Default keeps today's colour. Night mode always stays red. Saved _HUD.jpg copies have their own text and crosshair colours in each custom overlay.", fontSize = 12.sp)
             com.fieldsurvey.core.HudRole.values().forEach { role ->
                 ColorSwatchRow(role.label, role.hint, s.hudColors[role]?.let { com.fieldsurvey.core.HudPalette.swatch(it)?.argb }, allowDefault = true) { argb ->
                     c.settings.update { st -> st.copy(hudColors = if (argb == null) st.hudColors - role else st.hudColors + (role to (com.fieldsurvey.core.HudPalette.keyOf(argb) ?: return@update st))) }
@@ -189,19 +189,19 @@ private fun SettingsTab(c: AppContainer, onTest: () -> Unit, onGuide: () -> Unit
                     FilterChip(s.hudTracking == m, { c.settings.update { it.copy(hudTracking = m) } }, { Text(m.label) }, modifier = Modifier.testTag("tracking_${m.name}"))
                 }
             }
-            Text(s.hudTracking.blurb, fontSize = 11.sp)
+            Text(s.hudTracking.blurb, fontSize = 12.sp)
             val pct = com.fieldsurvey.core.HudCoverage.percent(s.hudConfig, s.liveHudItems, s.showHeadingTape)
             val over = pct > com.fieldsurvey.core.HudCoverage.TARGET_PERCENT
             Text(String.format(Locale.ROOT, "Estimated HUD coverage: %.0f%% of a portrait screen (aim for %.0f%% or less)", pct, com.fieldsurvey.core.HudCoverage.TARGET_PERCENT) + if (over) ". Over the target: switch some items off." else "",
                 fontSize = 12.sp, color = if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface, modifier = Modifier.testTag("hud_coverage"))
-            Text("An estimate from typical line lengths; it ignores title, notes and the thin horizon and reticle lines. Extra items appear on the live camera screen only, under the normal HUD text.", fontSize = 11.sp)
+            Text("An estimate from typical line lengths; it ignores title, notes and the thin horizon and reticle lines. Extra items appear on the live camera screen only, under the normal HUD text.", fontSize = 12.sp)
             com.fieldsurvey.core.LiveHudItem.values().forEach { item ->
                 CheckRow(item.label, item in s.liveHudItems, tag = "live_${item.name}") { v -> c.settings.update { it.copy(liveHudItems = if (v) it.liveHudItems + item else it.liveHudItems - item) } }
-                Text(item.blurb, fontSize = 11.sp, modifier = Modifier.padding(start = 48.dp))
+                Text(item.blurb, fontSize = 12.sp, modifier = Modifier.padding(start = 48.dp))
             }
         }
         Section("Custom HUD styles", defaultOpen = false) {
-            Text("HUD copies are always a separate _HUD.jpg; the original is never modified.", fontSize = 11.sp)
+            Text("HUD copies are always a separate _HUD.jpg; the original is never modified.", fontSize = 12.sp)
             TextButton({ editor = s.displayed(OverlayPresets.SURVEY).copy(name = "My overlay") }) { Text("New custom overlay…") }
             Text("Or copy a built-in style and change anything in it:", fontSize = 12.sp)
             Row(Modifier.horizontalScroll(rememberScrollState())) {
@@ -217,11 +217,11 @@ private fun SettingsTab(c: AppContainer, onTest: () -> Unit, onGuide: () -> Unit
 
         }
         Section("Demo layers", defaultOpen = false) {
-            Text("Calculated from your phone's clock and GPS fix, offline. These are NOT measurements and are labelled \"calc\" in the camera view; they never mix with your survey markers. Needs a GPS fix and a true-north heading.", fontSize = 11.sp)
+            Text("Calculated from your phone's clock and GPS fix, offline. These are NOT measurements and are labelled \"calc\" in the camera view; they never mix with your survey markers. Needs a GPS fix and a true-north heading.", fontSize = 12.sp)
             SwitchRow("Sun", s.layerSun) { v -> c.settings.update { it.copy(layerSun = v) } }
             SwitchRow("Moon", s.layerMoon) { v -> c.settings.update { it.copy(layerMoon = v) } }
             SwitchRow("Planets (Mercury, Venus, Mars, Jupiter, Saturn)", s.layerPlanets) { v -> c.settings.update { it.copy(layerPlanets = v) } }
-            Text("Accuracy: Sun and Moon within a fraction of a degree, planets within about half a degree. No atmospheric refraction, so objects near the horizon read slightly low.", fontSize = 11.sp)
+            Text("Accuracy: Sun and Moon within a fraction of a degree, planets within about half a degree. No atmospheric refraction, so objects near the horizon read slightly low.", fontSize = 12.sp)
         }
         Section("Display", defaultOpen = false) {
             CycleRow("North reference", s.northReference.name) { c.settings.update { it.copy(northReference = if (it.northReference == NorthReference.TRUE) NorthReference.MAGNETIC else NorthReference.TRUE) } }
@@ -232,7 +232,7 @@ private fun SettingsTab(c: AppContainer, onTest: () -> Unit, onGuide: () -> Unit
         }
         Section("Calibration", defaultOpen = false) {
             Text("Calibration offsets for NEW captures (degrees)", fontSize = 13.sp)
-            Text("Raw sensor values are always stored too. Offsets can be revised per photo later in the gallery.", fontSize = 11.sp)
+            Text("Raw sensor values are always stored too. Offsets can be revised per photo later in the gallery.", fontSize = 12.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Num("Heading", calH, Modifier.weight(1f)) { calH = it }
                 Num("Elevation", calE, Modifier.weight(1f)) { calE = it }
@@ -246,7 +246,7 @@ private fun SettingsTab(c: AppContainer, onTest: () -> Unit, onGuide: () -> Unit
                 TextButton({ c.settings.update { it.copy(calibration = CalibrationOffsets.NONE) } }) { Text("Reset to zero") }
             }
             Text("Quick calibration (uses the live sensors)", fontSize = 13.sp)
-            Text("Heading: aim the phone's camera at a target whose TRUE bearing you know, enter it, tap the button. Needs a GPS position (true north). The camera optical axis is what is measured.", fontSize = 11.sp)
+            Text("Heading: aim the phone's camera at a target whose TRUE bearing you know, enter it, tap the button. Needs a GPS position (true north). The camera optical axis is what is measured.", fontSize = 12.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Num("Known true bearing (°)", knownBearing, Modifier.weight(1f)) { knownBearing = it }
                 Button({
@@ -275,7 +275,7 @@ private fun SettingsTab(c: AppContainer, onTest: () -> Unit, onGuide: () -> Unit
         }
         Section("Crosshair coordinates", defaultOpen = false) {
             Text("Estimates the position of what the crosshair points at. Off by default; when on, it is computed per photo in the gallery " +
-                "(post-processing) unless you also switch on the live HUD estimate.", fontSize = 11.sp)
+                "(post-processing) unless you also switch on the live HUD estimate.", fontSize = 12.sp)
             SwitchRow("Enable crosshair coordinates", s.targetEstimation) { v -> c.settings.update { it.copy(targetEstimation = v, liveTargetEstimate = if (!v) false else it.liveTargetEstimate) } }
             if (s.targetEstimation) {
                 SwitchRow("Also estimate live on the camera HUD", s.liveTargetEstimate) { v -> c.settings.update { it.copy(liveTargetEstimate = v) } }
@@ -285,27 +285,27 @@ private fun SettingsTab(c: AppContainer, onTest: () -> Unit, onGuide: () -> Unit
                     Num("Target elev. (m MSL)", targetElev, Modifier.weight(1f)) { targetElev = it; c.settings.update { st -> st.copy(knownTargetElevationM = it.toDoubleOrNull()) } }
                 }
                 Text("Ground plane: close-up shots aimed down at nearby ground. Known elevation: distant feature whose height you know (topo map). " +
-                    "Terrain: traces the crosshair to imported SRTM terrain. Triangulate two photos from the gallery detail screen.", fontSize = 11.sp)
+                    "Terrain: traces the crosshair to imported SRTM terrain. Triangulate two photos from the gallery detail screen.", fontSize = 12.sp)
                 Text("Terrain tiles: ${tiles.size} imported${if (tiles.isNotEmpty()) " (" + tiles.take(6).joinToString() + (if (tiles.size > 6) ", …" else "") + ")" else ""}", fontSize = 12.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button({ importTiles.launch(arrayOf("*/*")) }) { Text("Import .hgt / .zip") }
                     if (tiles.isNotEmpty()) TextButton({ c.targets.deleteAll(); tiles = c.targets.tileNames() }) { Text("Delete all tiles") }
                 }
                 Text("Get 1 arc-second SRTM / NASADEM tiles named like N38W121.hgt (zipped is fine) for your area from e.g. USGS EarthExplorer, " +
-                    "OpenTopography or viewfinderpanoramas.org, copy them to the phone, then import. Heights are metres above sea level.", fontSize = 11.sp)
+                    "OpenTopography or viewfinderpanoramas.org, copy them to the phone, then import. Heights are metres above sea level.", fontSize = 12.sp)
             }
 
         }
         Section("Updates", defaultOpen = false) {
             Text("Installed: ${com.fieldsurvey.app.BuildConfig.VERSION_NAME} (build ${com.fieldsurvey.app.BuildConfig.VERSION_CODE}). " +
-                "Checks the newest CI build on GitHub; uses the network only when you press the button.", fontSize = 11.sp)
+                "Checks the newest CI build on GitHub; uses the network only when you press the button.", fontSize = 12.sp)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 com.fieldsurvey.app.update.UpdateChannel.values().forEach { ch ->
                     FilterChip(s.updateChannel == ch.name, { c.settings.update { it.copy(updateChannel = ch.name) }; updateMsg = null; available = null }, { Text(ch.label) })
                 }
             }
             Text("Channel: " + (runCatching { com.fieldsurvey.app.update.UpdateChannel.valueOf(s.updateChannel) }.getOrDefault(com.fieldsurvey.app.update.UpdateChannel.ALPHA).let { "${it.label}, ${it.blurb}" }) +
-                ". Moving to an older channel only installs once it has a newer build than yours.", fontSize = 11.sp)
+                ". Moving to an older channel only installs once it has a newer build than yours.", fontSize = 12.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Button(enabled = !updateBusy, onClick = {
                     updateBusy = true; updateMsg = "Checking…"; available = null
@@ -354,7 +354,7 @@ private fun SettingsTab(c: AppContainer, onTest: () -> Unit, onGuide: () -> Unit
                 Button({ pickFolder.launch(null) }) { Text("Choose folder") }
                 if (s.archiveTreeUri.isNotBlank()) TextButton({ c.settings.update { it.copy(archiveTreeUri = "") } }) { Text("Turn off") }
             }
-            Text("App-private photos are deleted if the app is uninstalled. Use an archive folder or export to keep them.", fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
+            Text("App-private photos are deleted if the app is uninstalled. Use an archive folder or export to keep them.", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
         }
         note?.let { Text(it, color = MaterialTheme.colorScheme.secondary, fontSize = 12.sp) }
     }
@@ -419,12 +419,12 @@ private fun DiagnosticsTab(c: AppContainer) {
                     Toast.makeText(ctx, "Camera report copied", Toast.LENGTH_SHORT).show()
                 }) { Text("Copy") }
             }
-            Text(report, fontFamily = FontFamily.Monospace, fontSize = 10.sp, lineHeight = 13.sp)
+            Text(report, fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 13.sp)
         }
         if (c.engine.hiddenLensCount > 0) TextButton({ c.engine.resetHiddenLenses(); Toast.makeText(ctx, "Hidden lenses will be offered again", Toast.LENGTH_SHORT).show() }) {
             Text("Show ${c.engine.hiddenLensCount} hidden lens button(s) again")
         }
-        Text(text, fontFamily = FontFamily.Monospace, fontSize = 10.sp, lineHeight = 13.sp)
+        Text(text, fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 13.sp)
     }
 }
 
@@ -442,7 +442,7 @@ private fun OverlayEditorDialog(start: OverlayConfig, onDismiss: () -> Unit, onS
                     OverlayPresets.ALL.forEach { p -> TextButton({ o = com.fieldsurvey.core.HudElements.apply(o, com.fieldsurvey.core.HudElements.of(p)) }) { Text(p.name, fontSize = 12.sp) } }
                 }
                 HudElementsEditor(com.fieldsurvey.core.HudElements.of(o)) { o = com.fieldsurvey.core.HudElements.apply(o, it) }
-                Text("Graphics are burned into saved _HUD.jpg copies. The live camera view has its own switches in Settings › HUD.", fontSize = 11.sp)
+                Text("Graphics are burned into saved _HUD.jpg copies. The live camera view has its own switches in Settings › HUD.", fontSize = 12.sp)
                 Text("Line order (photos can override it in the gallery)", fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
                 HudOrderEditor(o.fieldOrder, com.fieldsurvey.core.HudOrder.shownFields(o)) { o = o.copy(fieldOrder = it) }
                 SwitchRow("Background shading", o.backgroundShading) { o = o.copy(backgroundShading = it) }
@@ -508,5 +508,5 @@ private fun CycleRow(label: String, value: String, onClick: () -> Unit) {
 
 @Composable
 private fun Num(label: String, value: String, modifier: Modifier, onChange: (String) -> Unit) {
-    OutlinedTextField(value, onChange, label = { Text(label, fontSize = 11.sp) }, singleLine = true, modifier = modifier, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+    OutlinedTextField(value, onChange, label = { Text(label, fontSize = 12.sp) }, singleLine = true, modifier = modifier, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
 }

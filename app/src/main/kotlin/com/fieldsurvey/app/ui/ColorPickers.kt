@@ -37,7 +37,7 @@ import com.fieldsurvey.core.HudPalette
 fun ColorSwatchRow(label: String, hint: String?, selectedArgb: Int?, allowDefault: Boolean, onPick: (Int?) -> Unit) {
     Column(Modifier.padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(label, fontSize = 14.sp, color = selectedArgb?.let { Color(it) } ?: MaterialTheme.colorScheme.onSurface)
-        if (hint != null) Text(hint, fontSize = 11.sp)
+        if (hint != null) Text(hint, fontSize = 12.sp)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (allowDefault) OutlinedButton({ onPick(null) }, border = BorderStroke(if (selectedArgb == null) 3.dp else 1.dp, if (selectedArgb == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 0.dp)) { Text("Default", fontSize = 12.sp) }

@@ -38,7 +38,7 @@ fun HudOrderEditor(order: List<HudField>, shown: Set<HudField>, onChange: (List<
                 TextButton({ onChange(HudOrder.moveAmong(full, shown, f, +1)) }, enabled = i < visible.size - 1) { Text("▼") }
             }
         }
-        Text("Title and Notes only appear when the photo has them.", fontSize = 11.sp, color = MaterialTheme.colorScheme.secondary)
+        Text("Title and Notes only appear when the photo has them.", fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
     }
 }
 

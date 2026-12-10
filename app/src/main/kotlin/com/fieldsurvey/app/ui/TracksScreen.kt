@@ -108,7 +108,7 @@ fun TracksScreen(c: AppContainer, onBack: () -> Unit) {
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         TrackPreset.values().forEach { p -> FilterChip(selected = p == preset, onClick = { c.settings.update { it.copy(trackPreset = p.name) } }, label = { Text(p.label, fontSize = 12.sp) }) }
                     }
-                    Text("Sampling is a request; Android decides what it delivers. Each saved track shows the interval actually achieved. Recording continues with the screen off (a notification stays visible).", fontSize = 11.sp)
+                    Text("Sampling is a request; Android decides what it delivers. Each saved track shows the interval actually achieved. Recording continues with the screen off (a notification stays visible).", fontSize = 12.sp)
                     Button({ requestStart() }, Modifier.fillMaxWidth()) { Text("● Start recording") }
                 }
                 else -> {
@@ -140,7 +140,7 @@ fun TracksScreen(c: AppContainer, onBack: () -> Unit) {
                         TextButton({ open = if (open == m.id) null else m.id }, Modifier.fillMaxWidth()) {
                             Column(Modifier.fillMaxWidth()) {
                                 Text(m.name + if (m.id == rec.trackId) "  (recording)" else "", fontSize = 14.sp)
-                                Text(java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ROOT).format(java.util.Date(m.createdMs)) + (m.project?.let { "  ·  $it" } ?: "") + if (m.interrupted) "  ·  interrupted (recovered)" else "", fontSize = 11.sp)
+                                Text(java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ROOT).format(java.util.Date(m.createdMs)) + (m.project?.let { "  ·  $it" } ?: "") + if (m.interrupted) "  ·  interrupted (recovered)" else "", fontSize = 12.sp)
                             }
                         }
                         if (open == m.id) TrackDetail(c, m, onChanged = { refresh++ }, onDeleted = { open = null; refresh++ }, onStatus = { status = it })
@@ -214,7 +214,7 @@ private fun TextDialog(title: String, initial: String, onDismiss: () -> Unit, on
 private fun Profile(s: TrackStats) {
     val minA = s.profile.minOf { it.altM }; val maxA = s.profile.maxOf { it.altM }; val total = s.profile.last().distanceM.coerceAtLeast(1.0)
     val span = (maxA - minA).coerceAtLeast(5.0)
-    Text("Elevation profile (${s.altitudeBasis}, ${Math.round(minA)}–${Math.round(maxA)} m over ${fmtDist(total)})", fontSize = 11.sp)
+    Text("Elevation profile (${s.altitudeBasis}, ${Math.round(minA)}–${Math.round(maxA)} m over ${fmtDist(total)})", fontSize = 12.sp)
     Canvas(Modifier.fillMaxWidth().height(90.dp)) {
         val path = s.profile.map { Offset((it.distanceM / total * size.width).toFloat(), (size.height - (it.altM - minA) / span * size.height).toFloat()) }
         for (i in 1 until path.size) drawLine(HudColors.Info, path[i - 1], path[i], strokeWidth = 3f)
