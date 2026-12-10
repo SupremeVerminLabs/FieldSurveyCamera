@@ -611,7 +611,7 @@ fun CameraScreen(
             }
         }
         val pro_: @Composable () -> Unit = { if (proOpen) ProPanel(c, c.engine.current, lenses, pro, evIndex, onEv = { evIndex = it; c.engine.setExposureIndex(it) }, onClose = { proOpen = false }) }
-        val zoom: @Composable () -> Unit = { ZoomBar(st, zoomSlider, activeLens, onToggleSlider = { zoomSlider = !zoomSlider }, onLens = { c.engine.selectLens(it) }) { c.engine.setZoom(it) } }
+        val zoom: @Composable () -> Unit = { ZoomBar(st, zoomSlider, if (settings.showActiveLens) activeLens else null, onToggleSlider = { zoomSlider = !zoomSlider }, onLens = { c.engine.selectLens(it) }) { c.engine.setZoom(it) } }
         val toggles: @Composable (Boolean) -> Unit = { vertical ->
             if (tagsOpen) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
                 settings.quickTags.forEach { t ->
@@ -785,6 +785,11 @@ private fun StatusChips(st: EngineState, pro: ProSettings, s: AppSettings, onLen
 @Composable
 private fun ZoomBar(st: EngineState, sliderOpen: Boolean, activeLens: String?, onToggleSlider: () -> Unit, onLens: (com.fieldsurvey.core.LensOption?) -> Unit = {}, onZoom: (Double) -> Unit) {
     val locked = st.selectedLens != null
+    // at a lens base show the chip's label (3× not 2.9×); in between, the true ratio. Tap = zoom slider.
+    val readout: @Composable () -> Unit = {
+        Text(st.chips.firstOrNull { kotlin.math.abs(st.zoom - it.zoom) < 0.05 }?.label?.let { if (it.endsWith("×")) it else "$it×" } ?: String.format(Locale.ROOT, "%.1f×", st.zoom), color = HudColors.Accent, fontSize = 13.sp, fontFamily = FontFamily.Monospace,
+            modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onToggleSlider).padding(horizontal = 10.dp, vertical = 10.dp))
+    }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         // [ Multi-Lens ] [ 0.6x ] [ 1.0x ] [ 3.0x ]: one button per real rear lens, generated from this phone's cameras
         if (st.lensOptions.size >= 2) Row(Modifier.padding(bottom = 4.dp).background(HudColors.Panel, RoundedCornerShape(20.dp)).padding(horizontal = 4.dp),
@@ -799,6 +804,7 @@ private fun ZoomBar(st: EngineState, sliderOpen: Boolean, activeLens: String?, o
                     modifier = Modifier.padding(3.dp).clip(RoundedCornerShape(16.dp)).background(if (on) HudColors.Accent else Color.Transparent)
                         .clickable { onLens(o) }.testTag("lens_${o.cameraId}").padding(horizontal = 10.dp, vertical = 8.dp))
             }
+            readout()      // the current zoom sits in the same pill as the lens buttons, so the group is centred as one
         }
         if (st.transitioning) Text("Switching lens…", color = HudColors.Warn, fontSize = 11.sp)
         if (st.mode == com.fieldsurvey.app.camera.ZoomMode.PHYSICAL_LOCK && st.lensConfirmed == false)
@@ -812,7 +818,7 @@ private fun ZoomBar(st: EngineState, sliderOpen: Boolean, activeLens: String?, o
             Slider(((ln(st.zoom) - lo) / (hi - lo)).toFloat().coerceIn(0f, 1f), { t -> onZoom(Math.exp(lo + t * (hi - lo))) },
                 modifier = Modifier.padding(horizontal = 32.dp).fillMaxWidth())
         }
-        Row(Modifier.background(HudColors.Panel, RoundedCornerShape(20.dp)).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (st.lensOptions.size < 2) Row(Modifier.background(HudColors.Panel, RoundedCornerShape(20.dp)).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             // with lens buttons shown, the zoom-stop chips would duplicate them; keep only the readout (tap = slider)
             if (st.lensOptions.size < 2) st.chips.forEach { chip ->
                 val active = kotlin.math.abs(st.zoom - chip.zoom) < 0.05
@@ -820,9 +826,7 @@ private fun ZoomBar(st: EngineState, sliderOpen: Boolean, activeLens: String?, o
                     modifier = Modifier.padding(3.dp).size(40.dp).clip(CircleShape).background(if (active) HudColors.Accent else Color.Transparent)
                         .clickable { onZoom(chip.zoom) }.padding(top = 10.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             }
-            // at a lens base show the chip's label (3× not 2.9×); in between, the true ratio
-            Text(st.chips.firstOrNull { kotlin.math.abs(st.zoom - it.zoom) < 0.05 }?.label?.let { if (it.endsWith("×")) it else "$it×" } ?: String.format(Locale.ROOT, "%.1f×", st.zoom), color = HudColors.Accent, fontSize = 13.sp, fontFamily = FontFamily.Monospace,
-                modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onToggleSlider).padding(horizontal = 10.dp, vertical = 10.dp))
+            readout()
         }
     }
 }

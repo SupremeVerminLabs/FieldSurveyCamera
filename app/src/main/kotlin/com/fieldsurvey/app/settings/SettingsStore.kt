@@ -79,6 +79,8 @@ data class AppSettings(
     val nightMode: Boolean = false,
     /** Show the live camera settings as one line on the camera screen (and the reference's in Repeat Photo). */
     val cameraSettingsDisplay: Boolean = false,
+    /** Show the live lens name ("main 26 mm") above the zoom buttons. Off by default: it is a diagnostic, not something needed on every shot. */
+    val showActiveLens: Boolean = false,
     val cameraDisplayItems: Set<CameraDisplayItem> = CameraDisplayItem.values().toSet(),
     /** How the live HUD follows the phone (graphics only; saved photos are unaffected). */
     val hudTracking: HudTracking = HudTracking.SMOOTH,
@@ -166,6 +168,7 @@ class SettingsStore(context: Context) {
             rangeLimits = prefs.getString("range_limits", null)?.let { RangeLimitsJson.decode(it) } ?: d.rangeLimits,
             nightMode = prefs.getBoolean("night_mode", d.nightMode),
             cameraSettingsDisplay = prefs.getBoolean("camera_settings_display", d.cameraSettingsDisplay),
+            showActiveLens = prefs.getBoolean("show_active_lens", d.showActiveLens),
             cameraDisplayItems = prefs.getString("camera_display_items", null)?.let { CameraDisplayItem.parse(it) } ?: d.cameraDisplayItems,
             hudTracking = HudTracking.parse(prefs.getString("hud_tracking", null)),
             liveHudItems = LiveHudItem.parse(prefs.getString("live_hud_items", null)),
@@ -195,7 +198,7 @@ class SettingsStore(context: Context) {
             putBoolean("target_estimation", s.targetEstimation).putBoolean("live_target", s.liveTargetEstimate)
             putString("quick_tags", s.quickTags.joinToString("|"))
             putBoolean("ar_spots", s.arMarkers).remove("ar_markers").putString("range_limits", RangeLimitsJson.encode(s.rangeLimits)).putBoolean("night_mode", s.nightMode)
-            putBoolean("camera_settings_display", s.cameraSettingsDisplay).putString("camera_display_items", CameraDisplayItem.encode(s.cameraDisplayItems))
+            putBoolean("show_active_lens", s.showActiveLens).putBoolean("camera_settings_display", s.cameraSettingsDisplay).putString("camera_display_items", CameraDisplayItem.encode(s.cameraDisplayItems))
             putString("hud_tracking", s.hudTracking.name).putString("live_hud_items", LiveHudItem.encode(s.liveHudItems)).putBoolean("guide_seen", s.guideSeen)
             putString("target_method", s.targetMethod.name).putFloat("camera_height_m", s.cameraHeightM.toFloat())
             if (s.knownTargetElevationM != null) putFloat("known_target_elev_m", s.knownTargetElevationM.toFloat()) else remove("known_target_elev_m")

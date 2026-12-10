@@ -235,3 +235,8 @@ Easiest way to run this whole checklist: Settings › Guided hardware test (or c
 - [ ] Start Repeat Photo: the HUD text block is replaced by plain directions (Turn left/right, Tilt up/down, Rotate, GPS distance and walking direction); numbers that are within 0.5 deg turn green and say "ok". The heading tape stays. The orange "Target: ..." line is not shown.
 - [ ] A small "Repeat options" pill (about the size of the lens buttons) is the only other thing on the preview. Tapping it opens opacity, Hide/Show reference, Restore lens + zoom, Guide to spot and Exit repeat; tapping again closes them. Rotating the phone keeps the open or closed state.
 - [ ] Exit repeat restores the normal HUD.
+
+## AB. Lens row and Repeat options layout
+- [ ] On a phone with two or more lenses the zoom readout (for example "1×") sits inside the same pill as Multi-Lens / 0.5x / 1.0x, and the whole group is centred.
+- [ ] The "main 26 mm" label is no longer above the buttons. Settings > HUD > "Active lens name above the zoom buttons" brings it back.
+- [ ] During Repeat Photo, "Repeat options" is a yellow, centred pill like the active lens button; it still opens and closes the options.

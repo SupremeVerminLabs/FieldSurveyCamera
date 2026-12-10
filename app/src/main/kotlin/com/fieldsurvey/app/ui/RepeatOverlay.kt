@@ -103,9 +103,10 @@ fun RepeatPanel(
     onGuideToSpot: (() -> Unit)? = null,
 ) {
     var open by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.padding(horizontal = 8.dp, vertical = 3.dp)) {
-        Text(if (open) "Repeat options ▴" else "Repeat options ▾", color = HudColors.Control, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.background(HudColors.Panel, RoundedCornerShape(20.dp)).clickable { open = !open }.padding(horizontal = 14.dp, vertical = 10.dp))
+    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 3.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        // same look as the active lens button: yellow, centred
+        Text(if (open) "Repeat options ▴" else "Repeat options ▾", color = Color.Black, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(HudColors.Accent).clickable { open = !open }.padding(horizontal = 14.dp, vertical = 8.dp))
         if (open) Column(Modifier.fillMaxWidth().padding(top = 4.dp).background(HudColors.PanelStrong, RoundedCornerShape(10.dp)).padding(8.dp)) {
             Text("REPEAT  ${reference.originalFilename}" + (reference.user.title?.let { "  “$it”" } ?: ""), color = HudColors.Accent,
                 fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, maxLines = 1)
