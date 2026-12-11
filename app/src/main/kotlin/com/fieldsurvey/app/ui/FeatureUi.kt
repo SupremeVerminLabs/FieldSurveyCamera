@@ -86,8 +86,7 @@ fun FeatureSection(c: AppContainer, record: CaptureRecord) {
     if (picker) FeaturePickerDialog(c, record.user.project, showRemove = id != null, onDismiss = { picker = false }) { f ->
         picker = false
         scope.launch {
-            val cur = c.repository.find(record.captureId) ?: record
-            c.repository.save(if (f == null) Features.unassign(cur) else Features.assign(cur, f))
+            c.repository.update(record.captureId) { cur -> if (f == null) Features.unassign(cur) else Features.assign(cur, f) }
         }
     }
     if (editing && feature != null) FeatureEditDialog(feature, onDismiss = { editing = false }) { c.features.update(it); editing = false }

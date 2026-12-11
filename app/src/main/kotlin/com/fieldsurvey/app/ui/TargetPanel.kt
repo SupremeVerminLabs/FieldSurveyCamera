@@ -106,7 +106,7 @@ fun TargetPanel(c: AppContainer, record: CaptureRecord) {
             }) { Text(if (busy) "Computing…" else "Estimate") }
             record.target?.let { t -> TextButton({ c.markers.add(record.user.title ?: "Target", t.latitude, t.longitude, t.altitudeMslM, "estimated from ${record.originalFilename}", "photo"); status = "Added as marker" }) { Text("Add as marker") } }
             if (record.target != null) TextButton({
-                scope.launch { runCatchingCancellable { c.repository.save(record.copy(target = null)) }.onSuccess { status = "Estimate removed from record" } }
+                scope.launch { runCatchingCancellable { c.repository.update(record.captureId) { it.copy(target = null) } }.onSuccess { status = "Estimate removed from record" } }
             }) { Text("Remove saved estimate") }
         }
         when (val r = result) {
@@ -116,7 +116,7 @@ fun TargetPanel(c: AppContainer, record: CaptureRecord) {
                 Button({
                     scope.launch {
                         val est = r.estimate.copy(computedUtcIso = Instant.now().toString())
-                        runCatching { c.repository.save(record.copy(target = est)) }
+                        runCatching { c.repository.update(record.captureId) { it.copy(target = est) } }
                             .onSuccess { status = "Estimate saved to the record (exports include it as ESTIMATED)" }.onFailure { status = "Save failed: ${it.message}" }
                     }
                 }) { Text("Save estimate to record") }

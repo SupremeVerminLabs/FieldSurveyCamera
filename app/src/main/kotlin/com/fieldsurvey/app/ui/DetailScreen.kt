@@ -102,16 +102,14 @@ fun DetailScreen(c: AppContainer, record: CaptureRecord, onBack: () -> Unit, onR
     // Text boxes save themselves: shortly after typing stops, and once more when the screen closes (Back, system back, Repeat).
     // Returns a message for the screen, or null when nothing needed saving.
     suspend fun saveText(f: PhotoTextFields): String? {
-        val cur = c.repository.find(record.captureId) ?: return null   // deleted meanwhile
-        if (!f.differsFrom(cur.user)) return null
-        val updated = cur.copy(user = f.applyTo(cur.user))
+        // read, change and write in one step, so an edit made meanwhile (a voice note, a tag) is kept
+        val saved = runCatchingCancellable { c.repository.update(record.captureId) { cur -> if (f.differsFrom(cur.user)) cur.copy(user = f.applyTo(cur.user)) else null } }
+            .getOrElse { return "Save failed: ${it.message}" } ?: return null   // nothing to save, or the photo was deleted meanwhile
         // a typed number already used in this project is allowed (it may be on purpose) but called out
-        val clash = updated.user.photoNumber?.takeIf { n -> c.repository.state.value.records.any { o ->
-            o.captureId != updated.captureId && o.user.photoNumber == n &&
-                com.fieldsurvey.core.PhotoNumbers.projectKey(o.user.project) == com.fieldsurvey.core.PhotoNumbers.projectKey(updated.user.project) } }
-        return runCatching { c.repository.save(updated) }.fold(
-            { if (clash != null) "Saved. ${com.fieldsurvey.core.PhotoNumbers.label(clash)} is also used by another photo in this project." else "Saved" },
-            { "Save failed: ${it.message}" })
+        val clash = saved.user.photoNumber?.takeIf { n -> c.repository.state.value.records.any { o ->
+            o.captureId != saved.captureId && o.user.photoNumber == n &&
+                com.fieldsurvey.core.PhotoNumbers.projectKey(o.user.project) == com.fieldsurvey.core.PhotoNumbers.projectKey(saved.user.project) } }
+        return if (clash != null) "Saved. ${com.fieldsurvey.core.PhotoNumbers.label(clash)} is also used by another photo in this project." else "Saved"
     }
     LaunchedEffect(fields) {
         if (!fields.differsFrom((c.repository.find(record.captureId) ?: record).user)) return@LaunchedEffect
@@ -256,8 +254,7 @@ fun DetailScreen(c: AppContainer, record: CaptureRecord, onBack: () -> Unit, onR
 
             // 5. Adjustments, folded away
             fun saveUser(msg: String, f: (com.fieldsurvey.core.UserSection) -> com.fieldsurvey.core.UserSection) = scope.launch {
-                val cur = c.repository.find(record.captureId) ?: record
-                runCatching { c.repository.save(cur.copy(user = f(cur.user))) }
+                runCatching { c.repository.update(record.captureId) { cur -> cur.copy(user = f(cur.user)) } }
                     .onSuccess { lowerStatus = msg }.onFailure { lowerStatus = "Save failed: ${it.message}" }
             }
             TextButton({ calibrationOpen = !calibrationOpen }, modifier = Modifier.testTag("calibration_toggle")) {
@@ -275,12 +272,12 @@ fun DetailScreen(c: AppContainer, record: CaptureRecord, onBack: () -> Unit, onR
                         val h = calH.toDoubleOrNull(); val e = calE.toDoubleOrNull(); val r = calR.toDoubleOrNull()
                         if (h == null || e == null || r == null) { lowerStatus = "Offsets must be numbers"; return@Button }
                         scope.launch {
-                            runCatching { c.repository.save((c.repository.find(record.captureId) ?: record).recalibrated(CalibrationOffsets(h, e, r))) }
+                            runCatching { c.repository.update(record.captureId) { it.recalibrated(CalibrationOffsets(h, e, r)) } }
                                 .onSuccess { lowerStatus = "Recalibrated (raw values unchanged)" }.onFailure { lowerStatus = "Save failed: ${it.message}" }
                         }
                     }) { Text("Apply offsets") }
                     TextButton({
-                        scope.launch { val cur = c.repository.find(record.captureId) ?: record; runCatchingCancellable { c.repository.save(cur.recalibrated(cur.calibration.offsetsAtCapture)) }.onSuccess { lowerStatus = "Reverted to capture-time offsets" } }
+                        scope.launch { runCatchingCancellable { c.repository.update(record.captureId) { cur -> cur.recalibrated(cur.calibration.offsetsAtCapture) } }.onSuccess { lowerStatus = "Reverted to capture-time offsets" } }
                     }) { Text("Revert to capture-time") }
                 }
             }

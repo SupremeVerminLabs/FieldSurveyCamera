@@ -120,7 +120,8 @@ fun GalleryScreen(c: AppContainer, onBack: () -> Unit, onRepeat: (CaptureRecord)
                             scope.launch {
                                 val changed = com.fieldsurvey.core.PhotoNumbers.fillMissing(snap.records)
                                 var failed = 0
-                                for (r in changed) if (runCatching { c.repository.save(r) }.isFailure) failed++
+                                // only the number is written, onto the newest copy, so an edit made meanwhile is kept
+                                for (r in changed) if (runCatching { c.repository.update(r.captureId) { cur -> if (cur.user.photoNumber == null) cur.copy(user = cur.user.copy(photoNumber = r.user.photoNumber)) else null } }.isFailure) failed++
                                 aiStatus = if (failed == 0) "Numbered ${changed.size} photo(s) in time order, after each project's highest number"
                                     else "Numbered ${changed.size - failed} photo(s); $failed could not be saved"
                             }
@@ -212,8 +213,7 @@ fun GalleryScreen(c: AppContainer, onBack: () -> Unit, onRepeat: (CaptureRecord)
             featureDialog = false
             scope.launch {
                 picked.forEach { r ->
-                    val cur = c.repository.find(r.captureId) ?: r
-                    c.repository.save(if (f == null) com.fieldsurvey.core.Features.unassign(cur) else com.fieldsurvey.core.Features.assign(cur, f))
+                    c.repository.update(r.captureId) { cur -> if (f == null) com.fieldsurvey.core.Features.unassign(cur) else com.fieldsurvey.core.Features.assign(cur, f) }
                 }
                 selected = emptySet()
             }

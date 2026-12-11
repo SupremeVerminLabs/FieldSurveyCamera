@@ -269,8 +269,7 @@ fun MeasurePanel(c: AppContainer, record: CaptureRecord, mode: MeasureMode, onMo
                                 val t = taps.last()
                                 val est = r.estimate.copy(label = label.ifBlank { "point ${record.points.size + 1}" }, pixelU = t.u, pixelV = t.v, computedUtcIso = Instant.now().toString())
                                 scope.launch {
-                                    val cur = c.repository.find(record.captureId) ?: record
-                                    runCatching { c.repository.save(cur.copy(points = cur.points + est)) }
+                                    runCatching { c.repository.update(record.captureId) { cur -> cur.copy(points = cur.points + est) } }
                                         .onSuccess { status = "Point saved (ESTIMATED)"; label = ""; onClear() }.onFailure { status = "Save failed: ${it.message}" }
                                 }
                             }) { Text("Save point") }
@@ -303,7 +302,7 @@ fun MeasurePanel(c: AppContainer, record: CaptureRecord, mode: MeasureMode, onMo
                 Row {
                     Text("${p.label ?: "point"}: ${CoordFormat.decimal(p.latitude, p.longitude, 6)} ±${Units.lengthLabel(p.uncertaintyM, units).replace(".0 ", " ")}", fontSize = 12.sp, modifier = Modifier.weight(1f))
                     TextButton({ c.markers.add(p.label ?: "point", p.latitude, p.longitude, p.altitudeMslM, "estimated from ${record.originalFilename}", "photo"); status = "Added marker ${p.label ?: "point"}" }) { Text("Marker") }
-                    TextButton({ scope.launch { val cur = c.repository.find(record.captureId) ?: record; c.repository.save(cur.copy(points = cur.points.filterIndexed { j, _ -> j != i })) } }) { Text("Remove") }
+                    TextButton({ scope.launch { c.repository.update(record.captureId) { cur -> cur.copy(points = cur.points.filterIndexed { j, _ -> j != i }) } } }) { Text("Remove") }
                 }
             }
         }
@@ -325,9 +324,7 @@ fun TagsAndVoice(c: AppContainer, record: CaptureRecord, requestMic: (() -> Unit
                 val on = t in record.user.tags
                 TextButton({
                     scope.launch {
-                        val cur = c.repository.find(record.captureId) ?: record
-                        val tags = if (on) cur.user.tags - t else cur.user.tags + t
-                        c.repository.save(cur.copy(user = cur.user.copy(tags = tags)))
+                        c.repository.update(record.captureId) { cur -> cur.copy(user = cur.user.copy(tags = if (on) cur.user.tags - t else cur.user.tags + t)) }
                     }
                 }) { Text((if (on) "✓ " else "") + t, color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, fontSize = 13.sp) }
             }
@@ -372,7 +369,7 @@ fun AiPanel(c: AppContainer, record: CaptureRecord, onLocate: (ImagePoint, Strin
                     res.tags.forEach { t ->
                         val has = t in record.user.tags
                         TextButton(enabled = !has, onClick = {
-                            scope.launch { val cur = c.repository.find(record.captureId) ?: record; c.repository.save(cur.copy(user = cur.user.copy(tags = (cur.user.tags + t).distinct()))) }
+                            scope.launch { c.repository.update(record.captureId) { cur -> cur.copy(user = cur.user.copy(tags = (cur.user.tags + t).distinct())) } }
                         }) { Text(if (has) "✓ $t" else "+ $t", fontSize = 13.sp) }
                     }
                 }
@@ -437,11 +434,13 @@ private fun HeightTool(c: AppContainer, record: CaptureRecord, taps: List<ImageP
             OutlinedTextField(label, { label = it }, label = { Text("Label (e.g. tower height)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             Button({
                 scope.launch {
-                    val cur = c.repository.find(record.captureId) ?: record
-                    if (cur.calibration.offsets != record.calibration.offsets) { status = "This photo was recalibrated; reopen it and measure again"; return@launch }
-                    val est = outcome.estimate.copy(computedUtcIso = Instant.now().toString(), label = label.trim().ifEmpty { "height ${cur.heights.size + 1}" })
-                    runCatching { c.repository.save(cur.copy(heights = cur.heights + est)) }
-                        .onSuccess { status = "Height saved to the photo (ESTIMATED)"; label = ""; onClear(); if (useGround) camText.toDoubleOrNull()?.let { h -> c.settings.update { it.copy(cameraHeightM = h * toM) } } }
+                    var recalibrated = false; val typed = label.trim()
+                    runCatching { c.repository.update(record.captureId) { cur ->
+                        // a recalibration since this screen opened makes the measurement stale: keep the record as it is
+                        if (cur.calibration.offsets != record.calibration.offsets) { recalibrated = true; null }
+                        else cur.copy(heights = cur.heights + outcome.estimate.copy(computedUtcIso = Instant.now().toString(), label = typed.ifEmpty { "height ${cur.heights.size + 1}" }))
+                    } }
+                        .onSuccess { if (recalibrated) { status = "This photo was recalibrated; reopen it and measure again"; return@launch }; status = "Height saved to the photo (ESTIMATED)"; label = ""; onClear(); if (useGround) camText.toDoubleOrNull()?.let { h -> c.settings.update { it.copy(cameraHeightM = h * toM) } } }
                         .onFailure { status = "Save failed: ${it.message}" }
                 }
             }) { Text("Save height") }
@@ -470,7 +469,7 @@ private fun SavedHeights(c: AppContainer, record: CaptureRecord, units: UnitSyst
         Column {
             Row {
                 Text("${h.label ?: "height"}: ${HeightText.summary(h, units)}", fontSize = 12.sp, modifier = Modifier.weight(1f))
-                TextButton({ scope.launch { val cur = c.repository.find(record.captureId) ?: record; c.repository.save(cur.copy(heights = cur.heights.filterIndexed { j, _ -> j != i })) } }) { Text("Remove") }
+                TextButton({ scope.launch { c.repository.update(record.captureId) { cur -> cur.copy(heights = cur.heights.filterIndexed { j, _ -> j != i }) } } }) { Text("Remove") }
             }
         }
     }
@@ -556,11 +555,13 @@ private fun TwoSpotTool(c: AppContainer, record: CaptureRecord, taps: List<Image
             OutlinedTextField(label, { label = it }, label = { Text("Label (e.g. headframe top)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             Button({
                 scope.launch {
-                    val cur = c.repository.find(record.captureId) ?: record
-                    if (cur.calibration.offsets != record.calibration.offsets) { status = "This photo was recalibrated; reopen it and measure again"; return@launch }
-                    val est = outcome.estimate.copy(computedUtcIso = Instant.now().toString(), label = label.trim().ifEmpty { "top height ${cur.twoSpotHeights.size + 1}" })
-                    runCatching { c.repository.save(cur.copy(twoSpotHeights = cur.twoSpotHeights + est)) }
-                        .onSuccess { status = "Height saved to this photo (ESTIMATED)"; label = ""; onClear(); otherTaps = emptyList() }
+                    var recalibrated = false; val typed = label.trim()
+                    runCatching { c.repository.update(record.captureId) { cur ->
+                        // a recalibration since this screen opened makes the measurement stale: keep the record as it is
+                        if (cur.calibration.offsets != record.calibration.offsets) { recalibrated = true; null }
+                        else cur.copy(twoSpotHeights = cur.twoSpotHeights + outcome.estimate.copy(computedUtcIso = Instant.now().toString(), label = typed.ifEmpty { "top height ${cur.twoSpotHeights.size + 1}" }))
+                    } }
+                        .onSuccess { if (recalibrated) { status = "This photo was recalibrated; reopen it and measure again"; return@launch }; status = "Height saved to this photo (ESTIMATED)"; label = ""; onClear(); otherTaps = emptyList() }
                         .onFailure { status = "Save failed: ${it.message}" }
                 }
             }) { Text("Save height") }
@@ -590,7 +591,7 @@ private fun SavedTwoSpot(c: AppContainer, record: CaptureRecord, units: UnitSyst
         Column {
             Row {
                 Text("${h.label ?: "top height"}: ${TwoSpotText.summary(h, units)}", fontSize = 12.sp, modifier = Modifier.weight(1f))
-                TextButton({ scope.launch { val cur = c.repository.find(record.captureId) ?: record; c.repository.save(cur.copy(twoSpotHeights = cur.twoSpotHeights.filterIndexed { j, _ -> j != i })) } }) { Text("Remove") }
+                TextButton({ scope.launch { c.repository.update(record.captureId) { cur -> cur.copy(twoSpotHeights = cur.twoSpotHeights.filterIndexed { j, _ -> j != i }) } } }) { Text("Remove") }
             }
             stale?.let { Text(it, fontSize = 12.sp, color = Color(0xFFFFB74D)) }
         }

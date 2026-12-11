@@ -66,8 +66,7 @@ class VoiceNotes(private val context: Context, private val storage: CaptureStora
         if (final.exists()) final.delete()
         if (!part.renameTo(final)) return "Could not save the voice note file"
         return try {
-            val current = repository.find(rec.captureId) ?: rec
-            repository.save(current.copy(user = current.user.copy(voiceNoteFile = final.name)))
+            repository.update(rec.captureId) { cur -> cur.copy(user = cur.user.copy(voiceNoteFile = final.name)) }
             "Voice note saved for ${rec.originalFilename}"
         } catch (e: Exception) {
             DiagnosticLog.add("Voice note record update failed: ${e.message}")
