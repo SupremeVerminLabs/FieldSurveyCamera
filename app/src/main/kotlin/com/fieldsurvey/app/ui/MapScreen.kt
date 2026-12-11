@@ -126,7 +126,9 @@ fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenP
     var status by remember { mutableStateOf<String?>(null) }
     var initialCameraDone by remember { mutableStateOf(false) }
     var heading by remember { mutableStateOf<Double?>(null) }
-    var headingSigma by remember { mutableStateOf<Double?>(null) }       // default compass uncertainty for the sensor's reported accuracy level
+    var headingSigma by remember { mutableStateOf<Double?>(null) }
+    val travelHeading = remember { TravelHeading() }                     // heading-up: GPS course while moving, compass when stopped
+    var headingUpSource by remember { mutableStateOf(TravelHeading.Source.NONE) }       // default compass uncertainty for the sensor's reported accuracy level
     var mapReady by remember { mutableStateOf(false) }
     var trackJson by remember { mutableStateOf(MapFeatures.empty()) }
     var liveJson by remember { mutableStateOf(MapFeatures.empty()) }
@@ -269,7 +271,12 @@ fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenP
                 val m = map
                 if (m != null && !initialCameraDone) withContext(Dispatchers.Main) { m.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(f.latitude, f.longitude), 15.0)); initialCameraDone = true }
                 if (m != null && follow != FollowMode.FREE) {
-                    val cp = CameraPosition.Builder().target(LatLng(f.latitude, f.longitude)).bearing(if (follow == FollowMode.HEADING) (heading ?: m.cameraPosition.bearing) else m.cameraPosition.bearing).build()
+                    val up = if (follow == FollowMode.HEADING) {
+                        val mo = c.location.motion
+                        val ageMs = mo?.let { (SystemClock.elapsedRealtimeNanos() - it.elapsedRealtimeNs) / 1_000_000 } ?: Long.MAX_VALUE
+                        travelHeading.update(mo?.speedMps, mo?.courseDeg, ageMs, heading, SystemClock.elapsedRealtime()).also { headingUpSource = travelHeading.source }
+                    } else null
+                    val cp = CameraPosition.Builder().target(LatLng(f.latitude, f.longitude)).bearing(up ?: m.cameraPosition.bearing).build()
                     withContext(Dispatchers.Main) { m.easeCamera(CameraUpdateFactory.newCameraPosition(cp), 250) }
                 }
             }
@@ -396,7 +403,7 @@ fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenP
                 map?.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(lat, lon), maxOf(16.0, map?.cameraPosition?.zoom ?: 16.0)))
                 selection = Selection(kind, id, name, lat, lon); setSource("selection", MapFeatures.points(listOf(MapPoint(id, name, lat, lon, "sel")))); panelOpen = true
             }
-            if (follow != FollowMode.FREE || tool != MapTool.NONE) Text(listOfNotNull(if (follow != FollowMode.FREE) follow.label else null,
+            if (follow != FollowMode.FREE || tool != MapTool.NONE) Text(listOfNotNull(if (follow == FollowMode.HEADING && headingUpSource.label.isNotEmpty()) "${follow.label} (${headingUpSource.label})" else if (follow != FollowMode.FREE) follow.label else null,
                 when (tool) { MapTool.MEASURE -> "Measuring: tap points"; MapTool.PROFILE -> "Profile: tap start, then end"; else -> null }).joinToString(" · "),
                 color = HudColors.OnPanel, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xAA000000)).padding(horizontal = 8.dp, vertical = 3.dp))
         }
@@ -612,7 +619,7 @@ private fun LayerSheet(c: AppContainer, cfg: com.fieldsurvey.app.map.MapConfig, 
                 TextButton(onClose) { Text("Done") }
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("imagery" to "Aerial imagery", "hillshade" to "Hillshade", "terrain" to "Terrain", "combined" to "Combined").forEach { (k, l) ->
+                listOf("satellite" to "Satellite (online)", "topo" to "Topo map (online)", "imagery" to "Imported imagery", "hillshade" to "Hillshade", "terrain" to "Terrain", "combined" to "Combined").forEach { (k, l) ->
                     AssistChip({ c.mapLayers.quick(k) }, { Text(l) })
                 }
             }
