@@ -92,6 +92,7 @@ fun GalleryScreen(c: AppContainer, onBack: () -> Unit, onRepeat: (CaptureRecord)
     var projectMenu by remember { mutableStateOf(false) }
     var exportMenu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var surveyPdf by remember { mutableStateOf<List<CaptureRecord>?>(null) }
 
     val projects = snap.records.mapNotNull { it.user.project }.distinct().sorted()
     val comparator = when (sort) { SortMode.NEWEST -> CaptureSort.timeDescending; SortMode.OLDEST -> CaptureSort.timeAscending; SortMode.BEARING -> CaptureSort.bearingAscending }
@@ -154,6 +155,7 @@ fun GalleryScreen(c: AppContainer, onBack: () -> Unit, onRepeat: (CaptureRecord)
                     Box {
                         TextButton({ exportMenu = true }) { Text("Export ${chosen.size}…") }
                         DropdownMenu(exportMenu, { exportMenu = false }) {
+                            DropdownMenuItem(text = { Text("Survey PDF…") }, onClick = { exportMenu = false; surveyPdf = chosen }, modifier = Modifier.testTag("export_survey_pdf"))
                             listOf(ExportKind.ZIP, ExportKind.KMZ, ExportKind.CSV, ExportKind.GEOJSON).forEach { k ->
                                 DropdownMenuItem(text = { Text("Save ${k.label}…") }, onClick = { exportMenu = false; exports.saveAs(k, chosen, true) })
                             }
@@ -208,6 +210,8 @@ fun GalleryScreen(c: AppContainer, onBack: () -> Unit, onRepeat: (CaptureRecord)
             }
         }
     }
+
+    surveyPdf?.let { SurveyPdfDialog(c, it) { surveyPdf = null } }
 
     if (confirmDelete) {
         val chosen = snap.records.filter { it.captureId in selected }

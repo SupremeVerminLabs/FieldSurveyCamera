@@ -12,6 +12,9 @@ import com.fieldsurvey.core.GeoJsonExport
 import com.fieldsurvey.core.GeoOptions
 import com.fieldsurvey.core.KmlExport
 import com.fieldsurvey.core.KmlOptions
+import com.fieldsurvey.core.SurveyPhotoSource
+import com.fieldsurvey.core.SurveyReport
+import com.fieldsurvey.core.SurveyReportOptions
 import java.io.File
 import java.io.OutputStream
 import java.util.zip.ZipEntry
@@ -77,7 +80,7 @@ class Exporter(private val context: Context, private val storage: CaptureStorage
             zip.putNextEntry(ZipEntry("doc.kml")); zip.write(kml); zip.closeEntry()
             for (r in records) {
                 val f = storage.original(baseOf(r)).takeIf { it.exists() } ?: continue
-                val bmp = com.fieldsurvey.app.ui.ImageLoading.loadUpright(f, r.image.exifOrientation, 2048) ?: continue
+                val bmp = com.fieldsurvey.app.ui.ImageLoading.decodeUpright(f, r.image.exifOrientation, 2048) ?: continue
                 zip.putNextEntry(ZipEntry("files/${r.originalFilename}"))
                 bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, zip); zip.closeEntry(); bmp.recycle()
             }
@@ -127,6 +130,27 @@ class Exporter(private val context: Context, private val storage: CaptureStorage
         )
     }
 
+    private val pdfPhotos = SurveyPdfPhotos.from { r -> storage.original(baseOf(r)).takeIf { it.exists() } }
+
+    /** Survey PDF into cache/share, as a share-sheet intent. A cancelled or failed report leaves no file behind. */
+    fun surveyPdfShareIntent(records: List<CaptureRecord>, o: SurveyReportOptions, progress: (Int, Int) -> Boolean): Intent {
+        val dir = File(context.cacheDir, "share").apply { mkdirs() }
+        val f = File(dir, SurveyReport.fileName(records, o))
+        try {
+            f.outputStream().buffered().use { SurveyReport.write(it, records, o, pdfPhotos, progress) }
+        } catch (e: Throwable) { f.delete(); throw e }
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f)
+        return Intent.createChooser(
+            Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uri).setType("application/pdf").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share survey PDF",
+        )
+    }
+
+    /** Survey PDF to a SAF document (from CreateDocument). Returns the page count. */
+    fun writeSurveyPdf(uri: Uri, records: List<CaptureRecord>, o: SurveyReportOptions, progress: (Int, Int) -> Boolean): Int {
+        val out = context.contentResolver.openOutputStream(uri, "wt") ?: throw java.io.IOException("Could not open the destination")
+        return out.buffered().use { SurveyReport.write(it, records, o, pdfPhotos, progress) }
+    }
+
     /** Writes a single payload to a SAF document Uri (from CreateDocument). */
     /** Writes arbitrary bytes to a SAF destination. */
     fun writeBytes(uri: Uri, bytes: ByteArray) {
@@ -145,6 +169,22 @@ class Exporter(private val context: Context, private val storage: CaptureStorage
                 ExportKind.ZIP -> writeZip(records, it, includeOverlays)
                 ExportKind.KMZ -> writeKmz(records, it)
             }
+        }
+    }
+}
+
+/** Photos for the survey PDF: each original turned upright and shrunk to the layout's size, as a JPEG (keeps the PDF small). */
+object SurveyPdfPhotos {
+    fun from(fileOf: (CaptureRecord) -> File?): SurveyPhotoSource = object : SurveyPhotoSource {
+        override fun uprightJpeg(record: CaptureRecord, maxPx: Int): ByteArray? {
+            val f = fileOf(record) ?: return null
+            val decoded = com.fieldsurvey.app.ui.ImageLoading.decodeUpright(f, record.image.exifOrientation, maxPx) ?: return null
+            val k = maxPx.toDouble() / maxOf(decoded.width, decoded.height)
+            val bmp = if (k < 1.0) android.graphics.Bitmap.createScaledBitmap(decoded, (decoded.width * k).toInt().coerceAtLeast(1), (decoded.height * k).toInt().coerceAtLeast(1), true)
+                .also { if (it !== decoded) decoded.recycle() } else decoded
+            return try {
+                java.io.ByteArrayOutputStream().also { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, it) }.toByteArray()
+            } finally { bmp.recycle() }
         }
     }
 }
