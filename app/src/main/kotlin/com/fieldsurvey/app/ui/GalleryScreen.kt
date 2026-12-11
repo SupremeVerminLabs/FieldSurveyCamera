@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -155,13 +156,21 @@ fun GalleryScreen(c: AppContainer, onBack: () -> Unit, onRepeat: (CaptureRecord)
                     Box {
                         TextButton({ exportMenu = true }) { Text("Export ${chosen.size}…") }
                         DropdownMenu(exportMenu, { exportMenu = false }) {
+                            MenuHeading("Report")
                             DropdownMenuItem(text = { Text("Survey PDF…") }, onClick = { exportMenu = false; surveyPdf = chosen }, modifier = Modifier.testTag("export_survey_pdf"))
-                            listOf(ExportKind.ZIP, ExportKind.KMZ, ExportKind.CSV, ExportKind.GEOJSON).forEach { k ->
-                                DropdownMenuItem(text = { Text("Save ${k.label}…") }, onClick = { exportMenu = false; exports.saveAs(k, chosen, true) })
-                            }
-                            DropdownMenuItem(text = { Text("Share ZIP bundle") }, onClick = { exportMenu = false; exports.share(ExportKind.ZIP, chosen, true) })
-                            DropdownMenuItem(text = { Text("Share original JPEGs") }, onClick = { exportMenu = false; exports.share(ExportKind.ORIGINAL, chosen, false) })
+                            HorizontalDivider()
+                            MenuHeading("Photos")
+                            DropdownMenuItem(text = { Text("Share original photos") }, onClick = { exportMenu = false; exports.share(ExportKind.ORIGINAL, chosen, false) })
+                            HorizontalDivider()
+                            MenuHeading("Map and GIS data")
+                            DropdownMenuItem(text = { Text("Save KMZ for Google Earth…") }, onClick = { exportMenu = false; exports.saveAs(ExportKind.KMZ, chosen, true) })
+                            DropdownMenuItem(text = { Text("Save GeoJSON…") }, onClick = { exportMenu = false; exports.saveAs(ExportKind.GEOJSON, chosen, true) })
+                            DropdownMenuItem(text = { Text("Save CSV…") }, onClick = { exportMenu = false; exports.saveAs(ExportKind.CSV, chosen, true) })
                             DropdownMenuItem(text = { Text("Share CSV") }, onClick = { exportMenu = false; exports.share(ExportKind.CSV, chosen, false) })
+                            HorizontalDivider()
+                            MenuHeading("Backup (photos and records)")
+                            DropdownMenuItem(text = { Text("Save ZIP bundle…") }, onClick = { exportMenu = false; exports.saveAs(ExportKind.ZIP, chosen, true) })
+                            DropdownMenuItem(text = { Text("Share ZIP bundle") }, onClick = { exportMenu = false; exports.share(ExportKind.ZIP, chosen, true) })
                         }
                     }
                     TextButton({ featureDialog = true }) { Text("Feature…") }

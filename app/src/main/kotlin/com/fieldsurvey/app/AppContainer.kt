@@ -54,6 +54,9 @@ class AppContainer(val app: Application) {
     val shutterRequests = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     @Volatile var cameraVisible: Boolean = false
 
+    /** For short jobs that must finish after a screen closes, such as saving a photo's typed notes on the way out. */
+    val appScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
+
     val pipeline = CapturePipeline(engine, orientation, location, storage, repository, settings, overlays, archive) { rotationProvider() }
 }
 
