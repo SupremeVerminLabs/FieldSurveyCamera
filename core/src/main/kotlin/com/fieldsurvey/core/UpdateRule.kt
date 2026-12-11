@@ -13,4 +13,17 @@ object UpdateRule {
         if (announcedCode != null && apkCode != announcedCode.toLong()) return "Downloaded build $apkCode does not match the announced build $announcedCode; try again"
         return null
     }
+
+    /** Session id meaning "no install started by this run of the app" (also what Android sends when a status has no id). */
+    const val NO_SESSION = -1
+
+    /**
+     * Whether an installer status belongs to the install the user is waiting for. [currentSession] is the session this run of
+     * the app started ([NO_SESSION] while none has been, or after the app was restarted). Statuses for other sessions (ones the
+     * app just abandoned) are ignored, so an "aborted" for a stale session is never shown as the result of the new install.
+     * With no known session, only a request to show the install prompt for a session that is still open is accepted.
+     */
+    fun acceptsInstallerStatus(statusSession: Int, currentSession: Int, asksForUser: Boolean, sessionStillOpen: Boolean): Boolean =
+        if (currentSession != NO_SESSION) statusSession == NO_SESSION || statusSession == currentSession
+        else asksForUser && sessionStillOpen
 }

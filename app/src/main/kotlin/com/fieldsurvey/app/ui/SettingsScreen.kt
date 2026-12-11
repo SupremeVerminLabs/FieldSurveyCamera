@@ -110,6 +110,58 @@ private fun SettingsTab(c: AppContainer, onTest: () -> Unit, onGuide: () -> Unit
     var updateMsg by remember { mutableStateOf<String?>(null) }
     var available by remember { mutableStateOf<com.fieldsurvey.app.update.UpdateInfo?>(null) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val installStatus = com.fieldsurvey.app.update.InstallStatus
+    // The screen stays on while an update downloads and waits for Android, so the install prompt is not opened behind a locked screen
+    val view = androidx.compose.ui.platform.LocalView.current
+    val busy = updateBusy
+    androidx.compose.runtime.DisposableEffect(busy) { if (busy) view.keepScreenOn = true; onDispose { if (busy) view.keepScreenOn = false } }
+    /** Opens Android's install prompt from this visible screen, which Android always allows. */
+    fun openInstallPrompt(): Boolean = installStatus.pendingConfirm?.let { confirm ->
+        try { ctx.startActivity(Intent(confirm)); updateMsg = "Android's install prompt is open: tap Update"; true }
+        catch (e: Exception) {
+            com.fieldsurvey.app.data.DiagnosticLog.add("Install prompt could not be opened: ${e.javaClass.simpleName}: ${e.message}")
+            updateMsg = "Android would not open its install prompt (${e.message}). Press Open install prompt to try again."; false
+        }
+    } ?: false
+    fun runUpdate(info: com.fieldsurvey.app.update.UpdateInfo) {
+        updateBusy = true
+        scope.launch {
+            val problem = withContext(Dispatchers.IO) {
+                try {
+                    // reuse a complete download of this same build instead of fetching it again
+                    val apk = c.updater.alreadyDownloaded(info)?.also { updateMsg = "Using the build already downloaded…" } ?: run {
+                        updateMsg = "Starting download…"
+                        c.updater.download(info) { m -> updateMsg = m }
+                    }
+                    updateMsg = "Checking the downloaded file…"
+                    c.updater.verify(apk, info.versionCode) ?: run { updateMsg = "Asking Android to install…"; installStatus.screenWaiting = true; c.updater.install(apk); null }
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e
+                } catch (e: Exception) { com.fieldsurvey.app.data.DiagnosticLog.add("Update failed: ${e.javaClass.simpleName}: ${e.message}"); "Update failed: ${e.javaClass.simpleName}: ${e.message}" }
+            }
+            try {
+                if (problem != null) updateMsg = problem
+                else {
+                    updateMsg = "Waiting for Android's install prompt…"
+                    // report what the installer says; if it stays silent, say so instead of looking frozen
+                    var waited = 0
+                    while (waited < 20_000 && !installStatus.answered) { delay(500); waited += 500 }
+                    installStatus.screenWaiting = false
+                    if (installStatus.pendingConfirm != null) openInstallPrompt()
+                    else updateMsg = installStatus.message
+                        ?: "Android has not shown an install prompt after 20 s. Press Download & install again; details are in the diagnostic log."
+                }
+            } finally { installStatus.screenWaiting = false; updateBusy = false }
+        }
+    }
+    // Android's "Install unknown apps" switch: when the user comes back with it allowed, the update carries on by itself
+    var awaitingPermissionFor by remember { mutableStateOf<com.fieldsurvey.app.update.UpdateInfo?>(null) }
+    val installPermission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        val info = awaitingPermissionFor; awaitingPermissionFor = null
+        if (info != null) {
+            if (c.updater.canInstall()) runUpdate(info)
+            else updateMsg = "Installing updates is still not allowed. Press Download & install and switch on Allow from this source."
+        }
+    }
     val importTiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
         if (uris.isNotEmpty()) scope.launch {
             val (ok, bad) = withContext(Dispatchers.IO) { c.targets.import(uris) }
@@ -321,32 +373,19 @@ private fun SettingsTab(c: AppContainer, onTest: () -> Unit, onGuide: () -> Unit
                     }
                 }) { Text("Check for update") }
                 if (available != null) Button(enabled = !updateBusy, onClick = {
-                    if (!c.updater.canInstall()) { updateMsg = "Allow this app to install updates, then press again"; c.updater.openInstallPermissionSettings(); return@Button }
                     val info = available ?: return@Button      // read now: switching channel clears it
-                    updateBusy = true
-                    scope.launch {
-                        val problem = withContext(Dispatchers.IO) {
-                            try {
-                                updateMsg = "Starting download…"
-                                val apk = c.updater.download(info) { m -> updateMsg = m }
-                                updateMsg = "Checking the downloaded file…"
-                                c.updater.verify(apk, info.versionCode) ?: run { updateMsg = "Asking Android to install…"; c.updater.install(apk); null }
-                            } catch (e: kotlinx.coroutines.CancellationException) { throw e
-                            } catch (e: Exception) { com.fieldsurvey.app.data.DiagnosticLog.add("Update failed: ${e.javaClass.simpleName}: ${e.message}"); "Update failed: ${e.javaClass.simpleName}: ${e.message}" }
-                        }
-                        updateBusy = false
-                        if (problem != null) updateMsg = problem
-                        else {
-                            updateMsg = "Waiting for Android's install prompt…"
-                            // report what the installer says; if it stays silent, say so instead of looking frozen
-                            var waited = 0
-                            while (waited < 20_000 && !com.fieldsurvey.app.update.InstallStatus.answered) { kotlinx.coroutines.delay(500); waited += 500 }
-                            updateMsg = com.fieldsurvey.app.update.InstallStatus.message
-                                ?: "Android has not shown an install prompt after 20 s. Press Download & install again; details are in the diagnostic log."
-                        }
+                    if (!c.updater.canInstall()) {
+                        updateMsg = "Switch on Allow from this source, then come back; the update carries on by itself"
+                        awaitingPermissionFor = info
+                        try { installPermission.launch(c.updater.installPermissionIntent()) }
+                        catch (e: Exception) { awaitingPermissionFor = null; updateMsg = "Could not open Android's install setting: ${e.message}" }
+                        return@Button
                     }
+                    runUpdate(info)
                 }) { Text("Download & install") }
             }
+            // the prompt is ready but not on screen (dismissed, or Android would not open it): reopen it without downloading again
+            if (installStatus.pendingConfirm != null && !updateBusy) Button({ openInstallPrompt() }) { Text("Open install prompt") }
             updateMsg?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary) }
 
         }

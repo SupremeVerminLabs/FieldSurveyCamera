@@ -11,6 +11,9 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import android.widget.Toast
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.fieldsurvey.app.BuildConfig
 import com.fieldsurvey.app.data.DiagnosticLog
 import kotlinx.serialization.json.Json
@@ -74,17 +77,26 @@ class Updater(private val context: Context, private val channel: () -> UpdateCha
         }
     } catch (e: Exception) { UpdateCheck.Failed("Could not check: ${e.javaClass.simpleName}: ${e.message}") }
 
+    private val apkFile get() = File(File(context.cacheDir, "update"), "update.apk")
+
+    /**
+     * The APK already downloaded for this build, if it is complete and still installable, so pressing Download & install again
+     * (for example after the install prompt was dismissed) does not fetch the same file twice.
+     */
+    fun alreadyDownloaded(info: UpdateInfo): File? = apkFile.takeIf { it.isFile && it.length() > 0 && verify(it, info.versionCode) == null }
+
     /** Downloads the APK; returns the file or throws with a readable message. */
     fun download(info: UpdateInfo, onProgress: (String) -> Unit): File {
         val dir = File(context.cacheDir, "update").apply { deleteRecursively(); mkdirs() }
-        val out = File(dir, "update.apk")
+        val out = apkFile
+        val part = File(dir, "update.apk.part")      // renamed only once complete, so a cut-off download is never reused
         // the versioned file named by the manifest, so the APK always matches the version that was checked
         val name = info.apk?.takeIf { Regex("""^[A-Za-z0-9._-]+\.apk$""").matches(it) } ?: "FieldSurveyCamera-latest.apk"
         val c = open("$base/$name")
         if (c.responseCode != 200) throw java.io.IOException("Download failed: HTTP ${c.responseCode}")
         val total = c.contentLengthLong
         var lastReport = 0L
-        c.inputStream.use { input -> out.outputStream().use { o ->
+        c.inputStream.use { input -> part.outputStream().use { o ->
             val buf = ByteArray(64 * 1024); var done = 0L
             while (true) {
                 val n = input.read(buf); if (n < 0) break; o.write(buf, 0, n); done += n
@@ -96,7 +108,8 @@ class Updater(private val context: Context, private val channel: () -> UpdateCha
             }
         } }
         c.disconnect()
-        if (total > 0 && out.length() != total) throw java.io.IOException("Download incomplete (${out.length()} of $total bytes); try again")
+        if (total > 0 && part.length() != total) throw java.io.IOException("Download incomplete (${part.length()} of $total bytes); try again")
+        if (!part.renameTo(out)) throw java.io.IOException("Could not save the download; try again")
         return out
     }
 
@@ -114,16 +127,15 @@ class Updater(private val context: Context, private val channel: () -> UpdateCha
 
     fun canInstall(): Boolean = context.packageManager.canRequestPackageInstalls()
 
-    fun openInstallPermissionSettings() {
-        context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    }
+    /** Android's "Install unknown apps" switch for this app; launched from the Settings screen so it can carry on once allowed. */
+    fun installPermissionIntent(): Intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
 
     /** Streams the APK into a PackageInstaller session; Android then asks the user to confirm. */
     fun install(apk: File) {
         val installer = context.packageManager.packageInstaller
         // a session left over from an earlier attempt that never finished can leave the installer waiting; drop those first
+        InstallStatus.reset()      // before abandoning, so the "aborted" Android sends for those old sessions is never taken for this one
         installer.mySessions.forEach { runCatching { installer.abandonSession(it.sessionId) } }
-        InstallStatus.reset()
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply { setAppPackageName(context.packageName) }
         val id = installer.createSession(params)
         InstallStatus.sessionId = id
@@ -133,6 +145,7 @@ class Updater(private val context: Context, private val channel: () -> UpdateCha
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
             s.commit(pi.intentSender)
         }
+        DiagnosticLog.add("Update handed to Android's installer (session $id)")
     }
 }
 
@@ -141,32 +154,52 @@ object InstallStatus {
     @Volatile var message: String? = null
     @Volatile var answered = false
     /** The install session this attempt created; answers about any other (abandoned, older) session are ignored. -1 = none yet. */
-    @Volatile var sessionId = -1
-    fun reset() { message = null; answered = false; sessionId = -1 }
+    @Volatile var sessionId = UpdateRule.NO_SESSION
+    /**
+     * Android's install prompt, waiting to be opened. The Settings screen opens it itself: Android can quietly refuse (no error,
+     * nothing on screen) to open it from the background receiver, the likely reason a second download used to be needed.
+     * Kept until the install finishes so the prompt can be reopened without downloading again. Compose state, so the screen sees it.
+     */
+    var pendingConfirm by mutableStateOf<Intent?>(null)
+    /** True while the Settings screen is waiting to open the prompt itself. */
+    @Volatile var screenWaiting = false
+    fun reset() { message = null; answered = false; sessionId = UpdateRule.NO_SESSION; pendingConfirm = null }
 }
 
 /** Receives the installer's status; forwards the system confirmation screen to the user. */
 class InstallResultReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         // Abandoning a leftover session makes Android report "aborted" for THAT session; it must not be taken for the result of the new install
-        val sid = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
-        if (sid != -1 && InstallStatus.sessionId != -1 && sid != InstallStatus.sessionId) {
-            DiagnosticLog.add("Ignored installer status for an older session ($sid)")
+        val sid = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, UpdateRule.NO_SESSION)
+        val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+        val asks = status == PackageInstaller.STATUS_PENDING_USER_ACTION
+        val open = sid != UpdateRule.NO_SESSION && runCatching { context.packageManager.packageInstaller.getSessionInfo(sid) != null }.getOrDefault(false)
+        if (!UpdateRule.acceptsInstallerStatus(sid, InstallStatus.sessionId, asks, open)) {
+            DiagnosticLog.add("Ignored installer status $status for an older session ($sid)")
             return
         }
-        InstallStatus.answered = true
-        when (val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
+        if (!asks) InstallStatus.pendingConfirm = null
+        when (status) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 @Suppress("DEPRECATION")
                 val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
-                try {
-                    if (confirm == null) throw IllegalStateException("no confirmation screen supplied")
-                    context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    InstallStatus.message = "Android's install prompt is open: tap Update"
-                } catch (e: Exception) {
-                    DiagnosticLog.add("Install prompt could not be opened: ${e.javaClass.simpleName}: ${e.message}")
-                    InstallStatus.message = "Android blocked the install prompt (${e.message}). Keep this app on screen and press Download & install again."
-                    Toast.makeText(context, InstallStatus.message, Toast.LENGTH_LONG).show()
+                if (confirm == null) {
+                    DiagnosticLog.add("Installer asked for confirmation but supplied no prompt")
+                    InstallStatus.message = "Android did not supply an install prompt. Press Download & install again."
+                } else {
+                    DiagnosticLog.add("Installer is ready to show its prompt (session $sid)")
+                    InstallStatus.pendingConfirm = confirm
+                    // The Settings screen opens it when it is waiting; otherwise try from here (works while the app is on screen)
+                    if (!InstallStatus.screenWaiting) {
+                        try {
+                            context.startActivity(Intent(confirm).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            InstallStatus.message = "Android's install prompt should be open: tap Update. If it is not, press Open install prompt."
+                        } catch (e: Exception) {
+                            DiagnosticLog.add("Install prompt could not be opened: ${e.javaClass.simpleName}: ${e.message}")
+                            InstallStatus.message = "Android's install prompt is ready: open Settings > Updates and press Open install prompt."
+                            Toast.makeText(context, InstallStatus.message, Toast.LENGTH_LONG).show()
+                        }
+                    }
                 }
             }
             PackageInstaller.STATUS_SUCCESS -> { DiagnosticLog.add("Update installed"); InstallStatus.message = "Update installed" }
@@ -182,5 +215,6 @@ class InstallResultReceiver : BroadcastReceiver() {
                 Toast.makeText(context, "Update failed: $msg", Toast.LENGTH_LONG).show()
             }
         }
+        InstallStatus.answered = true
     }
 }
