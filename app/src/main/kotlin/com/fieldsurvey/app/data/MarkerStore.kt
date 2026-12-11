@@ -33,7 +33,7 @@ class MarkerStore(private val context: Context) {
         _markers.value = list
     }
 
-    fun add(name: String, lat: Double, lon: Double, altMsl: Double?, note: String?, source: String, tag: String? = null): Marker {
+    @Synchronized fun add(name: String, lat: Double, lon: Double, altMsl: Double?, note: String?, source: String, tag: String? = null): Marker {
         val m = Marker(UUID.randomUUID().toString(), name, lat, lon, altMsl, note, source, tag?.trim()?.ifEmpty { null })
         save(_markers.value + m); return m
     }
@@ -41,15 +41,15 @@ class MarkerStore(private val context: Context) {
     /** Result of pinning a photo's spot: the marker, and whether it already existed (one marker per photo, never duplicated). */
     data class Pinned(val marker: Marker, val alreadyExisted: Boolean)
 
-    fun pinPhotoSpot(spec: PhotoPinSpec): Pinned {
+    @Synchronized fun pinPhotoSpot(spec: PhotoPinSpec): Pinned {
         _markers.value.firstOrNull { it.source == spec.source }?.let { return Pinned(it, true) }
         return Pinned(add(spec.name, spec.latitude, spec.longitude, spec.altitudeMslM, spec.note, spec.source), false)
     }
 
-    fun remove(id: String) { save(_markers.value.filterNot { it.id == id }); if (_active.value == id) _active.value = null }
+    @Synchronized fun remove(id: String) { save(_markers.value.filterNot { it.id == id }); if (_active.value == id) _active.value = null }
     /** Sets or clears (blank) a marker's tag, the location type used for range limits and grouping. */
-    fun setTag(id: String, tag: String?) { save(_markers.value.map { if (it.id == id) it.copy(tag = tag?.trim()?.ifEmpty { null }) else it }) }
-    fun removeSource(source: String) { save(_markers.value.filterNot { it.source == source }) }
+    @Synchronized fun setTag(id: String, tag: String?) { save(_markers.value.map { if (it.id == id) it.copy(tag = tag?.trim()?.ifEmpty { null }) else it }) }
+    @Synchronized fun removeSource(source: String) { save(_markers.value.filterNot { it.source == source }) }
     fun setActive(id: String?) { _active.value = id }
 
     /** Imports point placemarks from a .kml or .kmz (e.g. Google My Maps export). Returns how many were added. */
@@ -65,7 +65,8 @@ class MarkerStore(private val context: Context) {
         } ?: throw java.io.IOException("Could not read $name")
         val pins = KmlPins.parse(xml)
         val src = "kml:" + name.substringBeforeLast('.')
-        save(_markers.value + pins.map { Marker(UUID.randomUUID().toString(), it.name, it.latitude, it.longitude, it.altitudeM, it.note, src, it.tag) })
+        // read and write the list in one locked step, so a pin added meanwhile is kept (the file is read and parsed outside the lock)
+        synchronized(this) { save(_markers.value + pins.map { Marker(UUID.randomUUID().toString(), it.name, it.latitude, it.longitude, it.altitudeM, it.note, src, it.tag) }) }
         return pins.size
     }
 

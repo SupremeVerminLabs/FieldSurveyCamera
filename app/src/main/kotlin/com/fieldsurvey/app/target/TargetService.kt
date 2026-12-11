@@ -79,7 +79,9 @@ class TargetService(private val context: Context) {
                             }
                         }
                     } else if (HgtTiles.parseName(name) != null) {
-                        File(demDir, name.uppercase().replace(".HGT", ".hgt")).outputStream().use { input.copyTo(it) }; ok += name
+                        // same cap as a tile inside a zip, so a wrong huge file cannot fill the phone before the size check
+                        val dest = File(demDir, name.uppercase().replace(".HGT", ".hgt"))
+                        if (copyCapped(input, dest, MAX_TILE_BYTES)) ok += name else { dest.delete(); bad += "$name: larger than an SRTM tile, skipped" }
                     } else bad += "$name: not a tile name like N38W121.hgt (or a .zip containing them)"
                 } ?: run { bad += "$name: could not be opened" }
             } catch (e: Exception) { bad += "$name: ${e.message}" }
