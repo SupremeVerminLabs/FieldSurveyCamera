@@ -277,3 +277,11 @@ Easiest way to run this whole checklist: Settings › Guided hardware test (or c
 - [ ] Measure on photo › Height, top only (2 photos): take a photo of a tall top, walk 20 to 30 m straight toward it, take another. Tape or pace the distance. Tap the top in one photo, pick the other, tap the top there, type the distance. Compare with a known height (or the one-photo Height tool with a taped distance).
 - [ ] Spots too close (2 m apart, far from the object): the tool refuses and says to walk further.
 - [ ] Recalibrate the other photo: the saved top height on this photo shows STALE.
+
+## AH. Survey PDF, photo screen and export menus (NOT yet verified on a phone)
+- [ ] Gallery: long-press 3 photos, Export: the menu shows groups (Report, Photos, Map and GIS data, Backup) with Survey PDF first.
+- [ ] Survey PDF of those 3 with a cover: Share to a PDF viewer. Cover, site plan, index and one sheet per photo; photos upright; numbers match each photo's detail screen. Print one sheet on Letter: nothing cut off.
+- [ ] Photo screen: the top row is Back, Repeat photo, Export…, ⋮. Delete is only in ⋮ and still asks before deleting.
+- [ ] Type a title, wait a second, press Back (both the on-screen Back and the phone's back gesture): reopen the photo and the title is there. The phone's back gesture returns to the gallery, not the camera.
+- [ ] Type in Notes and leave straight away (within half a second): the note is still saved.
+- [ ] Export… > More formats scrolls to the full export list at the bottom. Calibration offsets are folded away until tapped.
