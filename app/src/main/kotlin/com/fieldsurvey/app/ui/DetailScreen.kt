@@ -139,7 +139,7 @@ fun DetailScreen(c: AppContainer, record: CaptureRecord, onBack: () -> Unit, onR
                     },
                 ) { Text("Save HUD copy") }
             }
-            Text("Preview is for viewing only. 'Save HUD copy' writes a new _HUD.jpg; the original image is never altered by overlays.", fontSize = 11.sp)
+            Text("Preview is for viewing only. 'Save HUD copy' writes a new _HUD.jpg; the original image is never altered by overlays.", fontSize = 12.sp)
             run {
                 fun saveUser(msg: String, f: (com.fieldsurvey.core.UserSection) -> com.fieldsurvey.core.UserSection) = scope.launch {
                     val cur = c.repository.find(record.captureId) ?: record
@@ -157,7 +157,7 @@ fun DetailScreen(c: AppContainer, record: CaptureRecord, onBack: () -> Unit, onR
                     HudElementsEditor(current) { next -> saveUser("HUD elements saved for this photo.$after") { it.copy(hudElements = next) } }
                     if (ownElements) TextButton({ saveUser("HUD elements back to the style.$after") { it.copy(hudElements = null) } }) { Text("Use the style's elements") }
                     Text("Compass tape, horizon, ladder and pins are calculated from this photo's saved bearing, elevation, roll, field of view, position and time, " +
-                        "with your current markers and AR range limits. Sun, Moon and planets are labelled (calc). The original image is never changed.", fontSize = 11.sp)
+                        "with your current markers and AR range limits. Sun, Moon and planets are labelled (calc). The original image is never changed.", fontSize = 12.sp)
                 }
                 if (!effective.isOriginal) {
                     var orderOpen by remember(record.captureId) { mutableStateOf(false) }
@@ -170,7 +170,7 @@ fun DetailScreen(c: AppContainer, record: CaptureRecord, onBack: () -> Unit, onR
                             saveUser("Line order saved for this photo.$after") { it.copy(hudOrder = next) }
                         }
                         if (custom) TextButton({ saveUser("Line order back to the style default.$after") { it.copy(hudOrder = null) } }) { Text("Use the style's order") }
-                        Text("Stored in this photo's record as a display preference only; measurements are unchanged.", fontSize = 11.sp)
+                        Text("Stored in this photo's record as a display preference only; measurements are unchanged.", fontSize = 12.sp)
                     }
                 }
             }
@@ -186,7 +186,7 @@ fun DetailScreen(c: AppContainer, record: CaptureRecord, onBack: () -> Unit, onR
             TagsAndVoice(c, record, requestMic)
             CameraInfoPanel(record)
             ViewDiagram(record)
-            Text(RecordText.describe(record), fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 14.sp)
+            Text(RecordText.describe(record), fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 14.sp)
             TextButton({
                 (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("capture metadata", RecordText.describe(record)))
                 Toast.makeText(ctx, "Metadata copied", Toast.LENGTH_SHORT).show()
@@ -205,7 +205,7 @@ fun DetailScreen(c: AppContainer, record: CaptureRecord, onBack: () -> Unit, onR
             }) { Text("Save text fields") }
 
             Text("Calibration offsets (degrees) for THIS photo", style = MaterialTheme.typography.titleSmall)
-            Text("Raw sensor values are kept; only the corrected values change. The JPEG's embedded EXIF direction is not rewritten — the JSON record is authoritative.", fontSize = 11.sp)
+            Text("Raw sensor values are kept; only the corrected values change. The JPEG's embedded EXIF direction is not rewritten — the JSON record is authoritative.", fontSize = 12.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 NumField("Heading", calH, Modifier.weight(1f)) { calH = it }
                 NumField("Elevation", calE, Modifier.weight(1f)) { calE = it }
@@ -226,7 +226,7 @@ fun DetailScreen(c: AppContainer, record: CaptureRecord, onBack: () -> Unit, onR
             }
 
             if (settings.targetEstimation) TargetPanel(c, record)
-            else Text("Crosshair coordinates are off (Settings › Crosshair coordinates).", fontSize = 11.sp)
+            else Text("Crosshair coordinates are off (Settings › Crosshair coordinates).", fontSize = 12.sp)
 
             Text("Export this capture", style = MaterialTheme.typography.titleSmall)
             val one = listOf(record)

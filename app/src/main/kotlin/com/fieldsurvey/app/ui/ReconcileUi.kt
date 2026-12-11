@@ -58,7 +58,7 @@ fun ReconcileSection(c: AppContainer, feature: Feature, photos: List<CaptureReco
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(ReconcileText.summary(s.estimate), fontSize = 12.sp)
                 s.estimate.height?.let { Text(ReconcileText.heightSummary(s.estimate, units) ?: "", fontSize = 12.sp) }
-                Text("Saved ${s.savedUtcIso.take(16).replace('T', ' ')} UTC", fontSize = 11.sp)
+                Text("Saved ${s.savedUtcIso.take(16).replace('T', ' ')} UTC", fontSize = 12.sp)
                 if (st.isStale) Text("STALE: an input photo has changed since this was computed. It is kept as it was; run a new estimate to update.", fontSize = 12.sp, color = Color(0xFFFFB74D))
                 else if (st.newPhotoCount > 0) Text("${st.newPhotoCount} newer photo(s) of this feature are not part of it.", fontSize = 12.sp)
                 Row { TextButton({ viewing = s }) { Text("Details") }; TextButton({ c.features.removeEstimate(feature.id, s.id) }) { Text("Delete", color = MaterialTheme.colorScheme.error) } }
@@ -77,7 +77,7 @@ fun ReconcileSection(c: AppContainer, feature: Feature, photos: List<CaptureReco
             text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (st.isStale) { Text("STALE", color = Color(0xFFFFB74D), fontSize = 13.sp); st.reasons.forEach { Text(it, fontSize = 12.sp) } }
                 EstimateLines(s.estimate, units)
-                Text("Model ${s.estimate.modelVersion}, computed ${s.estimate.computedUtcIso ?: "?"}, feature size: ${s.estimate.featureSize.label}. Shown on the map under Reconciled positions.", fontSize = 11.sp)
+                Text("Model ${s.estimate.modelVersion}, computed ${s.estimate.computedUtcIso ?: "?"}, feature size: ${s.estimate.featureSize.label}. Shown on the map under Reconciled positions.", fontSize = 12.sp)
             } },
             confirmButton = { TextButton({ viewing = null }) { Text("Close") } })
     }
@@ -89,13 +89,13 @@ private fun EstimateLines(e: ReconcileEstimate, units: UnitSystem) {
     Text(ReconcileText.summary(e), fontSize = 13.sp)
     ReconcileText.budgetLines(e).forEach { Text(it, fontSize = 12.sp) }
     ReconcileText.residualLines(e).forEach { Text(it, fontSize = 12.sp) }
-    ReconcileText.flagLines(e).forEach { Text(it, fontSize = 11.sp) }
+    ReconcileText.flagLines(e).forEach { Text(it, fontSize = 12.sp) }
     // height of the aimed-at point (design 4.4), when the photos have elevation and altitude
     ReconcileText.heightSummary(e, units)?.let { Text(it, fontSize = 13.sp) }
     e.height?.let { h ->
         ReconcileText.heightBudgetLines(e, units).forEach { Text(it, fontSize = 12.sp) }
-        h.flags.forEach { Text("⚠ $it", fontSize = 11.sp, color = MaterialTheme.colorScheme.tertiary) }
-        Text("Assumes: " + h.assumptions.joinToString("; "), fontSize = 11.sp)
+        h.flags.forEach { Text("⚠ $it", fontSize = 12.sp, color = MaterialTheme.colorScheme.tertiary) }
+        Text("Assumes: " + h.assumptions.joinToString("; "), fontSize = 12.sp)
     }
 }
 

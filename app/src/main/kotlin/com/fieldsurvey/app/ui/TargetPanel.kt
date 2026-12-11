@@ -60,14 +60,14 @@ fun TargetPanel(c: AppContainer, record: CaptureRecord) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("Crosshair coordinates (estimate)", style = MaterialTheme.typography.titleSmall)
         Text("Estimates where the crosshair pointed, from the recorded bearing/elevation. Accuracy is limited mainly by the compass " +
-            "(±3° ≈ ±50 m per km). Saved separately from the measurements and always labelled ESTIMATED.", fontSize = 11.sp)
+            "(±3° ≈ ±50 m per km). Saved separately from the measurements and always labelled ESTIMATED.", fontSize = 12.sp)
         Row {
             TargetMethod.values().forEach { m -> TextButton({ manual = false; method = m; result = null }) { Text(shortLabel(m), color = if (!manual && method == m) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, fontSize = 13.sp) } }
             TextButton({ manual = true; result = null }) { Text("Known distance", color = if (manual) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, fontSize = 13.sp) }
             TextButton({ manual = false; method = null; result = null }) { Text("Triangulate", color = if (!manual && method == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, fontSize = 13.sp) }
         }
         if (manual) {
-            Text("Use a distance you already know (a rangefinder, a map, pacing). The app adds the direction it measured. The distance is used exactly as you enter it and the result is saved as user-entered.", fontSize = 11.sp)
+            Text("Use a distance you already know (a rangefinder, a map, pacing). The app adds the direction it measured. The distance is used exactly as you enter it and the result is saved as user-entered.", fontSize = 12.sp)
             Num("Distance (m)", rangeText) { rangeText = it; result = null }
             Row {
                 TextButton({ rangeKind = RangeKind.HORIZONTAL; result = null }) { Text("Horizontal", color = if (rangeKind == RangeKind.HORIZONTAL) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, fontSize = 13.sp) }
@@ -79,7 +79,7 @@ fun TargetPanel(c: AppContainer, record: CaptureRecord) {
             TargetMethod.KNOWN_ELEVATION -> Num("Target elevation (m above sea level, e.g. from a topo map)", targetElev) { targetElev = it }
             null -> {
                 val candidates = repo.records.filter { it.captureId != record.captureId && TargetEstimator.observationOf(it) != null }.sortedByDescending { it.time.epochMs }
-                Text("Pick a second photo of the same feature taken from a different spot (ideally 30°+ apart in bearing).", fontSize = 11.sp)
+                Text("Pick a second photo of the same feature taken from a different spot (ideally 30°+ apart in bearing).", fontSize = 12.sp)
                 TextButton({ otherMenu = true }) { Text(other?.let { "With: ${it.user.title ?: it.originalFilename}" } ?: "Choose second photo…") }
                 DropdownMenu(otherMenu, { otherMenu = false }) {
                     if (candidates.isEmpty()) DropdownMenuItem(text = { Text("No other photo with position + true bearing") }, onClick = { otherMenu = false })
@@ -87,7 +87,7 @@ fun TargetPanel(c: AppContainer, record: CaptureRecord) {
                 }
             }
         }
-        if (!manual && method == TargetMethod.TERRAIN) Text("Terrain tiles imported: ${c.targets.tileNames().size} (Settings › Crosshair coordinates)", fontSize = 11.sp)
+        if (!manual && method == TargetMethod.TERRAIN) Text("Terrain tiles imported: ${c.targets.tileNames().size} (Settings › Crosshair coordinates)", fontSize = 12.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(enabled = !busy, onClick = {
                 busy = true

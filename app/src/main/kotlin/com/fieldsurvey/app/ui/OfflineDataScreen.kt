@@ -96,9 +96,9 @@ fun OfflineDataScreen(c: AppContainer, onBack: () -> Unit) {
             if (here != null && dems.isNotEmpty() && dems.none { it.covers(here.latitude, here.longitude) })
                 Text("None of your enabled elevation datasets covers your current position.", fontSize = 12.sp, color = Color(0xFFFFB74D))
             val srtm = c.targets.tileNames()
-            Text("SRTM fallback tiles: ${if (srtm.isEmpty()) "none (import .hgt in Settings → Crosshair coordinates)" else srtm.joinToString(", ")}", fontSize = 11.sp)
+            Text("SRTM fallback tiles: ${if (srtm.isEmpty()) "none (import .hgt in Settings → Crosshair coordinates)" else srtm.joinToString(", ")}", fontSize = 12.sp)
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Text("Rendered terrain cache: ${fmtBytes(cacheBytes)}", fontSize = 11.sp, modifier = Modifier.weight(1f))
+                Text("Rendered terrain cache: ${fmtBytes(cacheBytes)}", fontSize = 12.sp, modifier = Modifier.weight(1f))
                 TextButton({ c.tileServer.clearTerrainCache(); cacheBytes = 0 }) { Text("Clear") }
             }
             HorizontalDivider()
@@ -123,7 +123,7 @@ private fun DatasetCard(c: AppContainer, d: DatasetInfo, onDelete: () -> Unit) {
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(d.name, fontSize = 14.sp)
-                Text("${d.kind.label} · ${fmtBytes(d.bytes)} · ${d.originalName}", fontSize = 11.sp)
+                Text("${d.kind.label} · ${fmtBytes(d.bytes)} · ${d.originalName}", fontSize = 12.sp)
             }
             Switch(d.enabled, { v -> c.datasets.update(d.id) { it.copy(enabled = v) } })
         }
@@ -140,8 +140,8 @@ private fun DatasetCard(c: AppContainer, d: DatasetInfo, onDelete: () -> Unit) {
             d.featureCount?.let { add("$it feature(s)" + (d.overlayCount?.takeIf { n -> n > 0 }?.let { n -> ", $n image overlay(s)" } ?: "")) }
             d.attribution?.let { add("Source: $it") }
         }
-        lines.forEach { Text(it, fontSize = 11.sp) }
-        d.warnings.forEach { Text("⚠ $it", fontSize = 11.sp, color = Color(0xFFFFB74D)) }
+        lines.forEach { Text(it, fontSize = 12.sp) }
+        d.warnings.forEach { Text("⚠ $it", fontSize = 12.sp, color = Color(0xFFFFB74D)) }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             if (d.kind == DatasetKind.DEM) {
                 TextButton({ c.datasets.setPreferred(if (preferred) null else d.id) }) { Text(if (preferred) "★ Preferred (unpin)" else "☆ Prefer this") }

@@ -1,5 +1,7 @@
 package com.fieldsurvey.app.ui
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -121,7 +123,7 @@ fun GalleryScreen(c: AppContainer, onBack: () -> Unit, onRepeat: (CaptureRecord)
                 }
             }
             OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("Search text, tag:shaft, dir:NE, date") }, modifier = Modifier.fillMaxWidth())
-            aiStatus?.let { Text("$it  ✕", fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.clickable { aiStatus = null }) }
+            aiStatus?.let { Text("$it  ✕", fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.minimumInteractiveComponentSize().clickable(role = Role.Button, onClickLabel = "Dismiss") { aiStatus = null }) }
             if (projects.isNotEmpty()) {
                 Box {
                     TextButton({ projectMenu = true }) { Text("Project: ${project ?: "All"}") }
@@ -174,8 +176,8 @@ fun GalleryScreen(c: AppContainer, onBack: () -> Unit, onRepeat: (CaptureRecord)
                             }.padding(2.dp),
                     ) {
                         Thumb(c, r)
-                        Text(r.originalFilename, fontSize = 11.sp)
-                        Text(summaryLine(r), fontSize = 11.sp)
+                        Text(r.originalFilename, fontSize = 12.sp)
+                        Text(summaryLine(r), fontSize = 12.sp)
                     }
                 }
             }
@@ -222,7 +224,7 @@ private fun Thumb(c: AppContainer, r: CaptureRecord) {
     }
     val b = bmp
     if (b != null) Image(b.asImageBitmap(), contentDescription = r.originalFilename, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().aspectRatio(1f))
-    else Box(Modifier.fillMaxWidth().aspectRatio(1f).background(Color(0xFF303030)), contentAlignment = Alignment.Center) { Text(if (c.storage.original(c.repository.baseOf(r)).exists()) "…" else "missing", fontSize = 11.sp) }
+    else Box(Modifier.fillMaxWidth().aspectRatio(1f).background(Color(0xFF303030)), contentAlignment = Alignment.Center) { Text(if (c.storage.original(c.repository.baseOf(r)).exists()) "…" else "missing", fontSize = 12.sp) }
 }
 
 

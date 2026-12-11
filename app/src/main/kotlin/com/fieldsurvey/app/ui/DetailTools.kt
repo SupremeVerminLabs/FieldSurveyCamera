@@ -192,7 +192,7 @@ fun ViewDiagram(r: CaptureRecord) {
         Text("View: bearing ${b?.let { f1(it) + "° $ref" } ?: "—"}, elevation ${e?.let { f1(it) + "°" } ?: "—"}, " +
             "field of view ${h?.let { f1(it) } ?: "—"}° × ${v?.let { f1(it) } ?: "—"}°, zoom ${r.camera.zoomRatio?.let { f1(it) + "×" } ?: "—"}" +
             (r.camera.equivalentFocalMm?.let { " (${Math.round(it)} mm equiv)" } ?: ""), fontSize = 12.sp)
-        if (h == null) Text("Field of view was not recorded for this photo (older build), so only the centre line is drawn.", fontSize = 11.sp)
+        if (h == null) Text("Field of view was not recorded for this photo (older build), so only the centre line is drawn.", fontSize = 12.sp)
         Canvas(Modifier.fillMaxWidth().height(170.dp)) {
             val w = size.width; val ht = size.height
             val grid = Color(0x55FFFFFF); val col = HudColors.Accent
@@ -245,9 +245,9 @@ fun MeasurePanel(c: AppContainer, record: CaptureRecord, mode: MeasureMode, onMo
         Row(Modifier.horizontalScroll(rememberScrollState())) {
             MeasureMode.values().forEach { m -> TextButton({ onMode(m); onClear() }) { Text(m.label, color = if (m == mode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) } }
         }
-        if (mode == MeasureMode.OFF) { Text("Point: tap anything in the photo to get its bearing, elevation and estimated coordinates. Size: tap two ends of an object. Height: tap the base and the top of an object. Height, top only: tap the top in two photos taken from two spots on a line toward it (for a hidden base).", fontSize = 11.sp); return@Column }
+        if (mode == MeasureMode.OFF) { Text("Point: tap anything in the photo to get its bearing, elevation and estimated coordinates. Size: tap two ends of an object. Height: tap the base and the top of an object. Height, top only: tap the top in two photos taken from two spots on a line toward it (for a hidden base).", fontSize = 12.sp); return@Column }
         if (record.camera.horizontalFovDeg == null) { Text("This photo has no recorded field of view (taken with an older build), so points cannot be measured.", fontSize = 12.sp); return@Column }
-        Text("Press the photo and slide: a magnifier shows above your finger; lift to place the pin. The arrows under the photo nudge a pin.", fontSize = 11.sp)
+        Text("Press the photo and slide: a magnifier shows above your finger; lift to place the pin. The arrows under the photo nudge a pin.", fontSize = 12.sp)
         val dirs = taps.mapNotNull { ViewGeometry.forRecord(record, it.u, it.v) }
         if (mode != MeasureMode.HEIGHT && mode != MeasureMode.TOP2 && taps.isNotEmpty() && dirs.size < taps.size) Text("This photo has no measured true bearing, so tapped points have no direction.", fontSize = 12.sp)
         when (mode) {
@@ -275,7 +275,7 @@ fun MeasurePanel(c: AppContainer, record: CaptureRecord, mode: MeasureMode, onMo
                                 }
                             }) { Text("Save point") }
                         }
-                        null -> Text("Method and inputs (camera height, target elevation, terrain tiles) come from Settings › Crosshair coordinates.", fontSize = 11.sp)
+                        null -> Text("Method and inputs (camera height, target elevation, terrain tiles) come from Settings › Crosshair coordinates.", fontSize = 12.sp)
                     }
                 }
             }
@@ -383,7 +383,7 @@ fun AiPanel(c: AppContainer, record: CaptureRecord, onLocate: (ImagePoint, Strin
                     TextButton({ onLocate(ImagePoint(o.u, o.v), o.label) }) { Text("Locate") }
                 }
             }
-            Text("Model ${res.model ?: "?"}, ${res.createdUtc ?: ""}", fontSize = 10.sp)
+            Text("Model ${res.model ?: "?"}, ${res.createdUtc ?: ""}", fontSize = 12.sp)
         }
     }
 }
@@ -406,14 +406,14 @@ private fun HeightTool(c: AppContainer, record: CaptureRecord, taps: List<ImageP
     var status by remember { mutableStateOf<String?>(null) }
     val accent = MaterialTheme.colorScheme.primary; val plain = MaterialTheme.colorScheme.onSurface
 
-    Text("Tap the base of the object, then its top, in the same photo. The compass is not used: the height comes from the two angles and one distance.", fontSize = 11.sp)
+    Text("Tap the base of the object, then its top, in the same photo. The compass is not used: the height comes from the two angles and one distance.", fontSize = 12.sp)
     if (taps.size < 2) { Text("Tap the base and the top (${taps.size}/2).", fontSize = 12.sp); return }
     Row {
         TextButton({ useGround = false }) { Text("My distance", color = if (!useGround) accent else plain, fontSize = 13.sp) }
         TextButton({ useGround = true }) { Text("From camera height", color = if (useGround) accent else plain, fontSize = 13.sp) }
     }
     if (!useGround) {
-        Text("A distance you measured or read (rangefinder, tape, map), to the BASE of the object. Preferred: it needs no assumptions about the ground.", fontSize = 11.sp)
+        Text("A distance you measured or read (rangefinder, tape, map), to the BASE of the object. Preferred: it needs no assumptions about the ground.", fontSize = 12.sp)
         Num("Distance to the base ($unit)", distText, Modifier.fillMaxWidth()) { distText = it }
         Row {
             TextButton({ kind = RangeKind.HORIZONTAL }) { Text("Horizontal", color = if (kind == RangeKind.HORIZONTAL) accent else plain, fontSize = 13.sp) }
@@ -421,7 +421,7 @@ private fun HeightTool(c: AppContainer, record: CaptureRecord, taps: List<ImageP
         }
         Num("Distance uncertainty ± ($unit, optional)", sigmaText, Modifier.fillMaxWidth()) { sigmaText = it }
     } else {
-        Text("Assumes level ground between you and the base. Very sensitive to the camera height and to a shallow angle down to the base; the app refuses when that is too uncertain.", fontSize = 11.sp)
+        Text("Assumes level ground between you and the base. Very sensitive to the camera height and to a shallow angle down to the base; the app refuses when that is too uncertain.", fontSize = 12.sp)
         Num("Camera height above the ground ($unit)", camText, Modifier.fillMaxWidth()) { camText = it }
     }
     // the lower of the two taps in the picture is taken as the base
@@ -455,11 +455,11 @@ private fun HeightTool(c: AppContainer, record: CaptureRecord, taps: List<ImageP
 @Composable
 private fun HeightDetails(e: HeightEstimate, units: UnitSystem) {
     Text(HeightText.summary(e, units), fontFamily = FontFamily.Monospace, fontSize = 12.sp)
-    HeightText.banner(e)?.let { Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.tertiary) }
-    Text("What contributes (largest first):", fontSize = 11.sp)
-    HeightText.budgetLines(e, units).forEach { Text("• $it", fontSize = 11.sp) }
-    e.flags.forEach { Text("⚠ $it", fontSize = 11.sp, color = MaterialTheme.colorScheme.tertiary) }
-    Text("Assumes: " + e.assumptions.joinToString("; "), fontSize = 11.sp)
+    HeightText.banner(e)?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.tertiary) }
+    Text("What contributes (largest first):", fontSize = 12.sp)
+    HeightText.budgetLines(e, units).forEach { Text("• $it", fontSize = 12.sp) }
+    e.flags.forEach { Text("⚠ $it", fontSize = 12.sp, color = MaterialTheme.colorScheme.tertiary) }
+    Text("Assumes: " + e.assumptions.joinToString("; "), fontSize = 12.sp)
 }
 
 @Composable
@@ -499,7 +499,7 @@ private fun TwoSpotTool(c: AppContainer, record: CaptureRecord, taps: List<Image
     fun num(t: String): Double? = t.trim().takeIf { it.isNotEmpty() }?.let { it.toDoubleOrNull()?.times(toM) ?: Double.NaN }
 
     Text("For a top whose base you cannot see. Take one photo of the top, walk straight toward (or away from) it, and take a second. " +
-        "Measure the distance between the two spots (tape or paces). Tap the top here, pick the other photo, and tap the same top there.", fontSize = 11.sp)
+        "Measure the distance between the two spots (tape or paces). Tap the top here, pick the other photo, and tap the same top there.", fontSize = 12.sp)
     if (taps.isEmpty()) Text("Tap the top in this photo.", fontSize = 12.sp)
     val other = otherId?.let { id -> snapshot.records.firstOrNull { it.captureId == id } }
     if (other == null) {
@@ -530,7 +530,7 @@ private fun TwoSpotTool(c: AppContainer, record: CaptureRecord, taps: List<Image
 
     val gps = gpsApartM(record, other)
     Num("Distance between the two spots ($unit)", baseText, Modifier.fillMaxWidth()) { baseText = it }
-    gps?.let { Text("GPS puts them about ${Units.lengthLabel(it, units)} apart: only a rough check, GPS is not good enough for this distance.", fontSize = 11.sp) }
+    gps?.let { Text("GPS puts them about ${Units.lengthLabel(it, units)} apart: only a rough check, GPS is not good enough for this distance.", fontSize = 12.sp) }
     Num("Distance uncertainty ± ($unit, optional)", baseSigmaText, Modifier.fillMaxWidth()) { baseSigmaText = it }
     Num("Height difference between the two camera spots ($unit, 0 if level)", riseText, Modifier.fillMaxWidth()) { riseText = it }
     Row {
@@ -572,11 +572,11 @@ private fun TwoSpotTool(c: AppContainer, record: CaptureRecord, taps: List<Image
 @Composable
 private fun TwoSpotDetails(e: TwoSpotEstimate, units: UnitSystem) {
     Text(TwoSpotText.summary(e, units), fontFamily = FontFamily.Monospace, fontSize = 12.sp)
-    if (e.defaultsUsed) Text(HeightText.DEFAULTS_BANNER, fontSize = 11.sp, color = MaterialTheme.colorScheme.tertiary)
-    Text("What contributes (largest first):", fontSize = 11.sp)
-    TwoSpotText.budgetLines(e, units).forEach { Text("• $it", fontSize = 11.sp) }
-    e.flags.forEach { Text("⚠ $it", fontSize = 11.sp, color = MaterialTheme.colorScheme.tertiary) }
-    Text("Assumes: " + e.assumptions.joinToString("; "), fontSize = 11.sp)
+    if (e.defaultsUsed) Text(HeightText.DEFAULTS_BANNER, fontSize = 12.sp, color = MaterialTheme.colorScheme.tertiary)
+    Text("What contributes (largest first):", fontSize = 12.sp)
+    TwoSpotText.budgetLines(e, units).forEach { Text("• $it", fontSize = 12.sp) }
+    e.flags.forEach { Text("⚠ $it", fontSize = 12.sp, color = MaterialTheme.colorScheme.tertiary) }
+    Text("Assumes: " + e.assumptions.joinToString("; "), fontSize = 12.sp)
 }
 
 @Composable

@@ -1,5 +1,8 @@
 package com.fieldsurvey.app.ui
 
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material3.minimumInteractiveComponentSize
 import android.net.Uri
 import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -135,7 +138,7 @@ fun MarkersScreen(c: AppContainer, onBack: () -> Unit) {
                 }, enabled = markers.isNotEmpty()) { Text("Share") }
             }
             Text("Import pins from Google My Maps (⋮ › Export to KML/KMZ). Markers show in the camera view and on the compass tape; " +
-                "\"Guide\" adds a direction line to the HUD. AR pins are ${if (settings.arMarkers) "on" else "OFF (turn them on in Settings › HUD)"}.", fontSize = 11.sp)
+                "\"Guide\" adds a direction line to the HUD. AR pins are ${if (settings.arMarkers) "on" else "OFF (turn them on in Settings › HUD)"}.", fontSize = 12.sp)
             status?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary) }
             if (showCalc) NavCalculator(c)
             TextButton({ showRange = !showRange }) { Text(if (showRange) "Hide AR range limits" else "AR range limits (${settings.rangeLimits.rules.count { it.on }} on)") }
@@ -150,8 +153,8 @@ fun MarkersScreen(c: AppContainer, onBack: () -> Unit) {
                         Text(CoordFormat.format(settings.coordinateMode, m.latitude, m.longitude) + (m.altitudeMslM?.let { "  ${Math.round(it)} m" } ?: ""), fontSize = 12.sp, fontFamily = FontFamily.Monospace)
                         la?.let { Text("${distLabel(it.distanceM)}  ${String.format(Locale.ROOT, "%.0f", it.bearingDeg)}° ${Angles.cardinal16(it.bearingDeg)}" +
                             (it.elevationDeg?.let { e -> String.format(Locale.ROOT, "  %+.1f°", e) } ?: ""), fontSize = 13.sp) }
-                        m.note?.let { Text(it, fontSize = 11.sp) }
-                        Text(listOfNotNull(m.tag?.let { "tag: $it" }, "range: " + ruleLabel(settings.rangeLimits.ruleFor(m), settings.rangeLimits.defaultLimitM, imperial)).joinToString("  ·  "), fontSize = 11.sp, color = MaterialTheme.colorScheme.secondary)
+                        m.note?.let { Text(it, fontSize = 12.sp) }
+                        Text(listOfNotNull(m.tag?.let { "tag: $it" }, "range: " + ruleLabel(settings.rangeLimits.ruleFor(m), settings.rangeLimits.defaultLimitM, imperial)).joinToString("  ·  "), fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
                         Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState())) {
                             TextButton({ c.markers.setActive(if (m.id == active) null else m.id) }) { Text(if (m.id == active) "Stop guiding" else "Guide") }
                             TextButton({ rangeTarget = RangeTarget(RangeScope.MARKER, m.id, m.name) }) { Text("Range") }
@@ -193,7 +196,7 @@ fun MarkersScreen(c: AppContainer, onBack: () -> Unit) {
                 if (existing.isNotEmpty()) Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState())) {
                     existing.forEach { t -> TextButton({ tag = t }) { Text(t, fontSize = 12.sp) } }
                 }
-                Text("Leave blank to remove the tag. Tags let one range setting cover every marker of that type.", fontSize = 11.sp)
+                Text("Leave blank to remove the tag. Tags let one range setting cover every marker of that type.", fontSize = 12.sp)
             } },
             confirmButton = { TextButton({ c.markers.setTag(m.id, tag); tagTarget = null }) { Text("Save") } },
             dismissButton = { TextButton({ tagTarget = null }) { Text("Cancel") } },
@@ -227,7 +230,7 @@ private fun RangeLimitPanel(c: AppContainer, markers: List<Marker>, imperial: Bo
     var text by remember { mutableStateOf(String.format(Locale.ROOT, "%.2f", if (imperial) limits.defaultLimitM / 1609.344 else limits.defaultLimitM / 1000.0)) }
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text("Off by default. Hides AR pins and compass-tape marks that are farther away than the limit. Set a limit on a single marker (Range button on it), on a whole group or on a tag. " +
-            "The map and this list always show everything.", fontSize = 11.sp)
+            "The map and this list always show everything.", fontSize = 12.sp)
         OutlinedTextField(text, { v ->
             text = v
             v.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 && it.isFinite() }?.let { d ->
@@ -237,7 +240,7 @@ private fun RangeLimitPanel(c: AppContainer, markers: List<Marker>, imperial: Bo
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
         Text("Groups", style = MaterialTheme.typography.titleSmall)
         markers.groupBy { RangeLimits.groupKey(it) }.entries.sortedBy { groupLabel(it.key) }.forEach { (k, list) ->
-            Row(Modifier.fillMaxWidth().clickable { onTarget(RangeTarget(RangeScope.GROUP, k, groupLabel(k))) }, verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { onTarget(RangeTarget(RangeScope.GROUP, k, groupLabel(k))) }, verticalAlignment = Alignment.CenterVertically) {
                 Text("${groupLabel(k)} (${list.size})", Modifier.weight(1f), fontSize = 13.sp)
                 TextButton({ onTarget(RangeTarget(RangeScope.GROUP, k, groupLabel(k))) }) { Text(ruleLabel(limits.rules.firstOrNull { it.scope == RangeScope.GROUP && it.key == k }, limits.defaultLimitM, imperial), fontSize = 12.sp) }
             }
@@ -247,7 +250,7 @@ private fun RangeLimitPanel(c: AppContainer, markers: List<Marker>, imperial: Bo
         if (tags.isEmpty()) Text("No tags yet. Use Tag on a marker, or import a KML whose layers are named (they become tags).", fontSize = 12.sp)
         tags.entries.sortedBy { it.key }.forEach { (k, list) ->
             val name = list.first()
-            Row(Modifier.fillMaxWidth().clickable { onTarget(RangeTarget(RangeScope.TAG, name, "tag $name")) }, verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { onTarget(RangeTarget(RangeScope.TAG, name, "tag $name")) }, verticalAlignment = Alignment.CenterVertically) {
                 Text("$name (${list.size})", Modifier.weight(1f), fontSize = 13.sp)
                 TextButton({ onTarget(RangeTarget(RangeScope.TAG, name, "tag $name")) }) { Text(ruleLabel(limits.rules.firstOrNull { it.scope == RangeScope.TAG && it.key.trim().lowercase() == k }, limits.defaultLimitM, imperial), fontSize = 12.sp) }
             }
@@ -269,11 +272,11 @@ private fun RangeRuleDialog(target: RangeTarget, limits: RangeLimits, imperial: 
         title = { Text("Range limit: ${target.label}") },
         text = { Column {
             listOf("Follow the broader setting (default: no limit)", "Hide when farther than…", "Always show (ignore broader limits)").forEachIndexed { i, label ->
-                Row(Modifier.fillMaxWidth().clickable { mode = i }, verticalAlignment = Alignment.CenterVertically) { RadioButton(mode == i, { mode = i }); Text(label, fontSize = 14.sp) }
+                Row(Modifier.fillMaxWidth().selectable(mode == i, role = Role.RadioButton) { mode = i }, verticalAlignment = Alignment.CenterVertically) { RadioButton(mode == i, null, Modifier.minimumInteractiveComponentSize()); Text(label, fontSize = 14.sp) }
             }
             if (mode == 1) OutlinedTextField(text, { text = it }, label = { Text("Distance (${if (imperial) "mi" else "km"})") }, singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), isError = parsed == null)
-            Text("Most specific wins: a single marker beats its group, a group beats its tag. The marker you are guiding to is never hidden. Affects the camera view and compass tape only.", fontSize = 11.sp)
+            Text("Most specific wins: a single marker beats its group, a group beats its tag. The marker you are guiding to is never hidden. Affects the camera view and compass tape only.", fontSize = 12.sp)
         } },
         confirmButton = { TextButton({
             when (mode) {

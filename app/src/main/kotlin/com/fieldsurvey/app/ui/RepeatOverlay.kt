@@ -6,6 +6,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -99,6 +101,7 @@ fun repeatDirections(s: RepeatSection?, imageMissing: Boolean): List<Pair<String
  * (opacity, hide reference, restore lens and zoom, guide to spot, exit); tapping it again closes them.
  */
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 fun RepeatPanel(
     reference: CaptureRecord,
     opacity: Float, shown: Boolean, imageMissing: Boolean, onOpacity: (Float) -> Unit, onToggleShown: () -> Unit, onRestoreZoom: () -> Unit, onExit: () -> Unit,
@@ -113,23 +116,23 @@ fun RepeatPanel(
             Text("REPEAT  ${reference.originalFilename}" + (reference.user.title?.let { "  “$it”" } ?: ""), color = HudColors.Accent,
                 fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, maxLines = 1)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Opacity ${(opacity * 100).roundToInt()}%", color = Color.White, fontSize = 12.sp, modifier = Modifier.width(96.dp))
+                Text("Opacity ${(opacity * 100).roundToInt()}%", color = HudColors.OnPanel, fontSize = 12.sp, modifier = Modifier.width(96.dp))
                 Slider(opacity, onOpacity, valueRange = 0.1f..0.9f, enabled = shown && !imageMissing, modifier = Modifier.weight(1f)
                     .semantics { contentDescription = "Reference opacity" })
             }
-            Row(Modifier.horizontalScroll(rememberScrollState())) {
+            FlowRow {
                 SmallChip(if (shown) "Hide reference" else "Show reference", onToggleShown)
                 SmallChip("Restore lens + zoom", onRestoreZoom)
                 onGuideToSpot?.let { SmallChip("Guide to spot", it) }
                 SmallChip("Exit repeat", onExit)
             }
-            Text("Visual alignment only: sensor and GPS differences, not a surveyed station.", color = Color.LightGray, fontSize = 10.sp)
+            Text("Visual alignment only: sensor and GPS differences, not a surveyed station.", color = HudColors.Muted, fontSize = 12.sp)
         }
     }
 }
 
 @Composable
 private fun SmallChip(text: String, onClick: () -> Unit) {
-    Text(text, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+    Text(text, color = HudColors.OnPanel, fontSize = 12.sp, fontWeight = FontWeight.Medium,
         modifier = Modifier.minimumInteractiveComponentSize().padding(2.dp).clip(RoundedCornerShape(14.dp)).background(HudColors.Panel).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 10.dp, vertical = 6.dp))
 }

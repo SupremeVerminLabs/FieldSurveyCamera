@@ -126,7 +126,7 @@ class NewScreensTest {
             compose.onNodeWithText("More").performClick()
             compose.onNodeWithText("Orbit").assertExists()
             compose.onNodeWithText("Grid").assertExists()
-            compose.onNodeWithText("Test").performScrollTo().performClick()   // the chip row scrolls on a narrow screen
+            compose.onNodeWithText("Test").performScrollTo().performClick()   // the controls column scrolls when the wrapped chips do not fit
             waitForText("Hardware test")
         }
     }

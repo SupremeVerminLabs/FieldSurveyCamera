@@ -14,6 +14,8 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Column
@@ -490,7 +492,7 @@ fun CameraScreen(
         if (repeatRef == null) liveTarget?.let { out += it to (if (it.startsWith("Target≈")) HudColors.Accent else HudColors.Warn) }
         guideLine?.let { out += it to HudColors.Accent }
         extraLines.forEach { out += it.text to (if (it.warn) HudColors.Warn else HudColors.Accent) }
-        if (frozenLines != null) out += "HUD FROZEN (photos use live sensors)" to Color(0xFF80D8FF)
+        if (frozenLines != null) out += "HUD FROZEN (photos use live sensors)" to HudColors.Info
         out
     }
 
@@ -828,11 +830,11 @@ private fun ZoomBar(st: EngineState, sliderOpen: Boolean, activeLens: String?, o
             }
             readout()      // the current zoom sits in the same pill as the lens buttons, so the group is centred as one
         }
-        if (st.transitioning) Text("Switching lens…", color = HudColors.Warn, fontSize = 11.sp)
+        if (st.transitioning) Text("Switching lens…", color = HudColors.Warn, fontSize = 12.sp)
         if (st.mode == com.fieldsurvey.app.camera.ZoomMode.PHYSICAL_LOCK && st.lensConfirmed == false)
-            Text("⚠ phone reports a different lens than the one locked", color = HudColors.Warn, fontSize = 11.sp)
+            Text("⚠ phone reports a different lens than the one locked", color = HudColors.Warn, fontSize = 12.sp)
         // which physical lens is live, so lens hand-offs (wide / main / tele) can be checked while zooming
-        activeLens?.let { Text(it, color = HudColors.Text, fontSize = 11.sp, fontFamily = FontFamily.Monospace,
+        activeLens?.let { Text(it, color = HudColors.Text, fontSize = 12.sp, fontFamily = FontFamily.Monospace,
             modifier = Modifier.padding(bottom = 2.dp).background(HudColors.Panel, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 2.dp)) }
         if (sliderOpen && st.maxZoom > st.minZoom && st.mode != com.fieldsurvey.app.camera.ZoomMode.PHYSICAL_LOCK) {
             // logarithmic so 0.6x-1x and 10x-30x get comparable travel
@@ -858,6 +860,7 @@ private fun ZoomBar(st: EngineState, sliderOpen: Boolean, activeLens: String?, o
 }
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 private fun QuickToggles(
     vertical: Boolean, s: AppSettings, torch: Boolean, hasFlash: Boolean, frozen: Boolean, proOpen: Boolean,
     tagsActive: Boolean, voiceActive: Boolean, onTags: () -> Unit, onVoice: () -> Unit,
@@ -877,6 +880,9 @@ private fun QuickToggles(
         Chip(if (moreOpen) "More ▴" else "More", active = hiddenOn || moreOpen, onClick = onMore)
     }
     val secondary: @Composable () -> Unit = {
+        // Map and Tracks first: they open whole screens and used to sit off the right edge of a sideways-scrolling row
+        Chip("Map", onClick = onMap)
+        Chip("Tracks", onClick = onTracks)
         Chip("Orbit", active = orbitActive, onClick = onOrbit)
         Chip("Pins", onClick = onPins)
         Chip("Night", active = s.nightMode, onClick = onNight)
@@ -887,14 +893,13 @@ private fun QuickToggles(
         Chip("Freeze", active = frozen, onClick = onFreeze)
         Chip("Note", onClick = onNote)
         if (markerActive) Chip(if (calibrating) "Calibrating…" else "Calibrate", active = calibrating, onClick = onCalibrate)
-        Chip("Map", onClick = onMap)
-        Chip("Tracks", onClick = onTracks)
         Chip("Test", onClick = onTest)
     }
     if (vertical) Column(horizontalAlignment = Alignment.CenterHorizontally) { primary(); if (moreOpen) secondary() }
     else Column {
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.Center) { primary() }
-        if (moreOpen) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.Center) { secondary() }
+        // rows wrap onto a second line instead of scrolling sideways, so every chip is visible on a narrow phone or at a large font size
+        FlowRow(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.Center) { primary() }
+        if (moreOpen) FlowRow(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.Center) { secondary() }
     }
 }
 
@@ -965,7 +970,7 @@ private fun ProPanel(
         val manualOk = lens?.manualSensor == true
         when (tab) {
             ProTab.LENS -> {
-                Text("Auto hands over between lenses as you zoom. Picking a lens locks it (digital zoom only).", color = Color.LightGray, fontSize = 11.sp)
+                Text("Auto hands over between lenses as you zoom. Picking a lens locks it (digital zoom only).", color = HudColors.Muted, fontSize = 12.sp)
                 Row(Modifier.horizontalScroll(rememberScrollState())) {
                     Chip("Auto", active = c.engine.lockedLensId == null) { c.engine.lockLens(null) }
                     lenses.forEach { l -> Chip("${l.label} ${String.format(Locale.ROOT, "%.0f", l.spec.equivalentFocalMm)}mm", active = c.engine.lockedLensId == l.id) { c.engine.lockLens(l.id) } }
@@ -986,7 +991,7 @@ private fun ProPanel(
             }
             ProTab.FOCUS -> {
                 val min = lens?.minFocusDiopters ?: 0f
-                if (min <= 0f) Text("This camera has fixed focus.", color = Color.LightGray, fontSize = 12.sp) else {
+                if (min <= 0f) Text("This camera has fixed focus.", color = HudColors.Muted, fontSize = 12.sp) else {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Focus ${focusLabel(pro.focusDiopters)}", color = HudColors.Control, modifier = Modifier.weight(1f))
                         Chip("∞", active = pro.focusDiopters == 0f) { c.engine.setPro(pro.copy(focusDiopters = 0f)) }
@@ -1004,8 +1009,8 @@ private fun ProPanel(
             }
             ProTab.EV -> {
                 val range = c.engine.exposureRange()
-                if (range == null) Text("Exposure compensation not supported.", color = Color.LightGray, fontSize = 12.sp)
-                else if (pro.manualExposure) Text("EV is ignored while ISO/shutter are manual.", color = Color.LightGray, fontSize = 12.sp)
+                if (range == null) Text("Exposure compensation not supported.", color = HudColors.Muted, fontSize = 12.sp)
+                else if (pro.manualExposure) Text("EV is ignored while ISO/shutter are manual.", color = HudColors.Muted, fontSize = 12.sp)
                 else {
                     ValueRow("EV ${String.format(Locale.ROOT, "%+.1f", evIndex * (c.engine.exposureStep() ?: 0.0))}") { onEv(0) }
                     Slider(evIndex.toFloat(), { onEv(it.roundToInt()) }, valueRange = range.first.toFloat()..range.last.toFloat())
@@ -1015,7 +1020,7 @@ private fun ProPanel(
     }
 }
 
-@Composable private fun Unsupported() = Text("This camera does not allow manual ISO/shutter (no MANUAL_SENSOR capability).", color = Color.LightGray, fontSize = 12.sp)
+@Composable private fun Unsupported() = Text("This camera does not allow manual ISO/shutter (no MANUAL_SENSOR capability).", color = HudColors.Muted, fontSize = 12.sp)
 
 @Composable
 private fun ValueRow(label: String, onAuto: () -> Unit) {

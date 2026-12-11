@@ -1,5 +1,6 @@
 package com.fieldsurvey.app.ui
 
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -37,16 +38,16 @@ import com.fieldsurvey.core.HudPalette
 fun ColorSwatchRow(label: String, hint: String?, selectedArgb: Int?, allowDefault: Boolean, onPick: (Int?) -> Unit) {
     Column(Modifier.padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(label, fontSize = 14.sp, color = selectedArgb?.let { Color(it) } ?: MaterialTheme.colorScheme.onSurface)
-        if (hint != null) Text(hint, fontSize = 11.sp)
+        if (hint != null) Text(hint, fontSize = 12.sp)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (allowDefault) OutlinedButton({ onPick(null) }, border = BorderStroke(if (selectedArgb == null) 3.dp else 1.dp, if (selectedArgb == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 0.dp)) { Text("Default", fontSize = 12.sp) }
             HudPalette.SWATCHES.forEach { sw ->
                 val on = selectedArgb == sw.argb
-                Row(Modifier.size(36.dp).clip(CircleShape).background(Color(sw.argb))
+                Row(Modifier.minimumInteractiveComponentSize().size(36.dp).clip(CircleShape).background(Color(sw.argb))
                     .border(if (on) 3.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, CircleShape)
                     .semantics { role = Role.RadioButton; selected = on; contentDescription = sw.label }
-                    .clickable { onPick(sw.argb) }) {}
+                    .clickable(role = Role.RadioButton) { onPick(sw.argb) }) {}
             }
         }
     }

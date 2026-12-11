@@ -107,7 +107,7 @@ fun FeatureEditDialog(f: Feature, onDismiss: () -> Unit, onSave: (Feature) -> Un
                 OutlinedTextField(desc, { desc = it }, label = { Text("Description") }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(notes, { notes = it }, label = { Text("Notes") }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(refs, { refs = it }, label = { Text("Historical references (one per line, optional | link)", fontSize = 12.sp) }, modifier = Modifier.fillMaxWidth())
-                Text("Renaming does not change the name stored on photos already assigned; deleting a feature never deletes photos.", fontSize = 11.sp)
+                Text("Renaming does not change the name stored on photos already assigned; deleting a feature never deletes photos.", fontSize = 12.sp)
             }
         },
         confirmButton = {
