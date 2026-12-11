@@ -70,6 +70,13 @@ import com.fieldsurvey.core.TwoSpotHeight
 import com.fieldsurvey.core.TwoSpotResult
 import com.fieldsurvey.core.TwoSpotText
 import com.fieldsurvey.core.distanceBearing
+import com.fieldsurvey.core.FindItAgain
+import com.fieldsurvey.core.Reconcile
+import com.fieldsurvey.core.ReconcileResult
+import com.fieldsurvey.core.ReconcileText
+import com.fieldsurvey.core.TargetEstimate
+import com.fieldsurvey.core.TargetMethodId
+import com.fieldsurvey.core.UncertaintyFormat
 import com.fieldsurvey.core.UnitSystem
 import com.fieldsurvey.core.Units
 import com.fieldsurvey.core.ViewGeometry
@@ -85,7 +92,7 @@ import kotlin.math.sin
 /** Upright-image coordinates: u = -1 (left) .. 1 (right), v = -1 (bottom) .. 1 (top). */
 data class ImagePoint(val u: Double, val v: Double)
 
-enum class MeasureMode(val label: String) { OFF("Off"), POINT("Point"), SIZE("Size / distance"), HEIGHT("Height"), TOP2("Height, top only (2 photos)") }
+enum class MeasureMode(val label: String) { OFF("Off"), POINT("Point"), SIZE("Size / distance"), HEIGHT("Height"), TOP2("Height, top only (2 photos)"), CROSS("Point, 2 photos") }
 
 private fun f1(v: Double) = String.format(Locale.ROOT, "%.1f", v)
 
@@ -245,11 +252,11 @@ fun MeasurePanel(c: AppContainer, record: CaptureRecord, mode: MeasureMode, onMo
         Row(Modifier.horizontalScroll(rememberScrollState())) {
             MeasureMode.values().forEach { m -> TextButton({ onMode(m); onClear() }) { Text(m.label, color = if (m == mode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) } }
         }
-        if (mode == MeasureMode.OFF) { Text("Point: tap anything in the photo to get its bearing, elevation and estimated coordinates. Size: tap two ends of an object. Height: tap the base and the top of an object. Height, top only: tap the top in two photos taken from two spots on a line toward it (for a hidden base).", fontSize = 12.sp); return@Column }
+        if (mode == MeasureMode.OFF) { Text("Point: tap anything in the photo to get its bearing, elevation and estimated coordinates. Size: tap two ends of an object. Height: tap the base and the top of an object. Height, top only: tap the top in two photos taken from two spots on a line toward it (for a hidden base). Point, 2 photos: tap the same thing in two photos taken from different spots for a better fix. Find it again turns a point into a marker the live camera guides you back to.", fontSize = 12.sp); return@Column }
         if (record.camera.horizontalFovDeg == null) { Text("This photo has no recorded field of view (taken with an older build), so points cannot be measured.", fontSize = 12.sp); return@Column }
         Text("Press the photo and slide: a magnifier shows above your finger; lift to place the pin. The arrows under the photo nudge a pin.", fontSize = 12.sp)
         val dirs = taps.mapNotNull { ViewGeometry.forRecord(record, it.u, it.v) }
-        if (mode != MeasureMode.HEIGHT && mode != MeasureMode.TOP2 && taps.isNotEmpty() && dirs.size < taps.size) Text("This photo has no measured true bearing, so tapped points have no direction.", fontSize = 12.sp)
+        if (mode != MeasureMode.HEIGHT && mode != MeasureMode.TOP2 && mode != MeasureMode.CROSS && taps.isNotEmpty() && dirs.size < taps.size) Text("This photo has no measured true bearing, so tapped points have no direction.", fontSize = 12.sp)
         when (mode) {
             MeasureMode.POINT -> {
                 val d = dirs.lastOrNull()
@@ -273,6 +280,14 @@ fun MeasurePanel(c: AppContainer, record: CaptureRecord, mode: MeasureMode, onMo
                                         .onSuccess { status = "Point saved (ESTIMATED)"; label = ""; onClear() }.onFailure { status = "Save failed: ${it.message}" }
                                 }
                             }) { Text("Save point") }
+                            TextButton({
+                                val t = taps.last()
+                                val est = r.estimate.copy(label = label.ifBlank { "find ${record.points.size + 1}" }, pixelU = t.u, pixelV = t.v, computedUtcIso = Instant.now().toString())
+                                scope.launch {
+                                    runCatching { c.repository.update(record.captureId) { cur -> cur.copy(points = cur.points + est) } }
+                                        .onSuccess { status = startFind(c, record, est, settings.arMarkers); label = ""; onClear() }.onFailure { status = "Save failed: ${it.message}" }
+                                }
+                            }) { Text("Find it again") }
                         }
                         null -> Text("Method and inputs (camera height, target elevation, terrain tiles) come from Settings › Crosshair coordinates.", fontSize = 12.sp)
                     }
@@ -292,6 +307,7 @@ fun MeasurePanel(c: AppContainer, record: CaptureRecord, mode: MeasureMode, onMo
             }
             MeasureMode.HEIGHT -> HeightTool(c, record, taps, onClear, units)
             MeasureMode.TOP2 -> TwoSpotTool(c, record, taps, onClear, units)
+            MeasureMode.CROSS -> CrossFixTool(c, record, taps, onClear, units, settings.arMarkers)
             MeasureMode.OFF -> Unit
         }
         if (record.heights.isNotEmpty()) SavedHeights(c, record, units)
@@ -301,7 +317,7 @@ fun MeasurePanel(c: AppContainer, record: CaptureRecord, mode: MeasureMode, onMo
             record.points.forEachIndexed { i, p ->
                 Row {
                     Text("${p.label ?: "point"}: ${CoordFormat.decimal(p.latitude, p.longitude, 6)} ±${Units.lengthLabel(p.uncertaintyM, units).replace(".0 ", " ")}", fontSize = 12.sp, modifier = Modifier.weight(1f))
-                    TextButton({ c.markers.add(p.label ?: "point", p.latitude, p.longitude, p.altitudeMslM, "estimated from ${record.originalFilename}", "photo"); status = "Added marker ${p.label ?: "point"}" }) { Text("Marker") }
+                    TextButton({ status = startFind(c, record, p, settings.arMarkers) }) { Text("Find it again") }
                     TextButton({ scope.launch { c.repository.update(record.captureId) { cur -> cur.copy(points = cur.points.filterIndexed { j, _ -> j != i }) } } }) { Text("Remove") }
                 }
             }
@@ -603,4 +619,101 @@ private fun gpsApartM(a: CaptureRecord, b: CaptureRecord): Double? {
     val la = a.location.latitude ?: return null; val oa = a.location.longitude ?: return null
     val lb = b.location.latitude ?: return null; val ob = b.location.longitude ?: return null
     return Geo.distanceBearing(la, oa, lb, ob).first
+}
+
+/**
+ * Makes [p] a find marker (keeps its uncertainty, the photo and the tapped pixel) and makes it the marker the live camera guides to.
+ * Returns the line to show.
+ */
+internal fun startFind(c: AppContainer, record: CaptureRecord, p: TargetEstimate, arOn: Boolean): String {
+    val name = p.label ?: "find"
+    val m = c.markers.addFind(name, p.latitude, p.longitude, p.altitudeMslM,
+        FindItAgain.note(record.originalFilename, p.uncertaintyM, p.method.name.lowercase().replace('_', ' ')),
+        p.uncertaintyM, record.captureId, p.pixelU, p.pixelV)
+    c.markers.setActive(m.id)
+    val radius = UncertaintyFormat.sigma(FindItAgain.searchRadius95M(p.uncertaintyM))
+    return "Guiding to $name: open the camera and follow the arrow to the search circle (±$radius m)." +
+        if (arOn) "" else " Turn on AR spots in Settings › HUD to see the circle on the ground."
+}
+
+/**
+ * Point, 2 photos: the same thing tapped in this photo and one taken from another spot. Tapping removes the aiming error of using each
+ * photo's centre, so the fix is usually much tighter than a one-photo estimate (Reconcile.reconcileTapped).
+ */
+@Composable
+private fun CrossFixTool(c: AppContainer, record: CaptureRecord, taps: List<ImagePoint>, onClear: () -> Unit, units: UnitSystem, arOn: Boolean) {
+    val scope = rememberCoroutineScope()
+    val snapshot by c.repository.state.collectAsStateWithLifecycle()
+    var otherId by remember(record.captureId) { mutableStateOf<String?>(null) }
+    var otherTaps by remember(otherId) { mutableStateOf(listOf<ImagePoint>()) }
+    var label by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf<String?>(null) }
+
+    Text("Take photos of the same thing from two spots well apart (the lines from the two spots should cross at a wide angle). " +
+        "Tap it here, pick the other photo, and tap the same thing there.", fontSize = 12.sp)
+    if (taps.isEmpty()) Text("Tap the thing in this photo.", fontSize = 12.sp)
+    val other = otherId?.let { id -> snapshot.records.firstOrNull { it.captureId == id } }
+    if (other == null) {
+        val candidates = remember(snapshot.records, record.captureId) {
+            snapshot.records.filter { it.captureId != record.captureId && it.camera.horizontalFovDeg != null &&
+                it.orientation.trueBearingCorrectedDeg != null && it.location.latitude != null }
+                .sortedBy { kotlin.math.abs(it.time.epochMs - record.time.epochMs) }.take(12)
+        }
+        Text(if (candidates.isEmpty()) "No other photo with a field of view, a true bearing and a position." else "Pick the other photo (closest in time first):", fontSize = 12.sp)
+        candidates.forEach { p ->
+            val apart = gpsApartM(record, p)?.let { ", ${Units.lengthLabel(it, units)} away by GPS" } ?: ""
+            val mins = kotlin.math.abs(p.time.epochMs - record.time.epochMs) / 60_000
+            TextButton({ otherId = p.captureId }) { Text("${p.originalFilename} (${mins} min apart$apart)", fontSize = 12.sp) }
+        }
+        status?.let { Text(it, color = MaterialTheme.colorScheme.secondary, fontSize = 12.sp) }
+        return
+    }
+    Row {
+        Text("Other photo: ${other.originalFilename}", fontSize = 12.sp, modifier = Modifier.weight(1f))
+        TextButton({ otherId = null }) { Text("Change") }
+    }
+    val bmp by produceState<android.graphics.Bitmap?>(null, other.captureId) {
+        value = withContext(Dispatchers.IO) { runCatching { ImageLoading.loadUpright(c.storage.original(c.repository.baseOf(other)), other.image.exifOrientation, 1600) }.getOrNull() }
+    }
+    bmp?.let { b ->
+        Text("Tap the same thing in the other photo:", fontSize = 12.sp)
+        MeasurablePhoto(b, other, MeasureMode.CROSS, otherTaps, { otherTaps = listOf(it) }, { _, p -> otherTaps = listOf(p) })
+    } ?: Text("Loading the other photo…", fontSize = 12.sp)
+
+    val tA = taps.lastOrNull(); val tB = otherTaps.lastOrNull()
+    if (tA == null || tB == null) { Text("Tap the thing in both photos (${listOfNotNull(tA, tB).size}/2).", fontSize = 12.sp); return }
+    val outcome = remember(record, other, tA, tB) {
+        Reconcile.reconcileTapped(listOf(Reconcile.Tapped(record, tA.u, tA.v), Reconcile.Tapped(other, tB.u, tB.v)), computedUtcIso = Instant.now().toString())
+    }
+    when (outcome) {
+        is ReconcileResult.Refused -> {
+            Text(outcome.reason, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+            outcome.inputs.mapNotNull { it.exclusion?.let { x -> "${it.observation.filename}: ${x.reason}" } }.forEach { Text(it, fontSize = 12.sp) }
+        }
+        is ReconcileResult.Ok -> {
+            val e = outcome.estimate
+            val sigma = e.ellipse1Sigma.semiMajor
+            Text("${CoordFormat.decimal(e.latitude, e.longitude, 6)} (ESTIMATED)", fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+            Text(ReconcileText.summary(e), fontSize = 12.sp)
+            Text("Search circle ±${UncertaintyFormat.sigma(FindItAgain.searchRadius95M(sigma))} m (95%)", fontSize = 12.sp)
+            ReconcileText.flagLines(e).forEach { Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            OutlinedTextField(label, { label = it }, label = { Text("Label (e.g. odd rock)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            fun estimate(fallback: String) = TargetEstimate(TargetMethodId.TRIANGULATION, e.latitude, e.longitude, e.height?.heightMslM,
+                e.medianRangeM, e.medianRangeM, sigma, "ESTIMATED from points tapped on ${record.originalFilename} and ${other.originalFilename}",
+                e.computedUtcIso, label.ifBlank { fallback }, tA.u, tA.v)
+            fun save(find: Boolean) {
+                val est = estimate(if (find) "find ${record.points.size + 1}" else "point ${record.points.size + 1}")
+                scope.launch {
+                    runCatching { c.repository.update(record.captureId) { cur -> cur.copy(points = cur.points + est) } }
+                        .onSuccess { status = if (find) startFind(c, record, est, arOn) else "Point saved (ESTIMATED)"; label = ""; otherTaps = emptyList(); onClear() }
+                        .onFailure { status = "Save failed: ${it.message}" }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button({ save(false) }) { Text("Save point") }
+                TextButton({ save(true) }) { Text("Find it again") }
+            }
+        }
+    }
+    status?.let { Text(it, color = MaterialTheme.colorScheme.secondary, fontSize = 12.sp) }
 }

@@ -72,7 +72,8 @@ object FindItAgain {
         return when (g.phase) {
             FindPhase.FOLLOW -> "→ $name ${dist(g.distanceM)} ${g.bearingDeg.roundToInt()}°$turn$climb$circle"
             FindPhase.IN_CIRCLE -> "◎ $name: inside the search circle, ${dist(g.distanceM)} ${g.bearingDeg.roundToInt()}°$turn · look around"
-            FindPhase.GPS_LIMIT -> "◎ $name: within GPS error (±${dist(g.gpsLimitM)}) · search by the photo and landmarks"
+            FindPhase.GPS_LIMIT -> "◎ $name: within GPS error (±${dist(g.gpsLimitM)}) · " +
+                if (g.searchRadiusM != null) "search by the photo and landmarks" else "look around"
         }
     }
 
