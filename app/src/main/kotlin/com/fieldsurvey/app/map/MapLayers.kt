@@ -32,7 +32,7 @@ class MapLayerStore(context: Context) {
             id == "base:usa" -> "Basic USA map (states, lakes, cities)"
             id == "base:detail" -> "Major roads and mountain peaks"
             id == "online:topo" -> "Online topo map (USGS, US only; needs signal)"
-            id == "online:imagery" -> "Online aerial imagery (USGS, US only; needs signal)"
+            id == "online:imagery" -> "Online satellite imagery with roads (USGS, US only; needs signal)"
             id.startsWith("ter:") -> runCatching { TerrainStyle.valueOf(id.removePrefix("ter:")).label }.getOrDefault(id)
             id.startsWith("img:") || id.startsWith("vec:") -> datasets.firstOrNull { it.id == id.substring(4) }?.name ?: id
             else -> when (id) { "srv:tracks" -> "GPS tracks"; "srv:cones" -> "Photo view cones (estimated viewing geometry)"; "srv:photos" -> "Photo positions"; "srv:targets" -> "Estimated targets and points"; "srv:recon" -> "Reconciled positions (estimated from several photos)"; "srv:markers" -> "Markers"; else -> id }
@@ -101,6 +101,9 @@ class MapLayerStore(context: Context) {
     fun quick(mode: String) = update { c -> c.copy(layers = c.layers.map { s ->
         val img = s.id.startsWith("img:"); val ter = s.id.removePrefix("ter:")
         when (mode) {
+            // online backgrounds: only the two USGS layers swap, so imported data stays as it was
+            "satellite" -> when (s.id) { "online:imagery" -> s.copy(visible = true, opacity = 1f); "online:topo" -> s.copy(visible = false); else -> s }
+            "topo" -> when (s.id) { "online:imagery" -> s.copy(visible = false); "online:topo" -> s.copy(visible = true, opacity = 1f); else -> s }
             "imagery" -> if (img) s.copy(visible = true) else if (s.id.startsWith("ter:")) s.copy(visible = false) else s
             "hillshade" -> if (img) s.copy(visible = false) else if (s.id.startsWith("ter:")) s.copy(visible = ter == TerrainStyle.MULTI_HILLSHADE.name, opacity = 1f) else s
             "terrain" -> if (img) s.copy(visible = false) else if (s.id.startsWith("ter:")) s.copy(visible = ter == TerrainStyle.ELEVATION.name || ter == TerrainStyle.HILLSHADE.name || ter == TerrainStyle.CONTOURS.name,
