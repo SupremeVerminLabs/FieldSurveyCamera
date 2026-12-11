@@ -65,6 +65,23 @@ class CapturePipeline(
 
     private val extrasExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
 
+    /** Highest photo number handed out per project in this session, so two quick shots never get the same number
+     *  even before the first one reaches the repository. */
+    private val lastNumber = HashMap<String, Int>()
+
+    private fun nextPhotoNumber(project: String?): Int? = synchronized(lastNumber) {
+        // The repository is filled from disk at start-up; until then the highest existing number is unknown, so load it first.
+        if (repository.state.value.scan == null) {
+            try { kotlinx.coroutines.runBlocking { repository.refresh() } } catch (e: Exception) {
+                DiagnosticLog.add("Photo number skipped: photos could not be listed (${e.message})"); return null
+            }
+        }
+        val key = com.fieldsurvey.core.PhotoNumbers.projectKey(project)
+        val n = maxOf(com.fieldsurvey.core.PhotoNumbers.next(repository.state.value.records, project), (lastNumber[key] ?: 0) + 1)
+        lastNumber[key] = n
+        n
+    }
+
     /**
      * [onDone] fires as soon as the original JPEG and its JSON record are safely on disk (the shutter can be released then).
      * Optional derived work (HUD copy, archive copy) runs afterwards in the background; its warnings arrive via [onExtras].
@@ -208,7 +225,10 @@ class CapturePipeline(
             warnings += "EXIF metadata could not be written (${e.message}); the JSON record is complete"
             DiagnosticLog.add("EXIF write failed for $base: ${e.message}")
         }
-        record = record.copy(image = record.image.copy(sizeBytes = part.length()), user = record.user.copy(tags = tags, group = group?.first, groupAngleDeg = group?.second))
+        record = record.copy(image = record.image.copy(sizeBytes = part.length()), user = record.user.copy(tags = tags, group = group?.first, groupAngleDeg = group?.second,
+            photoNumber = nextPhotoNumber(record.user.project),
+            surveyor = cfg.surveyor.trim().takeIf { it.isNotEmpty() }, organization = cfg.organization.trim().takeIf { it.isNotEmpty() },
+            jobNumber = cfg.jobNumber.trim().takeIf { it.isNotEmpty() }))
         // Repeat Photo: link to the reference and record how closely the sensors say it matched (visual alignment only)
         if (reference != null) record = record.copy(repeat = com.fieldsurvey.core.RepeatPhoto.compare(reference, record))
 

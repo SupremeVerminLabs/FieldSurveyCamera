@@ -112,6 +112,17 @@ fun GalleryScreen(c: AppContainer, onBack: () -> Unit, onRepeat: (CaptureRecord)
                     TextButton({ overflow = true }, modifier = Modifier.semantics { contentDescription = "More actions" }) { Text("⋮") }
                     DropdownMenu(overflow, { overflow = false }) {
                         DropdownMenuItem(text = { Text("Videos") }, onClick = { overflow = false; showVideos = true })
+                        val unnumbered = snap.records.count { it.user.photoNumber == null }
+                        if (unnumbered > 0) DropdownMenuItem(text = { Text("Number $unnumbered older photo(s)") }, onClick = {
+                            overflow = false
+                            scope.launch {
+                                val changed = com.fieldsurvey.core.PhotoNumbers.fillMissing(snap.records)
+                                var failed = 0
+                                for (r in changed) if (runCatching { c.repository.save(r) }.isFailure) failed++
+                                aiStatus = if (failed == 0) "Numbered ${changed.size} photo(s) in time order, after each project's highest number"
+                                    else "Numbered ${changed.size - failed} photo(s); $failed could not be saved"
+                            }
+                        })
                         DropdownMenuItem(text = { Text("Import AI results…") }, onClick = { overflow = false; aiImporter.launch(arrayOf("application/zip", "application/json", "application/octet-stream", "*/*")) })
                     }
                 }
@@ -176,7 +187,7 @@ fun GalleryScreen(c: AppContainer, onBack: () -> Unit, onRepeat: (CaptureRecord)
                             }.padding(2.dp),
                     ) {
                         Thumb(c, r)
-                        Text(r.originalFilename, fontSize = 12.sp)
+                        Text(com.fieldsurvey.core.PhotoNumbers.displayName(r), fontSize = 12.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         Text(summaryLine(r), fontSize = 12.sp)
                     }
                 }

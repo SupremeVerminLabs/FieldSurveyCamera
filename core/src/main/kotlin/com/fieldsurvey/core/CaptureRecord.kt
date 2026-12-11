@@ -175,6 +175,12 @@ data class UserSection(
     /** The feature (site, structure, adit...) this photo documents, and its name when assigned, so a photo stays self-describing if features.json is lost. */
     val featureId: String? = null,
     val featureName: String? = null,
+    /** Photo number within its project (shown as P-001), given at capture so it never shifts when other photos are deleted. Null on older photos until numbered. */
+    val photoNumber: Int? = null,
+    /** Who took the photo and for which job, from Settings > Survey info at capture time (editable later). Used on survey PDFs. */
+    val surveyor: String? = null,
+    val organization: String? = null,
+    val jobNumber: String? = null,
 )
 
 /** Everything needed to build a record at capture time; produced by the Android layer, assembled by pure code. */

@@ -46,6 +46,8 @@ object CsvExport {
         // lens and field of view (appended so existing column positions are unchanged); fov_method: calibrated/calculated/estimated/unknown
         "lens_type", "lens_selection", "physical_camera_id", "native_magnification", "digital_zoom", "effective_zoom", "equivalent_focal_mm",
         "hfov_deg", "vfov_deg", "fov_method",
+        // survey info (appended, same reason)
+        "photo_number", "surveyor", "organization", "job_number",
     )
 
     private fun esc(raw: String?): String {
@@ -75,6 +77,7 @@ object CsvExport {
                 plain(r.camera.optics?.calculated?.effectiveMagnification), plain(r.camera.optics?.calculated?.equivalentFocalMm ?: r.camera.equivalentFocalMm),
                 plain(r.camera.horizontalFovDeg), plain(r.camera.verticalFovDeg),
                 (r.camera.optics?.calculated?.fov?.method?.name ?: if (r.camera.horizontalFovDeg != null) "ESTIMATED" else null)?.lowercase(),
+                PhotoNumbers.label(r), r.user.surveyor, r.user.organization, r.user.jobNumber,
             )
             check(cols.size == COLUMNS.size)
             sb.append(cols.joinToString(",") { esc(it) }).append("\r\n")
@@ -109,7 +112,7 @@ object KmlExport {
         for (r in records) {
             val lat = r.location.latitude ?: continue; val lon = r.location.longitude ?: continue
             val o = r.orientation
-            val name = r.user.title?.takeIf { it.isNotBlank() } ?: r.originalFilename
+            val name = PhotoNumbers.displayName(r)
             val coord = listOfNotNull(plain(lon), plain(lat), plain(r.location.altitudeM)).joinToString(",")
             points.append("<Placemark><name>${esc(name)}</name>")
             points.append("<description>${esc(listOfNotNull(r.user.notes, "Photo: ${r.originalFilename}", "Taken: ${r.time.localIso}").joinToString("\n"))}</description>")
@@ -122,6 +125,8 @@ object KmlExport {
             points.append(data("gps_altitude_m", plain(r.location.altitudeM))).append(data("gps_horizontal_accuracy_m", plain(r.location.horizontalAccuracyM)))
             points.append(data("location_status", r.location.status)).append(data("location_fix_age_ms", r.location.fixAgeMs?.toString()))
             points.append(data("title", r.user.title)).append(data("notes", r.user.notes)).append(data("project", r.user.project))
+            points.append(data("photo_number", PhotoNumbers.label(r))).append(data("surveyor", r.user.surveyor))
+            points.append(data("organization", r.user.organization)).append(data("job_number", r.user.jobNumber))
             points.append("</ExtendedData><Point><altitudeMode>clampToGround</altitudeMode><coordinates>$coord</coordinates></Point></Placemark>\n")
 
             ViewGeometry.coneEdges(r)?.let { (left, right) ->
@@ -205,7 +210,8 @@ object GeoJsonExport {
                 "title" to s(r.user.title), "notes" to s(r.user.notes), "project" to s(r.user.project),
                 "target_method" to s(r.target?.method?.name?.lowercase()), "target_latitude" to n(r.target?.latitude), "target_longitude" to n(r.target?.longitude),
                 "target_altitude_msl_m" to n(r.target?.altitudeMslM), "target_range_m" to n(r.target?.horizontalRangeM), "target_uncertainty_m" to n(r.target?.uncertaintyM),
-                "target_status" to s(r.target?.let { "estimated" })))
+                "target_status" to s(r.target?.let { "estimated" }),
+                "photo_number" to s(PhotoNumbers.label(r)), "surveyor" to s(r.user.surveyor), "organization" to s(r.user.organization), "job_number" to s(r.user.jobNumber)))
             val trueB = o.trueBearingCorrectedDeg
             if (opt.includeDirection && lat != null && lon != null && trueB != null) {
                 val (lat2, lon2) = Geo.destination(lat, lon, trueB, opt.directionLengthM)
@@ -283,7 +289,8 @@ object CaptureSearch {
     fun matches(r: CaptureRecord, query: String): Boolean {
         val tokens = query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
         if (tokens.isEmpty()) return true
-        val hay = (listOfNotNull(r.user.title, r.user.notes, r.user.project, r.originalFilename, r.captureId, r.time.localIso, r.time.utcIso) + r.user.tags).joinToString("\n").lowercase()
+        val hay = (listOfNotNull(r.user.title, r.user.notes, r.user.project, r.originalFilename, r.captureId, r.time.localIso, r.time.utcIso,
+            PhotoNumbers.label(r), r.user.surveyor, r.user.jobNumber) + r.user.tags).joinToString("\n").lowercase()
         val b = r.displayBearingDeg
         return tokens.all { t ->
             if (t.startsWith("tag:")) r.user.tags.any { it.equals(t.removePrefix("tag:"), ignoreCase = true) }

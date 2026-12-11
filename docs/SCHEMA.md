@@ -29,7 +29,7 @@ Rules that apply to every field:
 | `camera` | object | `camera_id`, `lens_facing`, `physical_camera_id`, `focal_length_mm`, `zoom_ratio`, `sensor_orientation_deg`, `exposure_time_s`, `iso`, `f_number` |
 | `image` | object | `width_px`, `height_px` (stored pixels), `exif_orientation` (1-8), `upright_width_px`, `upright_height_px`, `size_bytes`, `requested_resolution` (`max`/`default`), `mime` |
 | `validity` | object | per-measurement status, see below |
-| `user` | object | `title`, `notes`, `project` |
+| `user` | object | `title`, `notes`, `project`; optional `photo_number` (int, shown as P-001, unique within a project, given at capture and never reused for another photo), `surveyor`, `organization`, `job_number` (from Settings > Survey info at capture; editable per photo). The optional keys are written only when set. |
 
 ## `location`
 

@@ -66,6 +66,10 @@ fun DetailScreen(c: AppContainer, record: CaptureRecord, onBack: () -> Unit, onR
     var title by remember(record.captureId) { mutableStateOf(record.user.title ?: "") }
     var notes by remember(record.captureId) { mutableStateOf(record.user.notes ?: "") }
     var project by remember(record.captureId) { mutableStateOf(record.user.project ?: "") }
+    var photoNo by remember(record.captureId) { mutableStateOf(record.user.photoNumber?.toString() ?: "") }
+    var jobNo by remember(record.captureId) { mutableStateOf(record.user.jobNumber ?: "") }
+    var surveyor by remember(record.captureId) { mutableStateOf(record.user.surveyor ?: "") }
+    var organization by remember(record.captureId) { mutableStateOf(record.user.organization ?: "") }
     var calH by remember(record.calibration.offsets) { mutableStateOf(fmt(record.calibration.offsets.headingDeg)) }
     var calE by remember(record.calibration.offsets) { mutableStateOf(fmt(record.calibration.offsets.elevationDeg)) }
     var calR by remember(record.calibration.offsets) { mutableStateOf(fmt(record.calibration.offsets.rollDeg)) }
@@ -192,15 +196,34 @@ fun DetailScreen(c: AppContainer, record: CaptureRecord, onBack: () -> Unit, onR
                 Toast.makeText(ctx, "Metadata copied", Toast.LENGTH_SHORT).show()
             }) { Text("Copy metadata as text") }
 
-            Text("Title, notes, project", style = MaterialTheme.typography.titleSmall)
+            Text("Title, notes, project, survey info", style = MaterialTheme.typography.titleSmall)
             OutlinedTextField(title, { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(project, { project = it }, label = { Text("Project") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(notes, { notes = it }, label = { Text("Notes") }, modifier = Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(photoNo, { v -> photoNo = v.filter { it.isDigit() }.take(6) }, label = { Text("Photo number") }, singleLine = true,
+                    prefix = { Text("P-") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                OutlinedTextField(jobNo, { jobNo = it }, label = { Text("Job number") }, singleLine = true, modifier = Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(surveyor, { surveyor = it }, label = { Text("Surveyor") }, singleLine = true, modifier = Modifier.weight(1f))
+                OutlinedTextField(organization, { organization = it }, label = { Text("Organisation") }, singleLine = true, modifier = Modifier.weight(1f))
+            }
             Button({
                 scope.launch {
                     val cur = c.repository.find(record.captureId) ?: record
-                    val updated = cur.withText(title.takeIf { it.isNotBlank() }, notes.takeIf { it.isNotBlank() }, project.takeIf { it.isNotBlank() })
-                    runCatching { c.repository.save(updated) }.onSuccess { status = "Saved" }.onFailure { status = "Save failed: ${it.message}" }
+                    val texted = cur.withText(title.takeIf { it.isNotBlank() }, notes.takeIf { it.isNotBlank() }, project.takeIf { it.isNotBlank() })
+                    val updated = texted.copy(user = texted.user.copy(
+                        photoNumber = photoNo.toIntOrNull()?.takeIf { it > 0 },
+                        jobNumber = jobNo.trim().takeIf { it.isNotEmpty() }, surveyor = surveyor.trim().takeIf { it.isNotEmpty() },
+                        organization = organization.trim().takeIf { it.isNotEmpty() }))
+                    // a typed number already used in this project is allowed (it may be on purpose) but called out
+                    val clash = updated.user.photoNumber?.takeIf { n -> c.repository.state.value.records.any { o ->
+                        o.captureId != updated.captureId && o.user.photoNumber == n &&
+                            com.fieldsurvey.core.PhotoNumbers.projectKey(o.user.project) == com.fieldsurvey.core.PhotoNumbers.projectKey(updated.user.project) } }
+                    runCatching { c.repository.save(updated) }
+                        .onSuccess { status = if (clash != null) "Saved. ${com.fieldsurvey.core.PhotoNumbers.label(clash)} is also used by another photo in this project." else "Saved" }
+                        .onFailure { status = "Save failed: ${it.message}" }
                 }
             }) { Text("Save text fields") }
 

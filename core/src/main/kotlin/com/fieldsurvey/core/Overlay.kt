@@ -194,7 +194,7 @@ object OverlayLayout {
         val out = mutableListOf<String>()
         val o = r.orientation; val l = r.location
         for (f in HudOrder.resolve(r.user.hudOrder ?: c.fieldOrder)) when (f) {
-            HudField.TITLE -> if (c.showTitle && !r.user.title.isNullOrBlank()) out += r.user.title!!
+            HudField.TITLE -> if (c.showTitle && (!r.user.title.isNullOrBlank() || r.user.photoNumber != null)) out += PhotoNumbers.displayName(r)
             HudField.LOCATION -> if (c.showLatLon) out += locationLine(r, c)
             HudField.BEARING -> if (c.showBearing) out += bearingLine(r, c)
             HudField.ELEVATION -> if (c.showElevation) out += "Elevation " + Units.formatElevation(o.elevationCorrectedDeg, c.gradeMode) + flag(r.validity.elevation)

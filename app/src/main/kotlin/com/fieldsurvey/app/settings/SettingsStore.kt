@@ -62,6 +62,10 @@ data class AppSettings(
     /** Id of the calibration epoch in force (see CalibrationEpoch): changes whenever [calibration] changes, so photos record which offsets they share. */
     val calibrationEpochId: String? = null,
     val project: String = "",
+    /** Survey info stamped on new photos and used on survey PDFs (blank = not recorded). */
+    val surveyor: String = "",
+    val organization: String = "",
+    val jobNumber: String = "",
     val archiveTreeUri: String = "",                // SAF tree for the optional archive copy; empty = disabled
     val customOverlays: List<OverlayConfig> = emptyList(),
     // ---- crosshair target estimation (off by default; post-processing unless live is switched on) ----
@@ -160,6 +164,9 @@ class SettingsStore(context: Context) {
             ),
             calibrationEpochId = prefs.getString("cal_epoch", null)?.takeIf { it.isNotBlank() },
             project = prefs.getString("project", d.project) ?: "",
+            surveyor = prefs.getString("surveyor", d.surveyor) ?: "",
+            organization = prefs.getString("organization", d.organization) ?: "",
+            jobNumber = prefs.getString("job_number", d.jobNumber) ?: "",
             archiveTreeUri = prefs.getString("archive_uri", "") ?: "",
             customOverlays = custom,
             targetEstimation = prefs.getBoolean("target_estimation", d.targetEstimation),
@@ -197,6 +204,7 @@ class SettingsStore(context: Context) {
             putFloat("cal_roll", s.calibration.rollDeg.toFloat())
             if (s.calibrationEpochId != null) putString("cal_epoch", s.calibrationEpochId) else remove("cal_epoch")
             putString("project", s.project).putString("archive_uri", s.archiveTreeUri)
+            putString("surveyor", s.surveyor).putString("organization", s.organization).putString("job_number", s.jobNumber)
             putString("custom_overlays", OverlayConfigJson.encodeList(s.customOverlays))
             putBoolean("target_estimation", s.targetEstimation).putBoolean("live_target", s.liveTargetEstimate)
             putString("quick_tags", s.quickTags.joinToString("|"))
