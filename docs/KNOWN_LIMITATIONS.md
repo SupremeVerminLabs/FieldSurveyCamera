@@ -114,3 +114,11 @@ Cause: a restart of the map style build (layers or data changed while it ran, or
 - A damaged number list inside a photo sidecar (for example a broken quaternion) is now dropped on reading instead of making the whole photo unreadable; the photo then has no recorded quaternion.
 - **Feature height above sea level** (with Position from several photos) rests on the phone's GPS altitude, usually less certain than its horizontal position, and on every photo's centre being on the same point. The ± is a first-order figure; when a shared compass offset would move it unevenly the result says so.
 - **Height, top only (2 photos)** needs the distance between the two spots typed in (GPS is shown only as a rough check) and both spots on one line toward the object. It is refused when the two angles are too alike. The other photo's own image is loaded at preview size for tapping.
+
+## Survey PDF
+- Text uses the PDF's built-in Helvetica, which covers Western European letters only. Other scripts (Greek, Cyrillic, Chinese and so on) in titles or notes print as "?". A few symbols are replaced by look-alikes (≈ as ~, − as -).
+- Photos are shrunk to keep the file small (1600 px on the long side for one per page). The PDF is for reading and printing; the originals stay the record.
+- The HUD copy is not used; sheets show the original photo with the data printed beside it.
+- The cover's site plan is a sketch of relative positions (no basemap), drawn from each photo's recorded GPS position with the scale bar it implies. GPS error is not drawn.
+- Not checked on a phone or printed yet.
+

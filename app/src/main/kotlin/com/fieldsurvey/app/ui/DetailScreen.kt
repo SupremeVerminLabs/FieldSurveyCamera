@@ -253,6 +253,12 @@ fun DetailScreen(c: AppContainer, record: CaptureRecord, onBack: () -> Unit, onR
 
             Text("Export this capture", style = MaterialTheme.typography.titleSmall)
             val one = listOf(record)
+            var surveyPdf by remember { mutableStateOf(false) }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Survey PDF (one sheet)", modifier = Modifier.padding(top = 12.dp).weight(1f), fontSize = 13.sp)
+                TextButton({ surveyPdf = true }, modifier = Modifier.testTag("detail_survey_pdf")) { Text("Make PDF…") }
+            }
+            if (surveyPdf) SurveyPdfDialog(c, one) { surveyPdf = false }
             ExportRow("Original JPEG", ExportKind.ORIGINAL, one, exports)
             if (c.storage.overlay(base).exists()) ExportRow("HUD copy", ExportKind.OVERLAY, one, exports)
             ExportRow("JSON record", ExportKind.JSON, one, exports)
