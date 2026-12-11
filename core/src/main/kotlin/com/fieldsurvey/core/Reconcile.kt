@@ -223,6 +223,45 @@ object Reconcile {
         ) to null
     }
 
+    /**
+     * Like [inputOf], but the bearing (and elevation) is the direction of a point TAPPED in the photo at (u, v) in the upright image, not the
+     * photo's centre. Tapping the same thing in each photo removes most of the aiming error, so it pairs with [FeatureSize.POINT]. The pixel
+     * direction adds the lens model's residual distortion (typically under 1 % of the field, ViewGeometry); it is not modelled separately.
+     */
+    fun inputOfTapped(r: CaptureRecord, u: Double, v: Double): Pair<ReconcileObservation?, String?> {
+        val (o, why) = inputOf(r)
+        if (o == null) return null to why
+        if (!u.isFinite() || !v.isFinite() || abs(u) > 1.0 || abs(v) > 1.0) return null to "the tapped point lies outside the image"
+        val d = ViewGeometry.forRecord(r, u, v) ?: return null to "no field of view or elevation recorded, so a tapped point has no direction"
+        return o.copy(bearingTrueDeg = d.first, elevationDeg = o.elevationDeg?.let { d.second }) to null
+    }
+
+    /** One photo with the same thing tapped in it. */
+    data class Tapped(val record: CaptureRecord, val u: Double, val v: Double)
+
+    /** [reconcile] for points tapped in each photo (see [inputOfTapped]). */
+    fun reconcileTapped(
+        taps: List<Tapped>, featureSize: FeatureSize = FeatureSize.POINT, overrides: ReconcileOverrides = ReconcileOverrides(),
+        params: ReconcileParameters = ReconcileParameters(), computedUtcIso: String? = null,
+    ): ReconcileResult = runAll(taps.map { it.record to inputOfTapped(it.record, it.u, it.v) }, featureSize, overrides, params, computedUtcIso)
+
+    private fun runAll(
+        built: List<Pair<CaptureRecord, Pair<ReconcileObservation?, String?>>>, featureSize: FeatureSize, overrides: ReconcileOverrides,
+        params: ReconcileParameters, computedUtcIso: String?,
+    ): ReconcileResult {
+        val unusable = ArrayList<ReconcileInput>(); val obs = ArrayList<ReconcileObservation>()
+        for ((r, built1) in built) {
+            val (o, why) = built1
+            if (o != null) obs += o
+            else unusable += ReconcileInput(ReconcileObservation(r.captureId, r.originalFilename, r.location.latitude ?: 0.0, r.location.longitude ?: 0.0,
+                null, r.orientation.trueBearingCorrectedDeg ?: 0.0, BearingSigma.defaultFor(null), null), null, 0.0, 0.0, null, null, null, Exclusion(why!!, false))
+        }
+        return when (val res = solve(obs, featureSize, overrides, params, computedUtcIso)) {
+            is ReconcileResult.Ok -> ReconcileResult.Ok(res.estimate.copy(inputs = res.estimate.inputs + unusable))
+            is ReconcileResult.Refused -> res.copy(inputs = res.inputs + unusable)
+        }
+    }
+
     // ---- local plane -----------------------------------------------------------------------------------------------------
     private class Plane(val lat0: Double, val lon0: Double) {
         private val mN = GeoLocal.meridianRadius(lat0)
@@ -348,19 +387,7 @@ object Reconcile {
     fun reconcile(
         records: List<CaptureRecord>, featureSize: FeatureSize = FeatureSize.POINT, overrides: ReconcileOverrides = ReconcileOverrides(),
         params: ReconcileParameters = ReconcileParameters(), computedUtcIso: String? = null,
-    ): ReconcileResult {
-        val unusable = ArrayList<ReconcileInput>(); val obs = ArrayList<ReconcileObservation>()
-        for (r in records) {
-            val (o, why) = inputOf(r)
-            if (o != null) obs += o
-            else unusable += ReconcileInput(ReconcileObservation(r.captureId, r.originalFilename, r.location.latitude ?: 0.0, r.location.longitude ?: 0.0,
-                null, r.orientation.trueBearingCorrectedDeg ?: 0.0, BearingSigma.defaultFor(null), null), null, 0.0, 0.0, null, null, null, Exclusion(why!!, false))
-        }
-        return when (val res = solve(obs, featureSize, overrides, params, computedUtcIso)) {
-            is ReconcileResult.Ok -> ReconcileResult.Ok(res.estimate.copy(inputs = res.estimate.inputs + unusable))
-            is ReconcileResult.Refused -> res.copy(inputs = res.inputs + unusable)
-        }
-    }
+    ): ReconcileResult = runAll(records.map { it to inputOf(it) }, featureSize, overrides, params, computedUtcIso)
 
     fun solve(
         all: List<ReconcileObservation>, featureSize: FeatureSize = FeatureSize.POINT, overrides: ReconcileOverrides = ReconcileOverrides(),
