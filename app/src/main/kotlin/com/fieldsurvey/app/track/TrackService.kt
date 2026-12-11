@@ -189,7 +189,8 @@ class TrackService : Service(), LocationListener {
             segment = segment,
         )
         markGps(true)
-        a.write(TrackLog.pointLine(p)); lastFix = p; points++
+        if (!a.write(TrackLog.pointLine(p))) return      // Stop already closed the file, or the disk is full: not counted as recorded
+        lastFix = p; points++
         TrackState.update { it.copy(pointCount = points, lastPointMs = p.timeMs, lastHAccM = p.hAccM, gpsOff = false) }
         if (now - lastNotifyMs > 5_000) { lastNotifyMs = now; meta?.let { notify(notification("Recording: ${it.name} · $points points")) } }
     }
