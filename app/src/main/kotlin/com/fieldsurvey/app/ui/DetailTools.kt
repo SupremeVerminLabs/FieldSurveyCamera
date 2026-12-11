@@ -631,8 +631,8 @@ internal fun startFind(c: AppContainer, record: CaptureRecord, p: TargetEstimate
         FindItAgain.note(record.originalFilename, p.uncertaintyM, p.method.name.lowercase().replace('_', ' ')),
         p.uncertaintyM, record.captureId, p.pixelU, p.pixelV)
     c.markers.setActive(m.id)
-    val radius = UncertaintyFormat.sigma(FindItAgain.searchRadius95M(p.uncertaintyM))
-    return "Guiding to $name: open the camera and follow the arrow to the search circle (±$radius m)." +
+    val circle = FindItAgain.searchRadius95M(p.uncertaintyM)?.let { " (±${UncertaintyFormat.sigma(it)} m)" } ?: ""
+    return "Guiding to $name: open the camera and follow the arrow to the search circle$circle." +
         if (arOn) "" else " Turn on AR spots in Settings › HUD to see the circle on the ground."
 }
 
@@ -695,7 +695,7 @@ private fun CrossFixTool(c: AppContainer, record: CaptureRecord, taps: List<Imag
             val sigma = e.ellipse1Sigma.semiMajor
             Text("${CoordFormat.decimal(e.latitude, e.longitude, 6)} (ESTIMATED)", fontFamily = FontFamily.Monospace, fontSize = 12.sp)
             Text(ReconcileText.summary(e), fontSize = 12.sp)
-            Text("Search circle ±${UncertaintyFormat.sigma(FindItAgain.searchRadius95M(sigma))} m (95%)", fontSize = 12.sp)
+            FindItAgain.searchRadius95M(sigma)?.let { Text("Search circle ±${UncertaintyFormat.sigma(it)} m (95%)", fontSize = 12.sp) }
             ReconcileText.flagLines(e).forEach { Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             OutlinedTextField(label, { label = it }, label = { Text("Label (e.g. odd rock)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             fun estimate(fallback: String) = TargetEstimate(TargetMethodId.TRIANGULATION, e.latitude, e.longitude, e.height?.heightMslM,
