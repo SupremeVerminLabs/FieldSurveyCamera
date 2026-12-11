@@ -13,6 +13,8 @@ object RecordText {
         return buildString {
             appendLine("FILE      ${r.originalFilename}")
             appendLine("ID        ${r.captureId}")
+            appendLine("PHOTO NO  ${com.fieldsurvey.core.PhotoNumbers.label(r) ?: Units.NONE}   job ${r.user.jobNumber ?: Units.NONE}   surveyor ${r.user.surveyor ?: Units.NONE}" +
+                (r.user.organization?.let { " ($it)" } ?: ""))
             appendLine("TIME      ${r.time.localIso}")
             appendLine("UTC       ${r.time.utcIso}   (${r.time.timezoneId})")
             appendLine()

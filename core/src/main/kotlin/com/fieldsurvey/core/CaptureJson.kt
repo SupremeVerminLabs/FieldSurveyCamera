@@ -98,6 +98,15 @@ object CaptureJson {
         }.let { v ->
             // written only when set, so photos with no feature are byte-identical to before
             if (r.user.featureId == null) v else JsonObject(v + ("feature_id" to JsonPrimitive(r.user.featureId)) + ("feature_name" to s(r.user.featureName)))
+        }.let { v ->
+            // survey info and photo number: written only when set, so older records stay byte-identical
+            val extra = listOfNotNull(
+                r.user.photoNumber?.let { "photo_number" to JsonPrimitive(it) },
+                r.user.surveyor?.let { "surveyor" to JsonPrimitive(it) },
+                r.user.organization?.let { "organization" to JsonPrimitive(it) },
+                r.user.jobNumber?.let { "job_number" to JsonPrimitive(it) },
+            )
+            if (extra.isEmpty()) v else JsonObject(v + extra)
         },
         "target_estimate" to (r.target?.let { target(it) } ?: JsonNull),
         "point_estimates" to JsonArray(r.points.map { target(it) }),
@@ -202,7 +211,9 @@ object CaptureJson {
                     (u["tags"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } ?: emptyList(), u.str("voice_note_file"), u.str("group"), u.dbl("group_angle_deg"),
                     (u["hud_order"] as? JsonArray)?.let { a -> HudOrder.parse(a.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }) },
                     (u["hud_elements"] as? JsonArray)?.let { a -> HudElements.parse(a.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }) },
-                    u.str("feature_id")?.takeIf { it.isNotBlank() }, u.str("feature_name")),
+                    u.str("feature_id")?.takeIf { it.isNotBlank() }, u.str("feature_name"),
+                    u.int("photo_number")?.takeIf { it > 0 }, u.str("surveyor")?.takeIf { it.isNotBlank() },
+                    u.str("organization")?.takeIf { it.isNotBlank() }, u.str("job_number")?.takeIf { it.isNotBlank() }),
                 target = (j["target_estimate"] as? JsonObject)?.let { readTarget(it) },
                 points = (j["point_estimates"] as? JsonArray)?.mapNotNull { (it as? JsonObject)?.let { o -> readTarget(o) } } ?: emptyList(),
                 repeat = (j["repeat_of"] as? JsonObject)?.let { readRepeat(it) },

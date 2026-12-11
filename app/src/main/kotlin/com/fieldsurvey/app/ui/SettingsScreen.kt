@@ -98,6 +98,9 @@ private fun SettingsTab(c: AppContainer, onTest: () -> Unit, onGuide: () -> Unit
     var calR by remember(s.calibration) { mutableStateOf(fmt(s.calibration.rollDeg)) }
     var knownBearing by remember { mutableStateOf("") }
     var project by remember(s.project) { mutableStateOf(s.project) }
+    var jobNumber by remember(s.jobNumber) { mutableStateOf(s.jobNumber) }
+    var surveyor by remember(s.surveyor) { mutableStateOf(s.surveyor) }
+    var organization by remember(s.organization) { mutableStateOf(s.organization) }
     var editor by remember { mutableStateOf<OverlayConfig?>(null) }
     var note by remember { mutableStateOf<String?>(null) }
     val lenses by c.engine.lenses.collectAsStateWithLifecycle()
@@ -198,6 +201,16 @@ private fun SettingsTab(c: AppContainer, onTest: () -> Unit, onGuide: () -> Unit
             SwitchRow("Keep screen on in camera", s.keepScreenOn) { v -> c.settings.update { it.copy(keepScreenOn = v) } }
 
         }
+        Section("Survey info", defaultOpen = false) {
+            Text("Saved with each new photo and printed on survey PDFs. Photos are numbered P-001, P-002 and so on within each project.", fontSize = 12.sp)
+            OutlinedTextField(project, { project = it }, label = { Text("Project name for new captures") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(jobNumber, { jobNumber = it }, label = { Text("Job or reference number") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(surveyor, { surveyor = it }, label = { Text("Surveyor name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(organization, { organization = it }, label = { Text("Organisation") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            val dirty = project.trim() != s.project || jobNumber.trim() != s.jobNumber || surveyor.trim() != s.surveyor || organization.trim() != s.organization
+            Button({ c.settings.update { it.copy(project = project.trim(), jobNumber = jobNumber.trim(), surveyor = surveyor.trim(), organization = organization.trim()) } },
+                enabled = dirty, modifier = Modifier.testTag("save_survey_info")) { Text(if (dirty) "Save survey info" else "Survey info saved") }
+        }
         Section("HUD", defaultOpen = false) {
             Text("HUD style: drives the live text, the photo preview and saved HUD copies", fontSize = 13.sp)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -223,8 +236,6 @@ private fun SettingsTab(c: AppContainer, onTest: () -> Unit, onGuide: () -> Unit
                 }
             }
             CycleRow("Reticle", s.reticle.label) { c.settings.update { it.copy(reticle = ReticleStyle.values()[(it.reticle.ordinal + 1) % ReticleStyle.values().size]) } }
-            OutlinedTextField(project, { project = it }, label = { Text("Project name for new captures") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            TextButton({ c.settings.update { it.copy(project = project.trim()) } }) { Text("Save project name") }
 
         }
         Section("HUD colours", defaultOpen = false) {
