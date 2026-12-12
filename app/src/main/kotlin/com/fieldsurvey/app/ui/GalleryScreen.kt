@@ -88,6 +88,12 @@ fun GalleryScreen(c: AppContainer, onBack: () -> Unit, onRepeat: (CaptureRecord)
                 (if (rep.skipped.isNotEmpty()) ", ${rep.skipped.size} skipped: " + rep.skipped.take(3).joinToString("; ") + (if (rep.skipped.size > 3) " (+${rep.skipped.size - 3} more)" else "") else "")
         }
     }
+    val photoImporter = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()) { uris: List<android.net.Uri> ->
+        if (uris.isNotEmpty()) aiScope.launch {
+            aiStatus = "Importing…"
+            aiStatus = c.photos.import(uris).summary()
+        }
+    }
     if (showVideos) VideosDialog(c) { showVideos = false }
     var sortMenu by remember { mutableStateOf(false) }
     var projectMenu by remember { mutableStateOf(false) }
@@ -126,6 +132,7 @@ fun GalleryScreen(c: AppContainer, onBack: () -> Unit, onRepeat: (CaptureRecord)
                                     else "Numbered ${changed.size - failed} photo(s); $failed could not be saved"
                             }
                         })
+                        DropdownMenuItem(text = { Text("Import photos…") }, onClick = { overflow = false; photoImporter.launch(arrayOf("image/jpeg", "audio/*", "application/json", "application/octet-stream")) })
                         DropdownMenuItem(text = { Text("Import AI results…") }, onClick = { overflow = false; aiImporter.launch(arrayOf("application/zip", "application/json", "application/octet-stream", "*/*")) })
                     }
                 }

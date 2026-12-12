@@ -32,4 +32,4 @@ This project is independent: it is not affiliated with or endorsed by the develo
 ## Data safety in one paragraph
 Photos and records are stored in the app's private folder (`files/captures`). They are removed if the app is uninstalled, and
 updates only work if every build is signed with the same key. Use *Settings › Archive copy* (a folder you choose) and/or
-export regularly. Nothing is ever uploaded anywhere.
+export regularly. Exported photos carry their survey record inside the JPEG, and *Gallery › ⋮ › Import photos* brings them back. Nothing is ever uploaded anywhere.

@@ -2,7 +2,7 @@
 """
 Field Survey Camera - post-processing with the Claude API (runs on a PC, never on the phone).
 
-Input : an export ZIP from the app (Gallery > select > Share/Save ZIP bundle) or a folder with <base>.jpg + <base>.json
+Input : an export ZIP from the app (Gallery > select > Share/Save ZIP bundle) or a folder of exported <base>.jpg photos (a .json beside a photo is used if there is one)
         (+ optional <base>_VOICE.m4a).
 Output: <base>_AI.json per photo in the output folder, and ai_results.zip to import back into the app
         (Gallery > Import AI results). Original photos and records are never modified.
@@ -21,10 +21,10 @@ What the model is asked for: a short description, tags, and the positions of not
 Positions are image coordinates only; the app turns them into bearings and ESTIMATED coordinates with its own
 measured geometry. Nothing the model says is treated as a measurement.
 """
-import argparse, base64, io, json, os, re, sys, tempfile, zipfile, datetime
+import argparse, base64, io, json, os, re, sys, tempfile, zipfile, zlib, datetime
 
 SCHEMA = "fieldsurvey-ai/1"
-BASE_RE = re.compile(r"^(\d{8}_\d{6}(?:_\d{2,})?)\.json$")
+PHOTO_RE = re.compile(r"^(\d{8}_\d{6}(?:_\d{2,})?)\.jpg$")
 MAX_SIDE = 1568          # long side sent to the API; plenty for scene understanding, keeps cost and upload small
 
 PROMPT = """You are helping annotate a field survey photo (historic mines, structures, terrain).
@@ -137,14 +137,42 @@ def write_atomic(path, obj):
     os.replace(tmp, path)
 
 
+def embedded_record(jpg):
+    """The record the app stores inside each exported JPEG (APP9 segments), or None."""
+    sig = b"FieldSurveyRecord\0"
+    parts, count, crc = {}, 0, 0
+    with open(jpg, "rb") as f:
+        if f.read(2) != b"\xff\xd8": return None
+        while True:
+            head = f.read(4)
+            if len(head) < 4 or head[0] != 0xFF or head[1] in (0xD9, 0xDA): break
+            data = f.read(int.from_bytes(head[2:], "big") - 2)
+            if head[1] != 0xE9 or not data.startswith(sig): continue
+            h = data[len(sig):len(sig) + 9]
+            if len(h) < 9 or h[0] != 1: return None
+            index, count, crc = int.from_bytes(h[1:3], "big"), int.from_bytes(h[3:5], "big"), int.from_bytes(h[5:], "big")
+            parts[index] = data[len(sig) + 9:]
+    if not count or any(i not in parts for i in range(count)): return None
+    raw = b"".join(parts[i] for i in range(count))
+    if zlib.crc32(raw) != crc: return None
+    try:
+        return json.loads(raw.decode("utf-8"))
+    except ValueError:
+        return None
+
+
 def run(a, work, client=None, confirm=input):
     items = []
     for name in sorted(os.listdir(work)):
-        m = BASE_RE.match(name)
+        m = PHOTO_RE.match(name)
         if not m: continue
-        base = m.group(1); jpg = os.path.join(work, base + ".jpg")
-        if not os.path.exists(jpg): continue
-        with open(os.path.join(work, name), encoding="utf-8") as f: rec = json.load(f)
+        base = m.group(1); jpg = os.path.join(work, name); side = os.path.join(work, base + ".json")
+        if os.path.exists(side):
+            with open(side, encoding="utf-8") as f: rec = json.load(f)
+        else:
+            rec = embedded_record(jpg)
+            if rec is None:
+                print(f"{base}: no survey record in the photo or beside it, skipped"); continue
         if not rec.get("capture_id"):
             print(f"{base}: record has no capture_id, skipped (the app could not match the result)"); continue
         if a.skip_existing and os.path.exists(os.path.join(a.out, base + "_AI.json")):

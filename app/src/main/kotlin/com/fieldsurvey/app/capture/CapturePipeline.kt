@@ -6,6 +6,7 @@ import com.fieldsurvey.app.camera.CapturedFrame
 import com.fieldsurvey.app.data.CaptureRepository
 import com.fieldsurvey.app.data.CaptureStorage
 import com.fieldsurvey.app.data.DiagnosticLog
+import com.fieldsurvey.app.export.ArchiveFile
 import com.fieldsurvey.app.export.ArchiveMirror
 import com.fieldsurvey.app.overlay.OverlayOutcome
 import com.fieldsurvey.app.overlay.OverlayService
@@ -260,7 +261,12 @@ class CapturePipeline(
             if (r is OverlayOutcome.Failed) warnings += "HUD copy failed: ${r.message}"
         }
         if (cfg.archiveTreeUri.isNotBlank()) {
-            val files = listOf(storage.original(base), storage.sidecar(base)) + (if (storage.overlay(base).exists()) listOf(storage.overlay(base)) else emptyList())
+            fun plain(f: java.io.File) = ArchiveFile(f.name) { out -> f.inputStream().use { it.copyTo(out) } }
+            val files = listOfNotNull(
+                ArchiveFile(storage.original(base).name) { storage.writePortableJpeg(base, it) },
+                storage.sidecar(base).takeIf { cfg.jsonCompanion }?.let { plain(it) },
+                storage.overlay(base).takeIf { it.exists() }?.let { plain(it) },
+            )
             archive.copy(cfg.archiveTreeUri, files)?.let { warnings += "Archive copy failed: $it" }
         }
         return warnings

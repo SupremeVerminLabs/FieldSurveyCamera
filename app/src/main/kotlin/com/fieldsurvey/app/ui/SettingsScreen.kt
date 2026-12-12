@@ -400,7 +400,9 @@ private fun SettingsTab(c: AppContainer, onTest: () -> Unit, onGuide: () -> Unit
             updateMsg?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary) }
 
         }
-        Section("Archive copy", defaultOpen = false) {
+        Section("Archive copy and export", defaultOpen = false) {
+            Text("Every exported or archived photo carries its full survey record inside the JPEG.", fontSize = 12.sp)
+            SwitchRow("Also write a separate .json file (ZIP bundle and archive folder)", s.jsonCompanion) { v -> c.settings.update { it.copy(jsonCompanion = v) } }
             Text(if (s.archiveTreeUri.isBlank()) "Off. Photos live in the app's private storage only." else "Copying each new capture to: ${Uri.parse(s.archiveTreeUri).lastPathSegment}", fontSize = 12.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button({ pickFolder.launch(null) }) { Text("Choose folder") }

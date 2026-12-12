@@ -95,6 +95,14 @@ width_px, height_px, project, title, notes, target_method, target_latitude, targ
 `GPSImgDirection` (+ref `T` or `M`) **only when the bearing was `measured` and not stale**. For a last-known fix the GPS
 date/time stamps are the **fix** time, so its age is visible from EXIF alone. Recalibration does not rewrite EXIF.
 
+## The record inside the JPEG
+
+Exported and archived originals carry the sidecar text, byte for byte, in APP9 segments placed after the leading APP0/APP1
+segments. Each segment is `"FieldSurveyRecord\0"`, version (1 byte, `1`), part index (2), part count (2), CRC32 of the whole
+record (4), then the part's bytes; numbers are big-endian. Removing these segments gives back the original file exactly.
+The app's private originals do not carry them, so the embedded copy is always the record as it was when the file left the app.
+Voice notes and AI results stay separate files, and `_HUD.jpg` copies carry no record.
+
 ## Additions after the first pass (all optional; older readers ignore them, older sidecars read as null)
 
 `camera`: `lens_label`, `equivalent_focal_mm`, `exposure_mode` (auto/manual), `focus_mode` (auto/locked/manual),
@@ -127,7 +135,7 @@ sidecars, never copied into the feature. One feature per photo. Older readers ig
 * `height_estimates` (array, written only when non-empty): ESTIMATES of an object's height from this photo, never measurements. Each has `model_version` (`hmodel-1`), `computed_utc_iso`, `label`, `confidence_level` ("1 sigma, about 68%"), `height_m`, `sigma_m`, the distance source (`distance_source` USER_ENTERED or GROUND_PLANE; `entered_kind` and `entered_distance_m` for a typed distance; `horizontal_distance_m`, `distance_sigma_m`, `camera_height_m`), the tapped points (`base_u`, `base_v`, `top_u`, `top_v`, upright image, u right, v up, -1..1) and the angles derived from them (`base_elevation_deg`, `top_elevation_deg`), the camera values used (`camera_elevation_deg`, `camera_roll_deg`, `horizontal_fov_deg`, `vertical_fov_deg`), `rough`, `defaults_used`, the `budget` (each term: `name`, `sigma_m`, `shared_with`, `note`), `assumptions`, `flags`, and `parameters` (every threshold and default sigma used, all defaults). Dropped when the photo is recalibrated, like `point_estimates`. Readers ignore unknown keys and skip entries missing the height, sigma, distance or taps.
 * `two_spot_height_estimates` (array, written only when non-empty): ESTIMATES of a top's height from this photo and one other photo taken further along the same line (`h2model-1`). Each has `above_eye_m` / `above_eye_sigma_m` (above the nearer camera), `above_ground_m` / `above_ground_sigma_m` and `camera_height_m` (only when a camera height was given), `distance_m` / `distance_sigma_m` (from the nearer spot), the typed `baseline_m` / `baseline_sigma_m` and `rise_m` / `rise_sigma_m` (nearer camera higher by), `near` and `far` (each: `capture_id`, `filename`, `top_u`, `top_v`, `top_elevation_deg`, `camera_elevation_deg`, `camera_roll_deg`, `horizontal_fov_deg`, `vertical_fov_deg`), `rough`, `defaults_used`, `budget`, `assumptions`, `flags`, `parameters`. Dropped when this photo is recalibrated; shown as stale when the other photo changes.
 * `landmark_checks.json` (app storage, not in the sidecar): a JSON array, one entry per landmark compass check (id, time, position, marker name, the offset exactly as proposed, its position-error angle, the spread while holding, distance, warnings, magnetic environment, phone, whether it was applied and the epoch that application started). Read tolerantly like `features.json`.
-Exports (CSV, KML, KMZ, GeoJSON, ZIP contents) are unchanged by these additions; the ZIP carries the sidecars, which now include the new optional keys.
+Exports (CSV, KML, KMZ, GeoJSON, ZIP contents) are unchanged by these additions; the sidecar text (inside each JPEG, and as .json files if switched on) includes the new optional keys.
 
 ### Height in a saved position estimate (features.json `estimates[]`)
 An estimate may carry `height` (`height_msl_m`, `sigma_m`, `confidence_level`, `budget` with `name`/`sigma_m`/`shared_with`/`note`, per-photo `inputs` with `height_msl_m`, `range_m`, `elevation_deg`, `station_msl_m`, `residual_m`, `expected_sigma_m`, plus `flags` and `assumptions`) or `height_note` (why there is no height). Each input snapshot may carry `elevation_deg`, `station_msl_m` and `altitude_sigma_m`. All optional; older files have none of them.

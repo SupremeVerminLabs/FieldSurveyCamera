@@ -53,6 +53,7 @@ marked validated beyond that. Later commits: check the newest run, not this line
 | Diagnostics screen | implemented | C | |
 | Exports: CSV, KML, GeoJSON text formats | implemented | U | Formats unit tested. |
 | Exports: ZIP (streamed), share sheet, SAF save | implemented | C | **Android wiring never run**, including large ZIPs. |
+| Survey record inside exported and archived JPEGs; Gallery › Import photos; separate .json files off by default | implemented | U, C | Segment format and import rules unit tested; round trip test runs on the CI emulator. File pickers and a real phone-to-PC-and-back transfer not tried. |
 | Archive mirror to a chosen SAF folder | implemented | C | Best effort; never run. |
 | Zoom, torch, exposure compensation, tap-to-focus | implemented | C | |
 | App starts and stays up with permissions granted | tested | E | Emulator smoke test (5 s, RESUMED). Says nothing about the preview showing. |

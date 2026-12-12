@@ -1,5 +1,5 @@
 """Offline tests for analyze_export.py with a stub client (never calls the real API). Run: python -m unittest tools/test_analyze_export.py"""
-import argparse, io, json, os, sys, tempfile, unittest, zipfile
+import argparse, io, json, os, struct, sys, tempfile, unittest, zipfile, zlib
 sys.path.insert(0, os.path.dirname(__file__))
 import analyze_export as ax
 from PIL import Image
@@ -32,6 +32,20 @@ class AnalyzeExportTest(unittest.TestCase):
         json.dump(rec, open(os.path.join(self.work, "20261207_101500.json"), "w"))
 
     def tearDown(self): self.tmp.cleanup()
+
+    def embed_record(self):
+        """Puts the sidecar inside the JPEG the way the app does, then removes the .json file."""
+        jpg = os.path.join(self.work, "20261207_101500.jpg"); side = os.path.join(self.work, "20261207_101500.json")
+        record = open(side, "rb").read(); photo = open(jpg, "rb").read()
+        data = b"FieldSurveyRecord\0" + struct.pack(">BHHI", 1, 0, 1, zlib.crc32(record)) + record
+        open(jpg, "wb").write(photo[:2] + b"\xff\xe9" + struct.pack(">H", len(data) + 2) + data + photo[2:])
+        os.remove(side)
+
+    def test_record_inside_the_photo_is_used_when_there_is_no_json_file(self):
+        self.embed_record()
+        c = StubClient("{}")
+        self.assertEqual(1, len(ax.run(args(self.out), self.work, client=c)))
+        self.assertIn("38.123456", c.calls[0]["messages"][0]["content"][1]["text"])
 
     def test_output_is_sanitised_and_written(self):
         reply = json.dumps({"description": "d", "tags": ["Metal Roof", "a;b", 7, "metal roof"], "notes": "check",

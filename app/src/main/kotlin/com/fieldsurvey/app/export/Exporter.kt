@@ -35,7 +35,7 @@ enum class ExportKind(val label: String, val mime: String, val extension: String
  * Builds export payloads. Text formats come from the unit-tested :core exporters. The ZIP is streamed (never held in memory)
  * so large batches of full-resolution photos cannot exhaust the heap.
  */
-class Exporter(private val context: Context, private val storage: CaptureStorage) {
+class Exporter(private val context: Context, private val storage: CaptureStorage, private val jsonCompanion: () -> Boolean = { false }) {
 
     fun baseOf(r: CaptureRecord) = CaptureNaming.baseOf(r.originalFilename) ?: r.originalFilename.substringBeforeLast('.')
 
@@ -46,20 +46,25 @@ class Exporter(private val context: Context, private val storage: CaptureStorage
         else -> null
     }?.takeIf { it.exists() }
 
+    /** Writes one photo file for export. Originals get the record embedded; the others are copied as they are. */
+    private fun writeFile(kind: ExportKind, r: CaptureRecord, f: File, out: OutputStream) {
+        if (kind == ExportKind.ORIGINAL) storage.writePortableJpeg(baseOf(r), out) else f.inputStream().use { it.copyTo(out) }
+    }
+
     fun csv(records: List<CaptureRecord>): ByteArray = CsvExport.write(records).toByteArray(Charsets.UTF_8)
     fun kml(records: List<CaptureRecord>, includeDirection: Boolean = true): ByteArray =
         KmlExport.build(records, KmlOptions(includeDirection = includeDirection)).toByteArray(Charsets.UTF_8)
     fun geojson(records: List<CaptureRecord>, includeDirection: Boolean = false): ByteArray =
         GeoJsonExport.build(records, GeoOptions(includeDirection = includeDirection)).toByteArray(Charsets.UTF_8)
 
-    /** Bundle: originals, sidecars, overlay copies (if any) and the three table/map formats. Entry names are our own safe filenames. */
+    /** Bundle: originals with their records inside, separate .json sidecars if switched on, overlay copies (if any) and the three table/map formats. Entry names are our own safe filenames. */
     fun writeZip(records: List<CaptureRecord>, out: OutputStream, includeOverlays: Boolean) {
         ZipOutputStream(out.buffered()).use { zip ->
             fun addBytes(name: String, bytes: ByteArray) { zip.putNextEntry(ZipEntry(name)); zip.write(bytes); zip.closeEntry() }
             fun addFile(name: String, f: File) { zip.putNextEntry(ZipEntry(name)); f.inputStream().use { it.copyTo(zip) }; zip.closeEntry() }
             for (r in records) {
-                fileFor(ExportKind.ORIGINAL, r)?.let { addFile(it.name, it) }
-                fileFor(ExportKind.JSON, r)?.let { addFile(it.name, it) }
+                fileFor(ExportKind.ORIGINAL, r)?.let { zip.putNextEntry(ZipEntry(it.name)); writeFile(ExportKind.ORIGINAL, r, it, zip); zip.closeEntry() }
+                if (jsonCompanion()) fileFor(ExportKind.JSON, r)?.let { addFile(it.name, it) }
                 if (includeOverlays) fileFor(ExportKind.OVERLAY, r)?.let { addFile(it.name, it) }
                 r.user.voiceNoteFile?.let { storage.voice(baseOf(r)).takeIf { f -> f.exists() } }?.let { addFile(it.name, it) }
                 File(storage.dir, "${baseOf(r)}_AI.json").takeIf { it.exists() }?.let { addFile(it.name, it) }
@@ -114,7 +119,7 @@ class Exporter(private val context: Context, private val storage: CaptureStorage
     fun shareIntent(kind: ExportKind, records: List<CaptureRecord>, includeOverlays: Boolean): Intent {
         val uris: List<Uri> = when (kind) {
             ExportKind.ORIGINAL, ExportKind.OVERLAY, ExportKind.JSON -> records.mapNotNull { r ->
-                fileFor(kind, r)?.let { f -> cacheShare(f.name) { out -> f.inputStream().use { it.copyTo(out) } } }
+                fileFor(kind, r)?.let { f -> cacheShare(f.name) { out -> writeFile(kind, r, f, out) } }
             }
             ExportKind.CSV -> listOf(cacheShare(suggestedName(kind, records)) { it.write(csv(records)) })
             ExportKind.KML -> listOf(cacheShare(suggestedName(kind, records)) { it.write(kml(records)) })
@@ -162,7 +167,7 @@ class Exporter(private val context: Context, private val storage: CaptureStorage
         out.use {
             when (kind) {
                 ExportKind.ORIGINAL, ExportKind.OVERLAY, ExportKind.JSON ->
-                    (fileFor(kind, records.first()) ?: throw java.io.IOException("File does not exist")).inputStream().use { src -> src.copyTo(it) }
+                    writeFile(kind, records.first(), fileFor(kind, records.first()) ?: throw java.io.IOException("File does not exist"), it)
                 ExportKind.CSV -> it.write(csv(records))
                 ExportKind.KML -> it.write(kml(records))
                 ExportKind.GEOJSON -> it.write(geojson(records))
