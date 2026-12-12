@@ -2,9 +2,11 @@ package com.fieldsurvey.app.data
 
 import android.content.Context
 import com.fieldsurvey.core.CaptureNaming
+import com.fieldsurvey.core.EmbeddedRecord
 import com.fieldsurvey.core.SidecarScan
 import java.io.File
 import java.io.FileOutputStream
+import java.io.OutputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.time.LocalDateTime
@@ -30,6 +32,25 @@ class CaptureStorage(context: Context) {
         val base = CaptureNaming.baseName(local, taken)
         reserved += base
         return base
+    }
+
+    /** Base names already used on disk or held by a capture in progress. */
+    @Synchronized
+    fun takenBases(): Set<String> = SidecarScan.analyze(fileNames()).allBases + reserved
+
+    /** Holds [base] for an import; false if something else has it. Released by [finalizeCapture] or [discardPartial]. */
+    @Synchronized
+    fun tryReserve(base: String): Boolean = base !in takenBases() && reserved.add(base)
+
+    /**
+     * The photo as it leaves the app: the original with its current record inside, so one file is enough.
+     * A photo that has no sidecar is copied as it is; nothing is invented for it.
+     */
+    fun writePortableJpeg(base: String, out: OutputStream) {
+        val record = sidecar(base).takeIf { it.exists() }?.readBytes()
+        original(base).inputStream().buffered().use { input ->
+            if (record == null) input.copyTo(out) else EmbeddedRecord.write(input, out, record)
+        }
     }
 
     @Synchronized

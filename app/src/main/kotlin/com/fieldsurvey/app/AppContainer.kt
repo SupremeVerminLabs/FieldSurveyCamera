@@ -27,9 +27,10 @@ class AppContainer(val app: Application) {
     }
     val fieldTests = com.fieldsurvey.app.data.FieldTestStore(app)
     val archive = ArchiveMirror(app)
+    val photos = com.fieldsurvey.app.data.PhotoImporter(app, storage, repository)
     val appLabel = "${BuildConfig.APP_NAME} ${BuildConfig.VERSION_NAME}"
     val overlays = OverlayService(storage, appLabel)
-    val exporter = Exporter(app, storage)
+    val exporter = Exporter(app, storage) { settings.current.jsonCompanion }
     val targets = com.fieldsurvey.app.target.TargetService(app)
     val datasets = com.fieldsurvey.app.map.DatasetStore(app) { targets.srtm() }
     val tileServer = com.fieldsurvey.app.map.LocalTileServer(app, datasets)

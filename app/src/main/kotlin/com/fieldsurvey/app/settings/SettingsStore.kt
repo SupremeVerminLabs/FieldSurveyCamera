@@ -67,6 +67,8 @@ data class AppSettings(
     val organization: String = "",
     val jobNumber: String = "",
     val archiveTreeUri: String = "",                // SAF tree for the optional archive copy; empty = disabled
+    /** Also write a separate .json next to exported and archived photos. The record is inside the JPEG either way. */
+    val jsonCompanion: Boolean = false,
     val customOverlays: List<OverlayConfig> = emptyList(),
     // ---- crosshair target estimation (off by default; post-processing unless live is switched on) ----
     val targetEstimation: Boolean = false,
@@ -168,6 +170,7 @@ class SettingsStore(context: Context) {
             organization = prefs.getString("organization", d.organization) ?: "",
             jobNumber = prefs.getString("job_number", d.jobNumber) ?: "",
             archiveTreeUri = prefs.getString("archive_uri", "") ?: "",
+            jsonCompanion = prefs.getBoolean("json_companion", false),
             customOverlays = custom,
             targetEstimation = prefs.getBoolean("target_estimation", d.targetEstimation),
             liveTargetEstimate = prefs.getBoolean("live_target", d.liveTargetEstimate),
@@ -203,7 +206,7 @@ class SettingsStore(context: Context) {
             putFloat("cal_heading", s.calibration.headingDeg.toFloat()).putFloat("cal_elevation", s.calibration.elevationDeg.toFloat())
             putFloat("cal_roll", s.calibration.rollDeg.toFloat())
             if (s.calibrationEpochId != null) putString("cal_epoch", s.calibrationEpochId) else remove("cal_epoch")
-            putString("project", s.project).putString("archive_uri", s.archiveTreeUri)
+            putString("project", s.project).putString("archive_uri", s.archiveTreeUri).putBoolean("json_companion", s.jsonCompanion)
             putString("surveyor", s.surveyor).putString("organization", s.organization).putString("job_number", s.jobNumber)
             putString("custom_overlays", OverlayConfigJson.encodeList(s.customOverlays))
             putBoolean("target_estimation", s.targetEstimation).putBoolean("live_target", s.liveTargetEstimate)

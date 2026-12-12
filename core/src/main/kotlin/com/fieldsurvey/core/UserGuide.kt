@@ -75,7 +75,7 @@ object UserGuide {
             "Compass accuracy is a few degrees at best. Do not treat a bearing from one photo as a survey-grade measurement; repeat shots from two positions to cross-check.",
         )),
         Section("Exporting and sharing", listOf(
-            "Gallery → select photos → export as CSV, KML, GeoJSON or a ZIP with the sidecar files. The originals are copied byte for byte.",
+            "Gallery → select photos → export as CSV, KML, GeoJSON or a ZIP with the sidecar files. Each exported or archived photo carries its full survey record inside the JPEG, so that one file is enough: Gallery → ⋮ → Import photos brings it back on this or another phone. The picture itself is not re-compressed. Separate .json files are added only if you turn them on in Settings → Archive copy and export. Some apps and websites strip the data, so keep or send the original file.",
             "Settings → Diagnostics shows sensor rates, GPS state and a capabilities report you can send with a bug report.",
         )),
     )
