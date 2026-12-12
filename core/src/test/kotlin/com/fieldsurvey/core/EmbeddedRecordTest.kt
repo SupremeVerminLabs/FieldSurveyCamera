@@ -60,4 +60,11 @@ class EmbeddedRecordTest {
         val out = write(photo, "x".repeat(100_000))
         assertTrue(read(out.copyOfRange(0, 80_000)) is EmbeddedRead.Damaged)
     }
+
+    @Test fun oversizedRecordIsRefusedWithoutReadingItAll() {
+        val part = ByteArray(65_000)
+        val header = "FieldSurveyRecord\u0000".toByteArray() + byteArrayOf(1, 0, 0, 0x01, 0x00, 0, 0, 0, 0)
+        val segs = ByteArrayOutputStream().apply { for (i in 0 until 256) { header[19] = (i shr 8).toByte(); header[20] = i.toByte(); write(seg(0xE9, header + part)) } }.toByteArray()
+        assertEquals(EmbeddedRead.Damaged("the survey data is too large"), read(soi + segs + scan))
+    }
 }

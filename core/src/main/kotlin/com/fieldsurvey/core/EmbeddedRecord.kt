@@ -65,6 +65,7 @@ object EmbeddedRecord {
         var count = 0
         var crc = 0L
         var seen = false
+        var total = 0L
         try {
             if (src.read() != 0xFF || src.read() != 0xD8) return EmbeddedRead.None
             while (true) {
@@ -78,6 +79,8 @@ object EmbeddedRecord {
                 val data = ByteArray(len - 2).also { src.readFully(it) }
                 if (b != MARKER || !isOurs(data)) continue
                 seen = true
+                total += data.size
+                if (total > MAX_BYTES + 64 * 1024) return EmbeddedRead.Damaged("the survey data is too large")
                 val h = ByteBuffer.wrap(data, ID.size, HEADER)
                 if (h.get().toInt() != VERSION) return EmbeddedRead.Damaged("written by a newer version of the app")
                 val index = h.short.toInt() and 0xFFFF
