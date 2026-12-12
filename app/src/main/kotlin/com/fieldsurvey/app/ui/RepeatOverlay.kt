@@ -29,6 +29,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.semantics.Role
@@ -53,7 +55,11 @@ import kotlin.math.roundToInt
  * [turns] rotates the upright reference into the display when the phone is held differently from the screen (auto-rotate off).
  */
 @Composable
-fun RepeatReferenceImage(bitmap: Bitmap, reference: CaptureRecord, imageAspect: Float, screenFov: Pair<Double, Double>?, turns: Int, opacity: Float) {
+fun RepeatReferenceImage(
+    bitmap: Bitmap, reference: CaptureRecord, imageAspect: Float, screenFov: Pair<Double, Double>?, turns: Int, opacity: Float,
+    /** Points tapped on the reference, (u right, v up, -1..1), circled so the thing to find stands out. */
+    points: List<Pair<Double, Double>> = emptyList(),
+) {
     val img = remember(bitmap) { bitmap.asImageBitmap() }
     Canvas(Modifier.fillMaxSize()) {
         val r = contentRect(size.width, size.height, imageAspect)
@@ -70,6 +76,12 @@ fun RepeatReferenceImage(bitmap: Bitmap, reference: CaptureRecord, imageAspect: 
                 drawImage(img, IntOffset.Zero, IntSize(img.width, img.height),
                     dstOffset = IntOffset((r.center.x - w / 2).roundToInt(), (r.center.y - h / 2).roundToInt()),
                     dstSize = IntSize(w.roundToInt(), h.roundToInt()), alpha = opacity.coerceIn(0f, 1f))
+                val ringR = 14.dp.toPx(); val stroke = 2.dp.toPx()
+                for ((u, v) in points) {
+                    val o = Offset(r.center.x + (u * w / 2).toFloat(), r.center.y - (v * h / 2).toFloat())
+                    drawCircle(Color(0x99000000), ringR, o, style = Stroke(stroke * 2))
+                    drawCircle(HudColors.Accent, ringR, o, style = Stroke(stroke))
+                }
             }
         }
     }

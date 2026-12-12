@@ -14,6 +14,8 @@ import java.util.zip.ZipInputStream
 
 /** Saved map markers (pins), stored as markers.json in app storage. */
 private const val MAX_KML_BYTES = 32 * 1000 * 1000   // pin files are small; this only stops absurd inputs
+/** Range-limit group of find markers (points tapped on photos to walk back to). */
+const val FIND_SOURCE = "find"
 
 class MarkerStore(private val context: Context) {
     private val file = File(context.filesDir, "markers.json")
@@ -35,6 +37,16 @@ class MarkerStore(private val context: Context) {
 
     @Synchronized fun add(name: String, lat: Double, lon: Double, altMsl: Double?, note: String?, source: String, tag: String? = null): Marker {
         val m = Marker(UUID.randomUUID().toString(), name, lat, lon, altMsl, note, source, tag?.trim()?.ifEmpty { null })
+        save(_markers.value + m); return m
+    }
+
+    /**
+     * A find marker: a point tapped on a photo, kept with its 1-sigma uncertainty and the photo and spot it came from, so the camera can draw
+     * its search circle and show the photo when you get close. The same photo, spot and position never makes a second marker.
+     */
+    @Synchronized fun addFind(name: String, lat: Double, lon: Double, altMsl: Double?, note: String, uncertaintyM: Double, photoId: String, pixelU: Double?, pixelV: Double?): Marker {
+        _markers.value.firstOrNull { it.photoId == photoId && it.pixelU == pixelU && it.pixelV == pixelV && it.latitude == lat && it.longitude == lon }?.let { return it }
+        val m = Marker(UUID.randomUUID().toString(), name, lat, lon, altMsl, note, FIND_SOURCE, null, uncertaintyM.takeIf { it.isFinite() && it > 0 }, photoId, pixelU, pixelV)
         save(_markers.value + m); return m
     }
 

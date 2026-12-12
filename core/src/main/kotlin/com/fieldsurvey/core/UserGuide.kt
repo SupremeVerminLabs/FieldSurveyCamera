@@ -55,6 +55,13 @@ object UserGuide {
             "AR spots (Settings → HUD) draw markers in the camera view and on the compass tape. They are off by default.",
             "Range limits on the Markers screen hide far-away spots. A limit can apply to one marker, a group (a source, or all photo spots) or a tag. Nothing is limited until you add a rule.",
         )),
+        Section("Find it again", listOf(
+            "Spotted something only afterwards, in a photo? Open the photo, choose Measure › Point, tap the thing, press Estimate, then Find it again. The app saves a find marker and starts guiding to it.",
+            "The camera shows the arrow and distance, and with AR spots on (Settings → HUD) a search circle drawn on the ground. The circle is the 95% area: the thing is almost certainly inside it, but its centre is only an ESTIMATE.",
+            "Close in, the HUD says when you are inside the circle, and when you are within GPS error, where only the photo and landmarks can help. Tap Show the photo to put the photo over the live view with the tapped spot circled; match the rocks, trees and skyline.",
+            "For a much smaller circle, take a second photo of the same thing from another spot (the further to the side, the better), then use Measure › Point, 2 photos and tap it in both.",
+            "Plants grow and light changes, so the photo may not match exactly: trust the shape of the land and big landmarks more than small plants.",
+        )),
         Section("Map and offline data", listOf(
             "The map works without a signal. The built-in map shows states, lakes, cities, major highways (interstates, US and state routes) and a short list of famous peaks. It is a locator, not a detailed map.",
             "For real detail import your own data under Offline data: raster imagery (MBTiles), elevation (GeoTIFF, including LiDAR bare-earth models), and KML, KMZ, GPX or GeoJSON files. The Layers button turns each on or off.",

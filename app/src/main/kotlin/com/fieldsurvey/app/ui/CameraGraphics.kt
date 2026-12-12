@@ -152,7 +152,10 @@ fun PreviewGraphics(
     /** Pitch ladder reaches ±[ladderRangeDeg] (marks every 5°, labels every 10°). */
     ladderRangeDeg: Int = 20,
     focusPoint: Offset?, focusLocked: Boolean,
-    pins: List<ArPin> = emptyList(), night: Boolean = false,
+    pins: List<ArPin> = emptyList(),
+    /** The guided marker's search circle on the ground, projected to (u, v); null where a point has no direction or is behind. */
+    ring: List<Pair<Double, Double>?> = emptyList(),
+    night: Boolean = false,
 ) {
     Canvas(Modifier.fillMaxSize()) {
         val r = contentRect(size.width, size.height, imageAspect)
@@ -250,6 +253,14 @@ fun PreviewGraphics(
                 }
             }
             ReticleStyle.NONE -> Unit
+        }
+
+        // search circle: segments between neighbouring points that are both in front and not far off screen
+        for (i in 0 until ring.size - 1) {
+            val a = ring[i] ?: continue; val b = ring[i + 1] ?: continue
+            if (kotlin.math.abs(a.first) > 3 || kotlin.math.abs(a.second) > 3 || kotlin.math.abs(b.first) > 3 || kotlin.math.abs(b.second) > 3) continue
+            drawLine(Color(0x99000000), px(a), px(b), bold * 3)
+            drawLine(HudColors.Accent, px(a), px(b), bold * 1.6f)
         }
 
         for (p in pins) {

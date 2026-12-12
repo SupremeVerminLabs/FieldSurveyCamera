@@ -239,7 +239,9 @@ fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenP
     }
     // push data into the (new) style
     LaunchedEffect(style, photos, cfg.coneLengthM) { setSource("photos", MapFeatures.photos(photos)); setSource("cones", MapFeatures.cones(photos, cfg.coneLengthM)) }
-    LaunchedEffect(style, estPoints) { setSource("targets", MapFeatures.points(estPoints)); setSource("uncertainty", MapFeatures.uncertainty(estPoints)) }
+    // find markers draw their 95% search circle, the same circle the camera shows on the ground
+    val findCircles = remember(markers) { markers.filter { it.isFind }.map { MapPoint(it.id, it.name, it.latitude, it.longitude, "marker", com.fieldsurvey.core.FindItAgain.searchRadius95M(it.uncertaintyM)) } }
+    LaunchedEffect(style, estPoints, findCircles) { setSource("targets", MapFeatures.points(estPoints)); setSource("uncertainty", MapFeatures.uncertainty(estPoints + findCircles)) }
     LaunchedEffect(style, recons) { setSource("recon", MapFeatures.reconciled(recons)) }
     LaunchedEffect(style, markerPts) { setSource("markers", MapFeatures.points(markerPts)) }
     LaunchedEffect(style, trackJson) { setSource("tracks", trackJson) }

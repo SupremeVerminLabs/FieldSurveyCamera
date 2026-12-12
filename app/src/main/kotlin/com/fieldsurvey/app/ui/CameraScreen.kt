@@ -113,7 +113,30 @@ object UiTestHooks { @Volatile var calmPoseLoop = false }
 private data class PinTarget(val label: String, val bearingDeg: Double, val elevationDeg: Double, val noHeight: Boolean, val active: Boolean)
 /** The Repeat Photo reference's centre direction, in whichever of true/magnetic bearing the reference has. */
 private data class RefTarget(val trueDeg: Double?, val magDeg: Double?, val elevationDeg: Double)
-private class PinHolder { @Volatile var pins: List<PinTarget> = emptyList(); @Volatile var ref: RefTarget? = null }
+private class PinHolder {
+    @Volatile var pins: List<PinTarget> = emptyList(); @Volatile var ref: RefTarget? = null
+    /** The guided marker's search circle as world directions (TRUE bearing, elevation); null = no direction for that point. */
+    @Volatile var ring: List<Pair<Double, Double>?> = emptyList()
+}
+
+/** The search circle is recomputed only when the camera has moved a couple of metres, the marker changed, or every 5 s. */
+private class RingCache {
+    private var key: String? = null; private var lat = 0.0; private var lon = 0.0; private var atMs = 0L
+    var ring: List<Pair<Double, Double>?> = emptyList(); private set
+    fun fresh(here: NavPoint, m: com.fieldsurvey.core.Marker, camH: Double): Boolean =
+        key == "${m.id} ${m.latitude} ${m.longitude} ${m.uncertaintyM} $camH" && System.currentTimeMillis() - atMs < 5_000 &&
+            Geo.distanceBearing(lat, lon, here.lat, here.lon).first < 2.0
+    fun compute(here: NavPoint, m: com.fieldsurvey.core.Marker, camH: Double, dem: com.fieldsurvey.core.ElevationModel?) {
+        val radius = com.fieldsurvey.core.FindItAgain.searchRadius95M(m.uncertaintyM) ?: com.fieldsurvey.core.FindItAgain.DEFAULT_RING_M
+        val dist = Geo.distanceBearing(here.lat, here.lon, m.latitude, m.longitude).first
+        // with terrain tiles the eye and the ring sit on the terrain; without, the ground is taken as flat (GPS altitude is too rough up close)
+        val camGround = dem?.elevationMslM(here.lat, here.lon)?.takeIf { it.isFinite() }
+        val ground: ((Double, Double) -> Double?)? = if (camGround != null && dem != null) dem::elevationMslM else null
+        ring = if (dist > 2_000) emptyList() else com.fieldsurvey.core.FindItAgain.ring(here.lat, here.lon, camGround?.plus(camH),
+            m.latitude, m.longitude, radius, ground, if (camGround == null) null else m.altitudeMslM, camH)
+        key = "${m.id} ${m.latitude} ${m.longitude} ${m.uncertaintyM} $camH"; lat = here.lat; lon = here.lon; atMs = System.currentTimeMillis()
+    }
+}
 
 private fun flashToCameraX(f: FlashSetting) = when (f) {
     FlashSetting.OFF -> androidx.camera.core.ImageCapture.FLASH_MODE_OFF
@@ -184,6 +207,7 @@ fun CameraScreen(
     var repeatAppliedFor by remember { mutableStateOf<String?>(null) }
     var repeatLive by remember { mutableStateOf<com.fieldsurvey.core.RepeatSection?>(null) }
     var refPin by remember { mutableStateOf<ArPin?>(null) }
+    var ring by remember { mutableStateOf(listOf<Pair<Double, Double>?>()) }
     var refMissing by remember { mutableStateOf(false) }
     val refImage by produceState<Bitmap?>(null, repeatRef?.captureId) {
         val ref = repeatRef
@@ -239,6 +263,7 @@ fun CameraScreen(
     // text, Sun/Moon, guidance, Repeat Photo comparison, orbit and the optional extra lines. Saved photos never use either loop:
     // they use the orientation sample matched to the exposure time.
     val pinHolder = remember { PinHolder() }
+    val ringCache = remember { RingCache() }
     var steady by remember { mutableStateOf(false) }
     var extraLines by remember { mutableStateOf(listOf<com.fieldsurvey.core.LiveHudLine>()) }
     val hudFps = remember { doubleArrayOf(0.0) }
@@ -252,13 +277,14 @@ fun CameraScreen(
 
     fun reproject(d: HudState) {
         val fv = c.engine.fieldOfView(); val el = d.elevation; val rl = d.roll
-        if (fv == null || el == null || rl == null) { pins = emptyList(); refPin = null; return }
+        if (fv == null || el == null || rl == null) { pins = emptyList(); refPin = null; ring = emptyList(); return }
         val land = ctx.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val (hF, vF) = com.fieldsurvey.core.ScreenMapping.screenFov(fv.first, fv.second, land)
         val tb = d.trueBearing
         pins = if (tb == null) emptyList() else pinHolder.pins.mapNotNull { t ->
             com.fieldsurvey.core.ViewGeometry.project(tb, el, rl, hF, vF, t.bearingDeg, t.elevationDeg)?.let { (u, v) -> ArPin(t.label, u, v, t.noHeight, t.active) }
         }
+        ring = if (tb == null) emptyList() else pinHolder.ring.map { p -> p?.let { com.fieldsurvey.core.ViewGeometry.project(tb, el, rl, hF, vF, it.first, it.second) } }
         refPin = pinHolder.ref?.let { r ->
             val useT = r.trueDeg != null && tb != null
             val rb = if (useT) r.trueDeg else r.magDeg
@@ -324,18 +350,23 @@ fun CameraScreen(
                 PinTarget("${m.name} ${distLabel(la.distanceM)}", la.bearingDeg, la.elevationDeg ?: 0.0, la.elevationDeg == null, m.id == c.markers.active.value)
             }
             pinHolder.pins = skyTargets + markerTargets
+            val guided = c.markers.active.value?.let { id -> c.markers.markers.value.firstOrNull { it.id == id } }
+            pinHolder.ring = if (here == null || guided == null || !sNow.arMarkers) emptyList() else {
+                if (!ringCache.fresh(here, guided, sNow.cameraHeightM)) {
+                    withContext(Dispatchers.IO) { ringCache.compute(here, guided, sNow.cameraHeightM, runCatching { c.targets.srtm()?.first }.getOrNull()) }
+                }
+                ringCache.ring
+            }
             // Repeat Photo: live differences from the reference (capture-rotation pose, like the saved roll) and where its centre is
             val ref = c.pipeline.repeatReference.value
             repeatLive = ref?.let { rf -> record?.let { com.fieldsurvey.core.RepeatPhoto.compare(rf, it) } }
             pinHolder.ref = if (ref == null || ref.orientation.elevationCorrectedDeg == null) null
                 else RefTarget(ref.orientation.trueBearingCorrectedDeg, ref.orientation.magneticBearingCorrectedDeg, ref.orientation.elevationCorrectedDeg!!)
             reproject(display)
-            guideLine = c.markers.active.value?.let { id -> c.markers.markers.value.firstOrNull { it.id == id } }?.let { m ->
-                if (here == null) "→ ${m.name}: waiting for GPS" else {
-                    val la = com.fieldsurvey.core.MarkerMath.lookAngle(here.lat, here.lon, here.altMsl, m.latitude, m.longitude, m.altitudeMslM)
-                    val turn = tb?.let { var d = (la.bearingDeg - it) % 360.0; if (d > 180) d -= 360; if (d < -180) d += 360; d }
-                    "→ ${m.name} ${distLabel(la.distanceM)} ${Math.round(la.bearingDeg)}°" + (turn?.let { " (turn ${Math.round(kotlin.math.abs(it))}° ${if (it >= 0) "R" else "L"})" } ?: "")
-                }
+            guideLine = guided?.let { m ->
+                if (here == null) "→ ${m.name}: waiting for GPS"
+                else com.fieldsurvey.core.FindItAgain.guideLine(m.name,
+                    com.fieldsurvey.core.FindItAgain.guidance(here.lat, here.lon, here.altMsl, c.location.latest?.horizontalAccuracyM, tb, m), ::distLabel)
             }
             // optional extra HUD lines (all off by default)
             extraLines = if (sNow.liveHudItems.isEmpty()) emptyList() else {
@@ -517,7 +548,9 @@ fun CameraScreen(
             val ref = repeatRef; val refBmp = refImage
             if (ref != null && refBmp != null && repeatShown) {
                 RepeatReferenceImage(refBmp, ref, imageAspect, fov?.let { com.fieldsurvey.core.ScreenMapping.screenFov(it.first, it.second, landscape) },
-                    com.fieldsurvey.core.RepeatPhoto.quarterTurns(c.rotationProvider(), ScreenRotation.fromSurfaceRotation(surfaceRotation())), repeatOpacity)
+                    com.fieldsurvey.core.RepeatPhoto.quarterTurns(c.rotationProvider(), ScreenRotation.fromSurfaceRotation(surfaceRotation())), repeatOpacity,
+                    points = ref.points.mapNotNull { p -> p.pixelU?.let { u -> p.pixelV?.let { v -> u to v } } } +
+                        listOfNotNull(markers.firstOrNull { it.id == activeMarker }?.takeIf { it.photoId == ref.captureId }?.let { m -> m.pixelU?.let { u -> m.pixelV?.let { v -> u to v } } }))
             }
             PreviewGraphics(
                 imageAspect = imageAspect, screenFov = fov?.let { com.fieldsurvey.core.ScreenMapping.screenFov(it.first, it.second, landscape) },
@@ -525,7 +558,7 @@ fun CameraScreen(
                 showGrid = settings.showGrid, showHorizon = settings.showHorizon, reticle = settings.reticle,
                 ladderRangeDeg = if (settings.wideElevationLadder) 90 else 20,
                 focusPoint = focusPoint, focusLocked = st.focusLocked,
-                pins = pins + listOfNotNull(refPin), night = settings.nightMode,
+                pins = pins + listOfNotNull(refPin), ring = ring, night = settings.nightMode,
             )
             val level = com.fieldsurvey.core.LiveHud.level(settings.liveHudItems, com.fieldsurvey.core.LiveHudInputs(
                 0L, 0, null, null, null, null, null, null, null, null, null, display.trueBearing, display.elevation, display.roll, null, null, null, null,
@@ -554,7 +587,9 @@ fun CameraScreen(
                 }
                 Row(Modifier.fillMaxWidth().heightIn(max = hudCap).padding(6.dp), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.SpaceBetween) {
                     if (hudLines.isNotEmpty()) HudTextPanel(hudLines, Modifier.weight(1f, fill = false).widthIn(max = 420.dp)) else Spacer(Modifier.width(1.dp))
-                    StatusChips(st, pro, settings, onLens = { proOpen = !proOpen }, trackStatus = trackRec.status, onTracks = onTracks, guiding = activeMarker != null, onStopGuide = { c.markers.setActive(null) })
+                    StatusChips(st, pro, settings, onLens = { proOpen = !proOpen }, trackStatus = trackRec.status, onTracks = onTracks, guiding = activeMarker != null, onStopGuide = { c.markers.setActive(null) },
+                        onShowPhoto = markers.firstOrNull { it.id == activeMarker }?.photoId?.let { pid -> c.repository.state.value.records.firstOrNull { it.captureId == pid } }
+                            ?.takeIf { it.captureId != repeatRef?.captureId }?.let { rec -> { c.pipeline.repeatReference.value = rec } })
                 }
             }
         }
@@ -795,9 +830,10 @@ private fun Chip(text: String, active: Boolean = false, warn: Boolean = false, o
 }
 
 @Composable
-private fun StatusChips(st: EngineState, pro: ProSettings, s: AppSettings, onLens: () -> Unit, trackStatus: com.fieldsurvey.app.track.RecStatus = com.fieldsurvey.app.track.RecStatus.IDLE, onTracks: () -> Unit = {}, guiding: Boolean = false, onStopGuide: () -> Unit = {}) {
+private fun StatusChips(st: EngineState, pro: ProSettings, s: AppSettings, onLens: () -> Unit, trackStatus: com.fieldsurvey.app.track.RecStatus = com.fieldsurvey.app.track.RecStatus.IDLE, onTracks: () -> Unit = {}, guiding: Boolean = false, onStopGuide: () -> Unit = {}, onShowPhoto: (() -> Unit)? = null) {
     Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.End) {
         if (guiding) Chip("Stop guide ✕", warn = true, onClick = onStopGuide)
+        if (onShowPhoto != null) Chip("Show the photo", onClick = onShowPhoto)
         if (trackStatus != com.fieldsurvey.app.track.RecStatus.IDLE) Chip(if (trackStatus == com.fieldsurvey.app.track.RecStatus.RECORDING) "● REC track" else "❚❚ track paused", warn = true, onClick = onTracks)
         if (!pro.isAuto) Chip("PRO", warn = true, onClick = onLens)
         if (st.focusLocked) Chip("AE/AF-L", warn = true)

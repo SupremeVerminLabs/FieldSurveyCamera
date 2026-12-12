@@ -72,8 +72,18 @@ object NavCalc {
 }
 
 // ---- markers ---------------------------------------------------------------------------------------------------------
-/** [source] is the group a marker belongs to (an imported file, "manual", a photo); [tag] is an optional location type such as "shaft" or "portal". */
-data class Marker(val id: String, val name: String, val latitude: Double, val longitude: Double, val altitudeMslM: Double?, val note: String?, val source: String, val tag: String? = null)
+/**
+ * [source] is the group a marker belongs to (an imported file, "manual", a photo); [tag] is an optional location type such as "shaft" or "portal".
+ * A find marker (made from a point tapped on a photo, see [FindItAgain]) also keeps where it came from: [uncertaintyM] is the estimate's 1-sigma
+ * horizontal radius (ESTIMATED), [photoId] the capture it was tapped in and [pixelU]/[pixelV] the tapped spot in that upright image (-1..1).
+ */
+data class Marker(
+    val id: String, val name: String, val latitude: Double, val longitude: Double, val altitudeMslM: Double?, val note: String?, val source: String,
+    val tag: String? = null,
+    val uncertaintyM: Double? = null, val photoId: String? = null, val pixelU: Double? = null, val pixelV: Double? = null,
+) {
+    val isFind: Boolean get() = photoId != null
+}
 
 data class KmlPin(val name: String, val latitude: Double, val longitude: Double, val altitudeM: Double?, val note: String?, val tag: String? = null)
 
@@ -136,14 +146,22 @@ object MarkerJson {
         JsonObject(linkedMapOf("id" to JsonPrimitive(m.id), "name" to JsonPrimitive(m.name), "latitude" to JsonPrimitive(m.latitude),
             "longitude" to JsonPrimitive(m.longitude), "altitude_msl_m" to (m.altitudeMslM?.let { JsonPrimitive(it) } ?: JsonNull),
             "note" to (m.note?.let { JsonPrimitive(it) } ?: JsonNull), "source" to JsonPrimitive(m.source),
-            "tag" to (m.tag?.let { JsonPrimitive(it) } ?: JsonNull)))
+            "tag" to (m.tag?.let { JsonPrimitive(it) } ?: JsonNull)).apply {
+                // find-marker fields only when present, so ordinary markers are written exactly as before
+                m.uncertaintyM?.takeIf { it.isFinite() }?.let { put("uncertainty_m", JsonPrimitive(it)) }
+                m.photoId?.let { put("photo_id", JsonPrimitive(it)) }
+                m.pixelU?.takeIf { it.isFinite() }?.let { put("pixel_u", JsonPrimitive(it)) }
+                m.pixelV?.takeIf { it.isFinite() }?.let { put("pixel_v", JsonPrimitive(it)) }
+            })
     }).toString()
 
     fun decode(s: String): List<Marker> = (Json.parseToJsonElement(s) as? JsonArray)?.mapNotNull { e ->
         val o = e as? JsonObject ?: return@mapNotNull null
         fun str(k: String) = (o[k] as? JsonPrimitive)?.contentOrNull
         val lat = str("latitude")?.toDoubleOrNull() ?: return@mapNotNull null; val lon = str("longitude")?.toDoubleOrNull() ?: return@mapNotNull null
-        Marker(str("id") ?: "", str("name") ?: "Marker", lat, lon, str("altitude_msl_m")?.toDoubleOrNull(), str("note"), str("source") ?: "manual", str("tag")?.ifBlank { null })
+        fun num(k: String) = str(k)?.toDoubleOrNull()?.takeIf { it.isFinite() }
+        Marker(str("id") ?: "", str("name") ?: "Marker", lat, lon, str("altitude_msl_m")?.toDoubleOrNull(), str("note"), str("source") ?: "manual", str("tag")?.ifBlank { null },
+            uncertaintyM = num("uncertainty_m")?.takeIf { it > 0 }, photoId = str("photo_id")?.ifBlank { null }, pixelU = num("pixel_u"), pixelV = num("pixel_v"))
     } ?: emptyList()
 
     fun toKml(ms: List<Marker>): String = buildString {
