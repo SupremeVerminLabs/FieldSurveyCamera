@@ -14,6 +14,7 @@ import com.fieldsurvey.core.KmlExport
 import com.fieldsurvey.core.KmlOptions
 import com.fieldsurvey.core.SurveyPhotoSource
 import com.fieldsurvey.core.SurveyReport
+import com.fieldsurvey.core.SurveyReportExtras
 import com.fieldsurvey.core.SurveyReportOptions
 import java.io.File
 import java.io.OutputStream
@@ -138,11 +139,11 @@ class Exporter(private val context: Context, private val storage: CaptureStorage
     private val pdfPhotos = SurveyPdfPhotos.from { r -> storage.original(baseOf(r)).takeIf { it.exists() } }
 
     /** Survey PDF into cache/share, as a share-sheet intent. A cancelled or failed report leaves no file behind. */
-    fun surveyPdfShareIntent(records: List<CaptureRecord>, o: SurveyReportOptions, progress: (Int, Int) -> Boolean): Intent {
+    fun surveyPdfShareIntent(records: List<CaptureRecord>, o: SurveyReportOptions, progress: (Int, Int) -> Boolean, extras: SurveyReportExtras = SurveyReportExtras()): Intent {
         val dir = File(context.cacheDir, "share").apply { mkdirs() }
         val f = File(dir, SurveyReport.fileName(records, o))
         try {
-            f.outputStream().buffered().use { SurveyReport.write(it, records, o, pdfPhotos, progress) }
+            f.outputStream().buffered().use { SurveyReport.write(it, records, o, pdfPhotos, extras, progress = progress) }
         } catch (e: Throwable) { f.delete(); throw e }
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f)
         return Intent.createChooser(
@@ -151,9 +152,9 @@ class Exporter(private val context: Context, private val storage: CaptureStorage
     }
 
     /** Survey PDF to a SAF document (from CreateDocument). Returns the page count. */
-    fun writeSurveyPdf(uri: Uri, records: List<CaptureRecord>, o: SurveyReportOptions, progress: (Int, Int) -> Boolean): Int {
+    fun writeSurveyPdf(uri: Uri, records: List<CaptureRecord>, o: SurveyReportOptions, progress: (Int, Int) -> Boolean, extras: SurveyReportExtras = SurveyReportExtras()): Int {
         val out = context.contentResolver.openOutputStream(uri, "wt") ?: throw java.io.IOException("Could not open the destination")
-        return out.buffered().use { SurveyReport.write(it, records, o, pdfPhotos, progress) }
+        return out.buffered().use { SurveyReport.write(it, records, o, pdfPhotos, extras, progress = progress) }
     }
 
     /** Writes a single payload to a SAF document Uri (from CreateDocument). */

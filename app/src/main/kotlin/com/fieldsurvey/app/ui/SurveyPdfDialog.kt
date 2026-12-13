@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import com.fieldsurvey.app.AppContainer
+import com.fieldsurvey.app.export.SurveyPdfMaps
 import com.fieldsurvey.core.CaptureRecord
 import com.fieldsurvey.core.PdfPageSize
 import com.fieldsurvey.core.PhotoNumbers
@@ -76,6 +77,10 @@ fun SurveyPdfDialog(c: AppContainer, records: List<CaptureRecord>, onDismiss: ()
     var pageSize by remember { mutableStateOf(defaultPageSize()) }
     var cover by remember { mutableStateOf(true) }
     var signOff by remember { mutableStateOf(true) }
+    var siteMap by remember { mutableStateOf(true) }
+    var charts by remember { mutableStateOf(true) }
+    var methods by remember { mutableStateOf(true) }
+    var maps by remember { mutableStateOf(true) }
 
     var running by remember { mutableStateOf(false) }
     var done by remember { mutableStateOf(0) }
@@ -91,6 +96,7 @@ fun SurveyPdfDialog(c: AppContainer, records: List<CaptureRecord>, onDismiss: ()
         siteNote = siteNote.trim().ifEmpty { null },
         coordMode = s.coordinateMode, units = s.unitSystem, gradeMode = s.gradeMode, northReference = s.northReference,
         pageSize = pageSize, layout = layout, includeCover = cover, includeSignOff = signOff,
+        includeSiteMap = siteMap, includeDataCharts = charts, includeMethods = methods,
         generatedLocal = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")),
         appLabel = c.appLabel,
     )
@@ -117,7 +123,7 @@ fun SurveyPdfDialog(c: AppContainer, records: List<CaptureRecord>, onDismiss: ()
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri: Uri? ->
         val o = pending; pending = null
         if (uri != null && o != null) build(
-            work = { c.exporter.writeSurveyPdf(uri, records, o, onProgress) },
+            work = { c.exporter.writeSurveyPdf(uri, records, o, onProgress, SurveyPdfMaps.extras(c, records, maps)) },
             onDone = { toast("Saved survey PDF"); onDismiss() },
             onFail = { runCatching { DocumentsContract.deleteDocument(ctx.contentResolver, uri) } },
         )
@@ -154,15 +160,31 @@ fun SurveyPdfDialog(c: AppContainer, records: List<CaptureRecord>, onDismiss: ()
                         }
                     }
                 }
-                if (records.size > 1) Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(cover, { cover = it }); Text("Cover page with site plan and index", fontSize = 13.sp)
+                if (records.size > 1) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(cover, { cover = it }); Text("Cover page and photo register", fontSize = 13.sp)
+                    }
+                    if (cover) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(siteMap, { siteMap = it }); Text("Site plan map of all photos", fontSize = 13.sp)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(charts, { charts = it }); Text("Data page: height, GPS accuracy and direction charts", fontSize = 13.sp)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(methods, { methods = it }); Text("Methods and limitations page", fontSize = 13.sp)
+                        }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(maps, { maps = it }); Text("Map backgrounds from imagery or terrain saved on the phone", fontSize = 13.sp)
                 }
                 if (layout == SurveyLayout.FULL) Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(signOff, { signOff = it }); Text("Blank sign-off lines for paper", fontSize = 13.sp)
                 }
                 val unnumbered = records.count { it.user.photoNumber == null }
                 if (unnumbered > 0) Text("$unnumbered photo(s) have no photo number yet; the gallery menu can number them.", fontSize = 12.sp)
-                Text("Coordinates, units and north follow Settings. Photos are shrunk to keep the file small; originals are not changed.", fontSize = 12.sp)
+                Text("Coordinates, units and north follow Settings. Photos are shrunk to keep the file small; originals are not changed. Maps use only what is on the phone; with nothing saved for the area they are drawn on plain paper.", fontSize = 12.sp)
             }
         },
         confirmButton = {
@@ -171,7 +193,7 @@ fun SurveyPdfDialog(c: AppContainer, records: List<CaptureRecord>, onDismiss: ()
                 TextButton({
                     val o = options()
                     var intent: android.content.Intent? = null
-                    build(work = { intent = c.exporter.surveyPdfShareIntent(records, o, onProgress) }, onDone = { intent?.let { ctx.startActivity(it) }; onDismiss() })
+                    build(work = { intent = c.exporter.surveyPdfShareIntent(records, o, onProgress, SurveyPdfMaps.extras(c, records, maps)) }, onDone = { intent?.let { ctx.startActivity(it) }; onDismiss() })
                 }, modifier = Modifier.testTag("survey_pdf_share")) { Text("Share") }
                 TextButton({ val o = options(); pending = o; saver.launch(SurveyReport.fileName(records, o)) }, modifier = Modifier.testTag("survey_pdf_save")) { Text("Save as…") }
             }
