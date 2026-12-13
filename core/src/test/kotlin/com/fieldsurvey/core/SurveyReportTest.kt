@@ -95,17 +95,19 @@ class SurveyReportTest {
     @Test fun groupGetsCoverIndexAndOneSheetEach() {
         val rs = (1..3).map { rec(it) }.reversed()
         val o = SurveyReportOptions(surveyor = "Vermin", generatedLocal = "2026-12-11 09:30")
-        assertEquals(SurveyReport.Plan(1, 1, 3), SurveyReport.plan(3, o))
+        assertEquals(SurveyReport.Plan(3, 1, 3, 1, siteMap = true, dataPage = true), SurveyReport.plan(rs, o))
         val (bytes, pages) = pdf(rs, o)
-        assertEquals(5, pages)
-        assertWellFormed(bytes, 5)
+        assertEquals(8, pages)
+        assertWellFormed(bytes, 8)
         assertEquals(3, Regex("/Subtype /Image").findAll(String(bytes, Charsets.ISO_8859_1)).count())
     }
 
     @Test fun compactAndContactLayoutsPutSeveralPhotosOnAPage() {
         val rs = (1..7).map { rec(it) }
         val compact = SurveyReportOptions(layout = SurveyLayout.COMPACT, pageSize = PdfPageSize.A4)
-        assertEquals(1 + 1 + 4, pdf(rs, compact).second)
+        assertEquals(3 + 1 + 4 + 1, pdf(rs, compact).second)
+        val lean = compact.copy(includeSiteMap = false, includeDataCharts = false, includeMethods = false)
+        assertEquals(1 + 1 + 4, pdf(rs, lean).second)
         val contact = SurveyReportOptions(layout = SurveyLayout.CONTACT, includeCover = false)
         val (bytes, pages) = pdf(rs, contact)
         assertEquals(2, pages)
@@ -114,7 +116,7 @@ class SurveyReportTest {
 
     @Test fun longReportsSpreadTheIndexOverSeveralPages() {
         val o = SurveyReportOptions()
-        val plan = SurveyReport.plan(120, o)
+        val plan = SurveyReport.plan((1..120).map { rec(it) }, o)
         assertTrue(plan.indexPages >= 3)
         assertEquals(120, plan.photoPages)
     }
@@ -122,8 +124,8 @@ class SurveyReportTest {
     @Test fun missingPhotoFilesAndMissingPositionsStillMakeASheet() {
         val noFix = TestRecords.make(base = "20261209_1000", location = null, heading = null)
         val (bytes, pages) = pdf(listOf(rec(1), noFix), src = { r, _ -> if (r === noFix) null else jpeg(200, 150) })
-        assertEquals(4, pages)
-        assertWellFormed(bytes, 4)
+        assertEquals(3 + 1 + 2 + 1, pages)
+        assertWellFormed(bytes, 7)
     }
 
     @Test fun cancellingStopsTheReport() {

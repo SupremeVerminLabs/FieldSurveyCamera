@@ -37,15 +37,18 @@ class SurveyPdfTest {
                 .also { files[it.captureId] = photo(4000, 3000, it.image.exifOrientation, Color.rgb(200, 60 * i, 40)) }
         }
         val out = File(ctx.cacheDir, "survey_test.pdf")
+        val o = SurveyReportOptions(surveyor = "Test", generatedLocal = "2026-12-11 09:30")
+        val plan = SurveyReport.plan(records, o)
         val pages = out.outputStream().buffered().use { os ->
-            SurveyReport.write(os, records, SurveyReportOptions(surveyor = "Test", generatedLocal = "2026-12-11 09:30"), SurveyPdfPhotos.from { files[it.captureId] })
+            SurveyReport.write(os, records, o, SurveyPdfPhotos.from { files[it.captureId] })
         }
-        assertEquals(5, pages)
+        assertEquals(plan.total, pages)
+        assertEquals(3, plan.photoPages)
         assertTrue("PDF should stay small, was ${out.length()} bytes", out.length() < 3_000_000)
 
         PdfRenderer(ParcelFileDescriptor.open(out, ParcelFileDescriptor.MODE_READ_ONLY)).use { r ->
-            assertEquals(5, r.pageCount)
-            r.openPage(2).use { page ->                         // first photo sheet
+            assertEquals(plan.total, r.pageCount)
+            r.openPage(plan.frontPages + plan.indexPages).use { page ->     // first photo sheet
                 val bmp = Bitmap.createBitmap(page.width * 2, page.height * 2, Bitmap.Config.ARGB_8888)
                 bmp.eraseColor(Color.WHITE)
                 page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
@@ -59,6 +62,12 @@ class SurveyPdfTest {
                 bmp.eraseColor(Color.WHITE)
                 page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                 saveForReview(bmp, "survey_pdf_cover")
+            }
+            if (plan.frontPages > 1) r.openPage(1).use { page ->       // site plan or data page
+                val bmp = Bitmap.createBitmap(page.width * 2, page.height * 2, Bitmap.Config.ARGB_8888)
+                bmp.eraseColor(Color.WHITE)
+                page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                saveForReview(bmp, "survey_pdf_plan")
             }
         }
         files.values.forEach { it.delete() }; out.delete()

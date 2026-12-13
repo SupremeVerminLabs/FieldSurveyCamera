@@ -67,8 +67,9 @@ class PdfWriter(out: OutputStream) {
         DeflaterOutputStream(bos, Deflater(Deflater.BEST_COMPRESSION)).use { it.write(p.content.toString().toByteArray(Charsets.ISO_8859_1)) }
         streamObj(contentId, "/Filter /FlateDecode", bos.toByteArray())
         val xo = if (p.images.isEmpty()) "" else " /XObject << " + p.images.joinToString(" ") { "/Im$it $it 0 R" } + " >>"
+        val gs = if (p.alphas.isEmpty()) "" else " /ExtGState << " + p.alphas.joinToString(" ") { a -> "/GA$a << /ca ${n(a / 100.0)} /CA ${n(a / 100.0)} >>" } + " >>"
         obj(pageId, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${n(p.width)} ${n(p.height)}] " +
-            "/Resources << /Font << /F1 3 0 R /F2 4 0 R >>$xo /ProcSet [/PDF /Text /ImageC /ImageB] >> /Contents $contentId 0 R >>")
+            "/Resources << /Font << /F1 3 0 R /F2 4 0 R >>$xo$gs /ProcSet [/PDF /Text /ImageC /ImageB] >> /Contents $contentId 0 R >>")
         pageIds += pageId
         pageCount++
     }
@@ -115,6 +116,7 @@ class PdfImage internal constructor(val id: Int, val widthPx: Int, val heightPx:
 class PdfPage internal constructor(private val doc: PdfWriter, val width: Double, val height: Double) {
     internal val content = StringBuilder()
     internal val images = LinkedHashSet<Int>()
+    internal val alphas = LinkedHashSet<Int>()
     private fun n(v: Double) = PdfWriter.n(v)
     private fun yy(y: Double) = height - y
     private fun op(s: String) { content.append(s).append('\n') }
@@ -134,6 +136,13 @@ class PdfPage internal constructor(private val doc: PdfWriter, val width: Double
     private fun rgbOp(c: Int): String {
         fun ch(s: Int) = n(((c shr s) and 0xFF) / 255.0)
         return "${ch(16)} ${ch(8)} ${ch(0)}"
+    }
+
+    /** See-through painting from now on (0 = invisible, 1 = solid), for both fill and stroke; [save]/[restore] around it. */
+    fun alpha(a: Double) {
+        val pct = Math.round(a.coerceIn(0.0, 1.0) * 100).toInt()
+        alphas += pct
+        op("/GA$pct gs")
     }
 
     fun line(x1: Double, y1: Double, x2: Double, y2: Double) = op("${n(x1)} ${n(yy(y1))} m ${n(x2)} ${n(yy(y2))} l S")
