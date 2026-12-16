@@ -566,6 +566,9 @@ private fun InfoPanel(
         if (heading != null && headingSigma != null) Text(OrientationWedge.CAVEAT, color = HudColors.Muted, fontSize = 12.sp)
         centreElev?.let { Text(it, color = HudColors.Muted, fontSize = 12.sp) }
         status?.let { Text(it, color = HudColors.Info, fontSize = 12.sp) }
+        val onlineFailing by c.tileServer.onlineFailing.collectAsStateWithLifecycle()
+        val onlineOn = c.mapLayers.config.collectAsStateWithLifecycle().value.layers.any { it.visible && it.id.startsWith("online:") }
+        if (onlineFailing && onlineOn) Text("The online map isn't loading (no signal, or the map service is down). Showing the offline map.", color = HudColors.Caution, fontSize = 12.sp)
         if (tool == MapTool.MEASURE) {
             Text(if (measure.size < 2) "Tap the map to add measuring points" else "Distance ${fmtLen(MapFeatures.lengthM(measure), units)} over ${measure.size - 1} leg(s) (ellipsoidal, horizontal)", color = HudColors.Highlight, fontSize = 14.sp)
             if (measure.isNotEmpty()) TextButton(onUndo) { Text("Undo last point") }
@@ -591,7 +594,7 @@ private fun SelectionView(c: AppContainer, s: Selection, units: UnitSystem, onOp
         if (r != null) {
             val bmp by produceState<android.graphics.Bitmap?>(null, r.captureId) { value = withContext(Dispatchers.IO) { ImageLoading.loadUpright(c.storage.original(c.repository.baseOf(r)), r.image.exifOrientation, 360) } }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                bmp?.let { Image(it.asImageBitmap(), null, Modifier.size(110.dp).clip(RoundedCornerShape(6.dp))) }
+                bmp?.let { Image(it.asImageBitmap(), null, Modifier.size(110.dp).clip(RoundedCornerShape(6.dp)), colorFilter = HudColors.PhotoFilter) }
                 Column {
                     Text(r.time.localIso.take(19).replace('T', ' '), color = HudColors.Muted, fontSize = 12.sp)
                     Text("Bearing " + (r.orientation.trueBearingCorrectedDeg?.let { String.format(Locale.ROOT, "%.1f°T", it) } ?: "not measured (no true bearing)"), color = HudColors.Muted, fontSize = 12.sp)

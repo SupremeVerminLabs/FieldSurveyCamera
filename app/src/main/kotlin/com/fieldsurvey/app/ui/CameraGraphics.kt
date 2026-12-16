@@ -6,11 +6,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -31,8 +35,8 @@ import kotlin.math.min
 
 /** Colours shared by the camera HUD. */
 object HudColors {
-    /** Night mode: everything in dim reds to keep dark adaptation. */
-    @Volatile var night: Boolean = false
+    /** Night mode: everything in dim reds to keep dark adaptation. Compose state, so a screen that reads a colour redraws when it changes. */
+    var night: Boolean by androidx.compose.runtime.mutableStateOf(false)
     /** The user's colour choices (Settings > HUD colours). Empty = every built-in colour, exactly as before. Ignored at night. */
     @Volatile var custom: Map<HudRole, Int> = emptyMap()
     private fun day(role: HudRole, builtIn: Color) = custom[role]?.let { Color(it) } ?: builtIn
@@ -57,6 +61,13 @@ object HudColors {
     val Panel = Color(0x8C000000)
     val PanelStrong = Color(0xCC0B0F0B)
     val Shadow = Color(0xAA000000)
+    /** Photos shown at night (gallery button, gallery, photo screen, map popup): brightness kept, drawn in red only. Null by day. */
+    val PhotoFilter: ColorFilter? get() = if (night) NIGHT_PHOTO else null
+    private val NIGHT_PHOTO = ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
+        0.299f, 0.587f, 0.114f, 0f, 0f,
+        0f, 0f, 0f, 0f, 0f,
+        0f, 0f, 0f, 0f, 0f,
+        0f, 0f, 0f, 1f, 0f)))
 }
 
 /** A marker drawn in the preview: image position (u right, v up; -1..1 is on screen). */

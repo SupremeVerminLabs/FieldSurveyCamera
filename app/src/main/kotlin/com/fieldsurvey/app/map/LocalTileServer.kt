@@ -27,9 +27,27 @@ import java.util.concurrent.ConcurrentHashMap
  * user has switched on; tiles come from a small disk cache when offline. Any other host is refused.
  */
 class LocalTileServer(private val context: Context, private val store: DatasetStore) {
-    companion object { const val HOST = "fsc.local"; const val BASE = "https://$HOST"; const val ONLINE_HOST = "basemap.nationalmap.gov"; const val ONLINE_BASE = "https://$ONLINE_HOST/arcgis/rest/services"; val BASE_FILES = setOf("usa.geojson", "roads.geojson", "peaks.geojson") }
+    companion object { const val HOST = "fsc.local"; const val BASE = "https://$HOST"; const val ONLINE_HOST = "basemap.nationalmap.gov"; const val ONLINE_BASE = "https://$ONLINE_HOST/arcgis/rest/services"
+        const val USGS_TOPO = "USGSTopo"
+        /** Aerial photos only. USGS retired "USGSImageryTopo" (imagery with roads and names) on 16 November 2026; that service now answers 404 for every tile. */
+        const val USGS_IMAGERY = "USGSImageryOnly"
+        /** After this many online tiles in a row fail, the map says so (no signal, or the service is down). */
+        const val ONLINE_FAIL_LIMIT = 12
+        val BASE_FILES = setOf("usa.geojson", "roads.geojson", "peaks.geojson") }
 
     private val cacheRoot = File(context.cacheDir, "tiles")
+    /** Sent with every online request so tile services can tell this app apart (some ask apps to identify themselves). Holds nothing about the user. */
+    private val userAgent = "FieldSurveyCamera/" + (runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "dev") + " (Android)"
+    private val onlineFailures = java.util.concurrent.atomic.AtomicInteger(0)
+    private val _onlineFailing = kotlinx.coroutines.flow.MutableStateFlow(false)
+    /** True while the online layers keep failing (counted in a row; one good tile clears it). */
+    val onlineFailing: kotlinx.coroutines.flow.StateFlow<Boolean> = _onlineFailing
+    private val refusalsLogged = ConcurrentHashMap.newKeySet<String>()
+    private fun logRefusal(code: Int, service: String) { if (refusalsLogged.add("$code $service")) DiagnosticLog.add("Online map tile refused (HTTP $code): $service") }
+    private fun onlineResult(ok: Boolean) {
+        if (ok) { onlineFailures.set(0); _onlineFailing.value = false }
+        else if (onlineFailures.incrementAndGet() >= ONLINE_FAIL_LIMIT) _onlineFailing.value = true
+    }
     /** Current terrain parameters per style (set by the map from the layer settings). */
     private val params = ConcurrentHashMap<TerrainStyle, TerrainParams>()
     fun setParams(style: TerrainStyle, p: TerrainParams) { params[style] = p }
@@ -50,7 +68,16 @@ class LocalTileServer(private val context: Context, private val store: DatasetSt
         val url = chain.request().url
         if (url.host == ONLINE_HOST && url.encodedPath.startsWith("/arcgis/rest/services/USGS") && url.encodedPath.contains("/MapServer/tile/")) {
             // online basemap: a failed or missing tile is just a transparent hole, so the offline map underneath stays visible
-            return try { chain.proceed(chain.request()).let { if (it.isSuccessful) it else { it.close(); respond(chain, 404, null) } } } catch (e: java.io.IOException) { respond(chain, 404, null) }
+            val req = chain.request().newBuilder().header("User-Agent", userAgent).build()
+            return try {
+                chain.proceed(req).let { r ->
+                    onlineResult(r.isSuccessful)
+                    if (r.isSuccessful) r else { logRefusal(r.code, url.encodedPath.substringBefore("/MapServer")); r.close(); respond(chain, 404, null) }
+                }
+            } catch (e: java.io.IOException) {
+                if (!chain.call().isCanceled()) onlineResult(false)    // a tile MapLibre no longer wants is not a failure
+                respond(chain, 404, null)
+            }
         }
         if (url.host != HOST) return respond(chain, 404, null)           // no other host is ever contacted
         val s = url.pathSegments

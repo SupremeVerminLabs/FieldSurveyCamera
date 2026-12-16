@@ -254,7 +254,7 @@ private fun Thumb(c: AppContainer, r: CaptureRecord) {
         value = withContext(Dispatchers.IO) { ImageLoading.loadUpright(c.storage.original(c.repository.baseOf(r)), r.image.exifOrientation, 300) }
     }
     val b = bmp
-    if (b != null) Image(b.asImageBitmap(), contentDescription = r.originalFilename, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().aspectRatio(1f))
+    if (b != null) Image(b.asImageBitmap(), contentDescription = r.originalFilename, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().aspectRatio(1f), colorFilter = HudColors.PhotoFilter)
     else Box(Modifier.fillMaxWidth().aspectRatio(1f).background(Color(0xFF303030)), contentAlignment = Alignment.Center) { Text(if (c.storage.original(c.repository.baseOf(r)).exists()) "…" else "missing", fontSize = 12.sp) }
 }
 

@@ -993,7 +993,7 @@ private fun ShutterButton(enabled: Boolean, busy: Boolean, video: Boolean, recor
 private fun GalleryButton(thumb: Bitmap?, onClick: () -> Unit) {
     Box(Modifier.semantics { role = Role.Button; contentDescription = "Open gallery" }.size(54.dp).clip(RoundedCornerShape(10.dp)).border(2.dp, HudColors.Control, RoundedCornerShape(10.dp)).background(HudColors.Panel).clickable(onClick = onClick),
         contentAlignment = Alignment.Center) {
-        if (thumb != null) Image(thumb.asImageBitmap(), "Gallery", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        if (thumb != null) Image(thumb.asImageBitmap(), "Gallery", Modifier.fillMaxSize(), contentScale = ContentScale.Crop, colorFilter = HudColors.PhotoFilter)
         else GalleryIcon(HudColors.Control)
     }
 }
