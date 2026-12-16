@@ -227,6 +227,13 @@ fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenP
         }
     }
 
+    // night: MapLibre's own compass is hidden (the app's north control stays) and its attribution button turns dim red
+    LaunchedEffect(map, settings.nightMode) {
+        val m = map ?: return@LaunchedEffect
+        m.uiSettings.isCompassEnabled = !settings.nightMode
+        m.uiSettings.setAttributionTintColor(if (settings.nightMode) 0xFFB02020.toInt() else org.maplibre.android.utils.ColorUtils.getPrimaryColor(mapView.context))
+    }
+
     // ---- (re)build the style whenever layers or datasets change ----
     LaunchedEffect(map, cfg, datasets, terrainVersion, settings.nightMode) {
         val m = map ?: return@LaunchedEffect
@@ -369,7 +376,7 @@ fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenP
     }
 
     SurveyLookProvider {
-    Box(Modifier.fillMaxSize().background(Color(0xFF1E2328))) {
+    Box(Modifier.fillMaxSize().background(if (HudColors.night) Color(0xFF140000) else Color(0xFF1E2328))) {
         AndroidView({ mapView }, Modifier.fillMaxSize().testTag("map_view"))
         if (mapReady) Box(Modifier.size(1.dp).testTag("map_ready"))
 
@@ -394,7 +401,7 @@ fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenP
                         if (placed.any { android.graphics.RectF.intersects(it, r) }) continue
                         placed += r
                     } else placed += android.graphics.RectF(x, y - paint.textSize, x + paint.measureText(l.text), y + 4 * density)
-                    paint.color = l.colour
+                    paint.color = if (HudColors.night) com.fieldsurvey.app.map.NightColours.argb(l.colour) else l.colour
                     drawContext.canvas.nativeCanvas.drawText(l.text, x, y, paint); drawn++
                 }
             }
@@ -556,7 +563,7 @@ private fun SearchBox(c: AppContainer, photos: List<MapPhoto>, markers: List<Map
                 vec.filter { it.name.lowercase().contains(ql) }.map { Triple("◆ ${it.name}", MapPoint(it.id, it.name, it.lat, it.lon, "feature"), "feature") }
         }.take(30)
     }
-    Column(Modifier.fillMaxWidth().padding(top = 4.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xEE101418)).padding(6.dp)) {
+    Column(Modifier.fillMaxWidth().padding(top = 4.dp).clip(RoundedCornerShape(10.dp)).background(mapPanel(0xEE)).padding(6.dp)) {
         OutlinedTextField(q, { q = it }, label = { Text("Search markers, photos, imported places") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         LazyColumn(Modifier.heightIn(max = 240.dp)) {
             items(hits) { (label, p, kind) -> Text(label, color = HudColors.OnPanel, modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) { onPick(p.name, p.lat, p.lon, kind, p.id) }.padding(12.dp)) }
@@ -571,7 +578,7 @@ private fun InfoPanel(
     sel: Selection?, tool: MapTool, measure: List<Pair<Double, Double>>, profile: TerrainProfile?, status: String?,
     onOpenPhoto: (String) -> Unit, onUndo: () -> Unit, onClearSel: () -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().heightIn(max = 320.dp).background(Color(0xEE101418)).verticalScroll(rememberScrollState()).padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.fillMaxWidth().heightIn(max = 320.dp).background(mapPanel(0xEE)).verticalScroll(rememberScrollState()).padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         centre?.let { Text("Centre " + CoordFormat.format(coordMode, it.latitude, it.longitude) + (heading?.let { h -> String.format(Locale.ROOT, "   heading %.0f°T", h) + (headingSigma?.let { sg -> String.format(Locale.ROOT, " ±%.0f° (est.)", sg) } ?: "") } ?: ""),
             color = HudColors.OnPanel, fontSize = 13.sp, fontFamily = FontFamily.Monospace) }
         if (heading != null && headingSigma != null) Text(OrientationWedge.CAVEAT, color = HudColors.Muted, fontSize = 12.sp)
@@ -649,7 +656,7 @@ private fun ProfileView(p: TerrainProfile, units: UnitSystem) {
 
 @Composable
 private fun LayerSheet(c: AppContainer, cfg: com.fieldsurvey.app.map.MapConfig, datasets: List<com.fieldsurvey.app.map.DatasetInfo>, onClose: () -> Unit, onOfflineData: () -> Unit, visibleBox: () -> DoubleArray?) {
-    Surface(Modifier.fillMaxSize().safeDrawingPadding().padding(10.dp), shape = RoundedCornerShape(14.dp), color = Color(0xF2101418)) {
+    Surface(Modifier.fillMaxSize().safeDrawingPadding().padding(10.dp), shape = RoundedCornerShape(14.dp), color = mapPanel(0xF2)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Layers", style = MaterialTheme.typography.titleMedium, color = HudColors.OnPanel, modifier = Modifier.weight(1f))
@@ -747,3 +754,6 @@ private fun ParamSlider(label: String, value: Float, range: ClosedFloatingPointR
         Slider(v, { v = it }, Modifier.weight(1f), valueRange = range, onValueChangeFinished = { onDone(v) })
     }
 }
+
+/** Map panel background: the usual dark blue grey by day, near-black red at night. */
+private fun mapPanel(alpha: Int): Color = if (HudColors.night) Color((alpha shl 24) or 0x140404) else Color((alpha shl 24) or 0x101418)
