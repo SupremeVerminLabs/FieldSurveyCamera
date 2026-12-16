@@ -160,6 +160,11 @@ object MapStyle {
         layers.put(JSONObject().put("id", "pos-dot").put("type", "circle").put("source", "position").put("filter", JSONArray(listOf("match", JSONArray(listOf("get", "kind")), JSONArray(listOf("me", "stale")), true, false))).put("paint",
             JSONObject().put("circle-color", JSONArray(listOf("match", JSONArray(listOf("get", "kind")), "stale", "#9E9E9E", "#00B0FF"))).put("circle-radius", 7).put("circle-stroke-color", "#FFFFFF").put("circle-stroke-width", 2.5)))
 
+        // night: the map's own drawings and imported layers go red, pictures go grey and dim (the base and street maps have their own night colours)
+        if (night) for (i in 0 until layers.length()) {
+            val l = layers.getJSONObject(i); val src = l.optString("source")
+            if (l.optString("type") == "raster" || src in DATA_SOURCES || src.startsWith("s-vec:")) NightColours.layer(l)
+        }
         for (s in DATA_SOURCES) if (!sources.has(s)) sources.put(s, JSONObject().put("type", "geojson").put("data", JSONObject().put("type", "FeatureCollection").put("features", JSONArray())))
         TAPPABLE.clear(); TAPPABLE += tappable
         return JSONObject().put("version", 8).put("name", "FieldSurvey offline").put("glyphs", "${LocalTileServer.BASE}/fonts/{fontstack}/{range}.pbf").put("sources", sources).put("layers", layers).toString()
