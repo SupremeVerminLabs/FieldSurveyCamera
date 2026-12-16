@@ -17,13 +17,14 @@ class LandmarkCheckStore(context: Context) {
     private val _checks = MutableStateFlow(load())
     val checks: StateFlow<List<LandmarkCheck>> = _checks
 
-    private fun load(): List<LandmarkCheck> = try { if (file.exists()) LandmarkCheckJson.decode(file.readText()) else emptyList() } catch (e: Exception) {
-        DiagnosticLog.add("landmark_checks.json unreadable: ${e.message}"); emptyList()
+    private fun load(): List<LandmarkCheck> {
+        val r = com.fieldsurvey.core.SafeFile.read(file, emptyList()) { LandmarkCheckJson.decode(it) }
+        if (r.error != null) DiagnosticLog.add("landmark_checks.json unreadable (${r.error}); " + (r.setAsideAs?.let { "kept as ${it.name}, starting empty" } ?: "could not set it aside"))
+        return r.value
     }
 
     @Synchronized private fun save(list: List<LandmarkCheck>) {
-        val part = File(file.path + ".part")
-        part.writeText(LandmarkCheckJson.encode(list)); part.renameTo(file)
+        runCatching { com.fieldsurvey.core.SafeFile.writeAtomic(file, LandmarkCheckJson.encode(list)) }.onFailure { DiagnosticLog.add("landmark_checks.json not saved: ${it.message}") }
         _checks.value = list
     }
 

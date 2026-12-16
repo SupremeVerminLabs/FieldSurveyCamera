@@ -239,8 +239,11 @@ class GeoTiff private constructor(
 
     companion object {
         /** Opens and validates. [cacheBlocks] bounds memory: typical 256x256 float blocks are 256 KB each. */
-        fun open(src: ByteSource, cacheBlocks: Int = 96): GeoTiff {
-            try { return parse(src, cacheBlocks) } catch (e: GeoTiffException) { src.close(); throw e } catch (e: Exception) { src.close(); throw GeoTiffException("Not a readable TIFF: ${e.message}") }
+        /** Largest block read in one piece (pixels). A file stored as one huge block would need hundreds of MB at once. */
+        const val MAX_BLOCK_PIXELS = 16_000_000L
+
+        fun open(src: ByteSource, cacheBlocks: Int = 96, maxBlockPixels: Long = MAX_BLOCK_PIXELS): GeoTiff {
+            try { return parse(src, cacheBlocks, maxBlockPixels) } catch (e: GeoTiffException) { src.close(); throw e } catch (e: Exception) { src.close(); throw GeoTiffException("Not a readable TIFF: ${e.message}") }
         }
 
         private class Ifd(val tags: Map<Int, Entry>)
@@ -248,7 +251,7 @@ class GeoTiff private constructor(
 
         private fun typeSize(t: Int) = when (t) { 1, 2, 6, 7 -> 1; 3, 8 -> 2; 4, 9, 11, 13 -> 4; 5, 10, 12, 16, 17, 18 -> 8; else -> 0 }
 
-        private fun parse(src: ByteSource, cacheBlocks: Int): GeoTiff {
+        private fun parse(src: ByteSource, cacheBlocks: Int, maxBlockPixels: Long): GeoTiff {
             if (src.size < 16) throw GeoTiffException("File too small to be a TIFF")
             val h = src.read(0, 16)
             val order = when { h[0] == 'I'.code.toByte() && h[1] == 'I'.code.toByte() -> ByteOrder.LITTLE_ENDIAN; h[0] == 'M'.code.toByte() && h[1] == 'M'.code.toByte() -> ByteOrder.BIG_ENDIAN; else -> throw GeoTiffException("Not a TIFF file") }
@@ -377,6 +380,10 @@ class GeoTiff private constructor(
                 val tiled = t.containsKey(322)
                 val bw = if (tiled) nums(t[322])?.firstOrNull()?.toInt() ?: throw GeoTiffException("Tile width is missing") else w
                 val bh = if (tiled) nums(t[323])?.firstOrNull()?.toInt() ?: throw GeoTiffException("Tile height is missing") else (nums(t[278])?.get(0)?.toLong()?.coerceAtMost(hh.toLong())?.toInt() ?: hh)
+                if (bw.toLong() * bh > maxBlockPixels) {
+                    if (i > 0) continue                                             // an overview stored in one huge piece: just don't use it
+                    throw GeoTiffException("This file is stored in one huge piece (${bw} × ${bh} pixels), too big to read on a phone. Re-export it tiled (for example GDAL -co TILED=YES) and import it again.")
+                }
                 val offs = longs(if (tiled) t[324] else t[273]) ?: throw GeoTiffException("Missing data offsets")
                 val cnts = longs(if (tiled) t[325] else t[279]) ?: throw GeoTiffException("Missing data byte counts")
                 val sx = w0.toDouble() / w; val sy = h0.toDouble() / hh

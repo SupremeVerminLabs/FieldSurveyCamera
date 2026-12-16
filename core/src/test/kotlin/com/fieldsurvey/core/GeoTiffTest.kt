@@ -66,6 +66,12 @@ class GeoTiffTest {
         assertTrue(e.message!!, e.message!!.contains("EPSG:2227"))
     }
 
+    @Test fun fileInOneHugeBlockIsRejectedWithAReason() {
+        val bytes = javaClass.getResource("/geotiff/strip_none_i16_feet_bigtiff.tif")!!.readBytes()
+        val e = assertThrows(GeoTiffException::class.java) { GeoTiff.open(ArraySource(bytes), maxBlockPixels = 10) }
+        assertTrue(e.message!!, e.message!!.contains("one huge piece"))
+    }
+
     @Test fun nonTiffIsRejected() {
         assertThrows(GeoTiffException::class.java) { GeoTiff.open(ArraySource(ByteArray(64) { 7 })) }
     }

@@ -165,10 +165,13 @@ private fun SettingsTab(c: AppContainer, onTest: () -> Unit, onGuide: () -> Unit
             else updateMsg = "Installing updates is still not allowed. Press Download & install and switch on Allow from this source."
         }
     }
+    // terrain shading drawn before an SRTM change is stale (blank before an import, old after a delete): drop it and redraw the map
+    fun srtmChanged() { c.tileServer.clearTerrainCache(); c.datasets.terrainVersion.value++ }
     val importTiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
         if (uris.isNotEmpty()) scope.launch {
             val (ok, bad) = withContext(Dispatchers.IO) { c.targets.import(uris) }
             tiles = c.targets.tileNames()
+            srtmChanged()
             note = "Imported ${ok.size} tile(s)" + if (bad.isNotEmpty()) ". Problems: " + bad.joinToString("; ") else ""
         }
     }
@@ -354,7 +357,7 @@ private fun SettingsTab(c: AppContainer, onTest: () -> Unit, onGuide: () -> Unit
                 Text("Terrain tiles: ${tiles.size} imported${if (tiles.isNotEmpty()) " (" + tiles.take(6).joinToString() + (if (tiles.size > 6) ", …" else "") + ")" else ""}", fontSize = 12.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button({ importTiles.launch(arrayOf("*/*")) }) { Text("Import .hgt / .zip") }
-                    if (tiles.isNotEmpty()) TextButton({ c.targets.deleteAll(); tiles = c.targets.tileNames() }) { Text("Delete all tiles") }
+                    if (tiles.isNotEmpty()) TextButton({ c.targets.deleteAll(); tiles = c.targets.tileNames(); srtmChanged() }) { Text("Delete all tiles") }
                 }
                 Text("Get 1 arc-second SRTM / NASADEM tiles named like N38W121.hgt (zipped is fine) for your area from e.g. USGS EarthExplorer, " +
                     "OpenTopography or viewfinderpanoramas.org, copy them to the phone, then import. Heights are metres above sea level.", fontSize = 12.sp)

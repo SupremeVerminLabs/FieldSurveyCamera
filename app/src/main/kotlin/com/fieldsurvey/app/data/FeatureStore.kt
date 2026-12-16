@@ -18,13 +18,14 @@ class FeatureStore(context: Context) {
     private val _features = MutableStateFlow(load())
     val features: StateFlow<List<Feature>> = _features
 
-    private fun load(): List<Feature> = try { if (file.exists()) FeatureJson.decode(file.readText()) else emptyList() } catch (e: Exception) {
-        DiagnosticLog.add("features.json unreadable: ${e.message}"); emptyList()
+    private fun load(): List<Feature> {
+        val r = com.fieldsurvey.core.SafeFile.read(file, emptyList()) { FeatureJson.decode(it) }
+        if (r.error != null) DiagnosticLog.add("features.json unreadable (${r.error}); " + (r.setAsideAs?.let { "kept as ${it.name}, starting empty" } ?: "could not set it aside"))
+        return r.value
     }
 
     @Synchronized private fun save(list: List<Feature>) {
-        val part = File(file.path + ".part")
-        part.writeText(FeatureJson.encode(list)); part.renameTo(file)
+        runCatching { com.fieldsurvey.core.SafeFile.writeAtomic(file, FeatureJson.encode(list)) }.onFailure { DiagnosticLog.add("features.json not saved: ${it.message}") }
         _features.value = list
     }
 
