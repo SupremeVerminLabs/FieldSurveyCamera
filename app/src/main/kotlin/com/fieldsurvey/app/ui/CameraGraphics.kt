@@ -164,7 +164,7 @@ fun bearingReadout(bearing: Double?, suffix: String): String =
  * [elevation]/[roll] must be relative to the DISPLAY orientation so the horizon lines up with what is on screen.
  */
 @Composable
-fun PreviewGraphics(
+internal fun PreviewGraphics(
     imageAspect: Float,
     /** Field of view of the frame as displayed: (horizontal, vertical) on screen. */
     screenFov: Pair<Double, Double>?,
