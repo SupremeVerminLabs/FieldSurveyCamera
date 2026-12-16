@@ -62,8 +62,8 @@ class OfflineStreetMapTest {
 
         openMap {
             Thread.sleep(10_000); shot("street_map_online")
-            container.mapLayers.quick("satellite"); Thread.sleep(10_000); shot("street_map_satellite_online")
-            container.mapLayers.quick("streets"); Thread.sleep(3_000)
+            container.mapLayers.quick("satellite"); compose.waitForIdle(); Thread.sleep(10_000); shot("street_map_satellite_online")
+            container.mapLayers.quick("streets"); compose.waitForIdle(); Thread.sleep(3_000)
         }
 
         // save a small area around the town (a few hundred map pieces) and wait for it
@@ -72,6 +72,10 @@ class OfflineStreetMapTest {
         val deadline = System.currentTimeMillis() + 240_000
         while (sm.download.value?.running == true && System.currentTimeMillis() < deadline) Thread.sleep(500)
         val msg = sm.download.value?.message ?: "(no message)"
+        android.util.Log.i("FscStreetTest", "download: $msg")
+        val glyphs = container.tileServer.font(com.fieldsurvey.app.map.OsmStyle.FONT, "0-255")
+        android.util.Log.i("FscStreetTest", "glyphs 0-255: ${glyphs?.size ?: "missing"}")
+        assertTrue("label glyphs could not be fetched or found", glyphs != null && glyphs.isNotEmpty())
         assertTrue("area not saved: $msg", msg.startsWith("Saved"))
 
         // now "offline": online requests fail and the online cache is emptied, so only the saved area can answer
@@ -82,7 +86,7 @@ class OfflineStreetMapTest {
             Thread.sleep(10_000); shot("street_map_offline")
             assertFalse("street tiles missing offline", container.tileServer.streetsMissing.value)
             container.settings.update { it.copy(nightMode = true) }
-            Thread.sleep(8_000); shot("street_map_offline_night")
+            compose.waitForIdle(); Thread.sleep(8_000); shot("street_map_offline_night")
         }
         sm.areas.value.filter { it.name == "Georgetown test" }.forEach { sm.delete(it.id) }
     }
