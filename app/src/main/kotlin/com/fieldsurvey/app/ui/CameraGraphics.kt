@@ -58,6 +58,9 @@ object HudColors {
     val Caution get() = if (night) Color(0xFFFF7050) else Color(0xFFFFB74D)
     val MapActive get() = if (night) Color(0xFF6A1010) else Color(0xFF00B0FF)
     val OnMapActive get() = if (night) R1 else Color.Black
+    /** Card and placeholder fills on the settings-style screens. */
+    val Card get() = if (night) Color(0xFF1C0606) else Color(0x14FFFFFF)
+    val Placeholder get() = if (night) Color(0xFF1C0606) else Color(0xFF303030)
     val Panel = Color(0x8C000000)
     val PanelStrong = Color(0xCC0B0F0B)
     val Shadow = Color(0xAA000000)
@@ -288,7 +291,7 @@ fun PreviewGraphics(
 
         focusPoint?.let { p ->
             val s = 18.dp.toPx()
-            val c = if (focusLocked) HudColors.Warn else Color.White
+            val c = if (focusLocked) HudColors.Warn else HudColors.Control      // drawn after the night filter, so it takes the night colour itself
             drawRect(c, Offset(p.x - s, p.y - s), Size(2 * s, 2 * s), style = Stroke(bold))
             if (focusLocked) text("AE/AF LOCK", p.x, p.y - s - 5.dp.toPx(), 12.sp.toPx(), c, bold = true)
         }

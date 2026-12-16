@@ -59,7 +59,7 @@ fun ReconcileSection(c: AppContainer, feature: Feature, photos: List<CaptureReco
                 Text(ReconcileText.summary(s.estimate), fontSize = 12.sp)
                 s.estimate.height?.let { Text(ReconcileText.heightSummary(s.estimate, units) ?: "", fontSize = 12.sp) }
                 Text("Saved ${s.savedUtcIso.take(16).replace('T', ' ')} UTC", fontSize = 12.sp)
-                if (st.isStale) Text("STALE: an input photo has changed since this was computed. It is kept as it was; run a new estimate to update.", fontSize = 12.sp, color = Color(0xFFFFB74D))
+                if (st.isStale) Text("STALE: an input photo has changed since this was computed. It is kept as it was; run a new estimate to update.", fontSize = 12.sp, color = HudColors.Caution)
                 else if (st.newPhotoCount > 0) Text("${st.newPhotoCount} newer photo(s) of this feature are not part of it.", fontSize = 12.sp)
                 Row { TextButton({ viewing = s }) { Text("Details") }; TextButton({ c.features.removeEstimate(feature.id, s.id) }) { Text("Delete", color = MaterialTheme.colorScheme.error) } }
             }
@@ -75,7 +75,7 @@ fun ReconcileSection(c: AppContainer, feature: Feature, photos: List<CaptureReco
         val st = ReconcileStale.check(s, photos)
         AlertDialog(onDismissRequest = { viewing = null }, title = { Text("Saved estimate") },
             text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (st.isStale) { Text("STALE", color = Color(0xFFFFB74D), fontSize = 13.sp); st.reasons.forEach { Text(it, fontSize = 12.sp) } }
+                if (st.isStale) { Text("STALE", color = HudColors.Caution, fontSize = 13.sp); st.reasons.forEach { Text(it, fontSize = 12.sp) } }
                 EstimateLines(s.estimate, units)
                 Text("Model ${s.estimate.modelVersion}, computed ${s.estimate.computedUtcIso ?: "?"}, feature size: ${s.estimate.featureSize.label}. Shown on the map under Reconciled positions.", fontSize = 12.sp)
             } },
@@ -85,7 +85,7 @@ fun ReconcileSection(c: AppContainer, feature: Feature, photos: List<CaptureReco
 
 @Composable
 private fun EstimateLines(e: ReconcileEstimate, units: UnitSystem) {
-    if (e.defaultsUsed) Text(DEFAULTS_BANNER, fontSize = 12.sp, color = Color(0xFFFFB74D))
+    if (e.defaultsUsed) Text(DEFAULTS_BANNER, fontSize = 12.sp, color = HudColors.Caution)
     Text(ReconcileText.summary(e), fontSize = 13.sp)
     ReconcileText.budgetLines(e).forEach { Text(it, fontSize = 12.sp) }
     ReconcileText.residualLines(e).forEach { Text(it, fontSize = 12.sp) }

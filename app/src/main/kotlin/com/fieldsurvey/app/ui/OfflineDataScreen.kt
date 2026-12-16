@@ -90,11 +90,11 @@ fun OfflineDataScreen(c: AppContainer, onBack: () -> Unit) {
             }
             // capture the values: the lambda runs later, when the import may already have finished and cleared `progress` (that was the crash)
             progress?.let { pr -> val t = pr.total; if (t != null && t > 0) LinearProgressIndicator({ (pr.copied.toFloat() / t).coerceIn(0f, 1f) }, Modifier.fillMaxWidth()) }
-            log.take(4).forEach { Text(it, fontSize = 12.sp, color = if (it.startsWith("Not")) Color(0xFFFF8A80) else Color.Unspecified) }
+            log.take(4).forEach { Text(it, fontSize = 12.sp, color = if (it.startsWith("Not")) HudColors.Warn else Color.Unspecified) }
 
             val dems = datasets.filter { it.kind == DatasetKind.DEM && it.enabled }
             if (here != null && dems.isNotEmpty() && dems.none { it.covers(here.latitude, here.longitude) })
-                Text("None of your enabled elevation datasets covers your current position.", fontSize = 12.sp, color = Color(0xFFFFB74D))
+                Text("None of your enabled elevation datasets covers your current position.", fontSize = 12.sp, color = HudColors.Caution)
             val srtm = c.targets.tileNames()
             Text("SRTM fallback tiles: ${if (srtm.isEmpty()) "none (import .hgt in Settings → Crosshair coordinates)" else srtm.joinToString(", ")}", fontSize = 12.sp)
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -119,7 +119,7 @@ fun OfflineDataScreen(c: AppContainer, onBack: () -> Unit) {
 @Composable
 private fun DatasetCard(c: AppContainer, d: DatasetInfo, onDelete: () -> Unit) {
     val preferred = c.datasets.preferred() == d.id
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Color(0x14FFFFFF)).padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(HudColors.Card).padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(d.name, fontSize = 14.sp)
@@ -141,7 +141,7 @@ private fun DatasetCard(c: AppContainer, d: DatasetInfo, onDelete: () -> Unit) {
             d.attribution?.let { add("Source: $it") }
         }
         lines.forEach { Text(it, fontSize = 12.sp) }
-        d.warnings.forEach { Text("⚠ $it", fontSize = 12.sp, color = Color(0xFFFFB74D)) }
+        d.warnings.forEach { Text("⚠ $it", fontSize = 12.sp, color = HudColors.Caution) }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             if (d.kind == DatasetKind.DEM) {
                 TextButton({ c.datasets.setPreferred(if (preferred) null else d.id) }) { Text(if (preferred) "★ Preferred (unpin)" else "☆ Prefer this") }
@@ -154,7 +154,7 @@ private fun DatasetCard(c: AppContainer, d: DatasetInfo, onDelete: () -> Unit) {
 
 @Composable
 private fun HelpText() {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Color(0x14FFFFFF)).padding(8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(HudColors.Card).padding(8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         listOf(
             "Elevation: single-band GeoTIFF DEMs (USGS 3DEP 1 m / 1/3\", or GDAL output) in WGS84/NAD83 geographic or UTM. Others are refused with the gdalwarp command to fix them.",
             "Imagery and scanned maps: raster MBTiles (QGIS \"Generate XYZ tiles\", or gdal_translate -of MBTILES). KMZ ground overlays also work.",

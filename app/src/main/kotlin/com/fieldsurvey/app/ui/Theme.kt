@@ -36,14 +36,23 @@ fun FieldSurveyTheme(night: Boolean = false, hudColors: Map<com.fieldsurvey.core
     MaterialTheme(colorScheme = if (night) Night else Dark, content = content)
 }
 
-/** Dims the whole window while night mode is on and puts the brightness back when it is turned off. */
+/** Dims the whole window and hides the system bars while night mode is on, and puts both back when it is turned off. */
 @Composable
 private fun NightWindow(night: Boolean) {
     val ctx = LocalContext.current
     DisposableEffect(night) {
         val w = (ctx as? android.app.Activity)?.window
         val old = w?.attributes?.screenBrightness
-        if (night) w?.let { it.attributes = it.attributes.apply { screenBrightness = 0.05f } }
-        onDispose { w?.let { it.attributes = it.attributes.apply { screenBrightness = old ?: -1f } } }
+        // the status and navigation bars draw white icons the app can't recolour, so night mode hides them (a swipe from the edge shows them briefly)
+        val bars = w?.let { androidx.core.view.WindowCompat.getInsetsController(it, it.decorView) }
+        if (night) {
+            w?.let { it.attributes = it.attributes.apply { screenBrightness = 0.05f } }
+            bars?.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            bars?.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose {
+            w?.let { it.attributes = it.attributes.apply { screenBrightness = old ?: -1f } }
+            if (night) bars?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        }
     }
 }
