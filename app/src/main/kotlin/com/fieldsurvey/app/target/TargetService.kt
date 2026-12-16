@@ -62,7 +62,9 @@ class TargetService(private val context: Context) {
     fun import(uris: List<Uri>): Pair<List<String>, List<String>> {
         val ok = ArrayList<String>(); val bad = ArrayList<String>()
         for (u in uris) {
-            val name = u.lastPathSegment?.substringAfterLast('/') ?: "file"
+            // the real file name: picks from Downloads or Drive have addresses like msf:1234 that don't end in the name
+            val name = runCatching { androidx.documentfile.provider.DocumentFile.fromSingleUri(context, u)?.name }.getOrNull()
+                ?: u.lastPathSegment?.substringAfterLast('/') ?: "file"
             try {
                 context.contentResolver.openInputStream(u)?.use { input ->
                     if (name.endsWith(".zip", ignoreCase = true)) {

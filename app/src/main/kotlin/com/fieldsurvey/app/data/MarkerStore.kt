@@ -25,13 +25,14 @@ class MarkerStore(private val context: Context) {
     private val _active = MutableStateFlow<String?>(null)
     val active: StateFlow<String?> = _active
 
-    private fun load(): List<Marker> = try { if (file.exists()) MarkerJson.decode(file.readText()) else emptyList() } catch (e: Exception) {
-        DiagnosticLog.add("markers.json unreadable: ${e.message}"); emptyList()
+    private fun load(): List<Marker> {
+        val r = com.fieldsurvey.core.SafeFile.read(file, emptyList()) { MarkerJson.decode(it) }
+        if (r.error != null) DiagnosticLog.add("markers.json unreadable (${r.error}); " + (r.setAsideAs?.let { "kept as ${it.name}, starting empty" } ?: "could not set it aside"))
+        return r.value
     }
 
     @Synchronized private fun save(list: List<Marker>) {
-        val part = File(file.path + ".part")
-        part.writeText(MarkerJson.encode(list)); part.renameTo(file)
+        runCatching { com.fieldsurvey.core.SafeFile.writeAtomic(file, MarkerJson.encode(list)) }.onFailure { DiagnosticLog.add("markers.json not saved: ${it.message}") }
         _markers.value = list
     }
 
