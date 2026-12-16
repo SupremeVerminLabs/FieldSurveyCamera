@@ -277,3 +277,13 @@ Easiest way to run this whole checklist: Settings › Guided hardware test (or c
 - [ ] Measure on photo › Height, top only (2 photos): take a photo of a tall top, walk 20 to 30 m straight toward it, take another. Tape or pace the distance. Tap the top in one photo, pick the other, tap the top there, type the distance. Compare with a known height (or the one-photo Height tool with a taped distance).
 - [ ] Spots too close (2 m apart, far from the object): the tool refuses and says to walk further.
 - [ ] Recalibrate the other photo: the saved top height on this photo shows STALE.
+
+## AH. Survey displays (Classic / Camping / Engineering)
+- [ ] Camera › More: the grid of tools (Tracks, Pins, Orbit, Night, Grid, Freeze, Timer, Flash, Torch, Note, Test) and a "Survey display" picker appear above the bottom row. Every tool still does what it did. Test opens as before. Does the grid cover too much of the picture?
+- [ ] Pick Camping, then Engineering: panels, buttons, the shutter ring and the map controls change colour. Switch back to Classic: it looks the way it did before this change. Close and reopen the app: the choice is kept.
+- [ ] Camping: a small compass with one arrow and the bearing sits under the heading tape on a tall phone. Hold the phone near metal or let the compass go stale: the arrow disappears and it says "Check bearing".
+- [ ] Engineering: Azimuth, Tilt and Roll appear under the tape. Tilt and Roll show "—" when the sensor reading is stale, never 0.
+- [ ] Night mode: panels turn dark red in all three displays. The shutter stays dim.
+- [ ] 360 dp wide phone, large text (1.5x), landscape: every button reachable, shutter reachable, the picture centre clear.
+- [ ] Map: back, search, layers, follow, north, marker, measure, profile and fit buttons show icons. A screen reader announces each by name. A long project name is cut with "…" and does not push Search or Layers off screen.
+- [ ] Changing the display does not restart the camera or reset the map position.

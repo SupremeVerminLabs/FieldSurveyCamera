@@ -1,5 +1,6 @@
 package com.fieldsurvey.app.ui
 
+import com.fieldsurvey.app.R as FscRes
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.hardware.camera2.CameraMetadata
@@ -488,6 +489,7 @@ fun CameraScreen(
         out
     }
 
+    SurveyLookProvider {
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         if (cameraGranted) {
             AndroidView(
@@ -543,6 +545,15 @@ fun CameraScreen(
                             fontSize = 13.sp, fontWeight = FontWeight.Bold,
                             modifier = Modifier.align(Alignment.TopCenter).padding(top = 1.dp).background(HudColors.PanelStrong, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp))
                     }
+                }
+                // Compact compass (Camping) or azimuth/tilt/roll block (Engineering). Hidden when it would crowd the frame; the tape above keeps working.
+                if (cameraGranted && !landscape && settings.showHeadingTape && settings.showHud &&
+                    repeatRef == null && frozenLines == null && !moreOpen &&
+                    androidx.compose.ui.platform.LocalDensity.current.fontScale <= 1.35f &&
+                    androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp >= 730) {
+                    SurveyInstruments(readoutBearing, bearingReadout(readoutBearing, tapeSuffix), tapeWarn,
+                        if (display.orientationStale) null else display.elevation,
+                        if (display.orientationStale) null else display.roll)
                 }
                 Row(Modifier.fillMaxWidth().padding(6.dp), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.SpaceBetween) {
                     if (hudLines.isNotEmpty()) HudTextPanel(hudLines, Modifier.weight(1f, fill = false).widthIn(max = 420.dp)) else Spacer(Modifier.width(1.dp))
@@ -689,6 +700,7 @@ fun CameraScreen(
             }
         }
     }
+    } // SurveyLookProvider
 
     calProposal?.let { cp ->
         AlertDialog(
@@ -750,7 +762,8 @@ private fun LevelReadoutBox(l: com.fieldsurvey.core.LevelReadout, modifier: Modi
 
 @Composable
 private fun HudTextPanel(lines: List<Pair<String, Color>>, modifier: Modifier = Modifier) {
-    Column(modifier.background(HudColors.Panel, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 5.dp)) {
+    val look = LocalSurveyLook.current
+    Column(modifier.background(if (look == SurveyLook.Classic) HudColors.Panel else look.panel, RoundedCornerShape(look.corners.dp)).padding(horizontal = 8.dp, vertical = 5.dp)) {
         lines.forEach { (t, col) -> Text(t, color = col, fontSize = 12.sp, lineHeight = 15.sp, fontFamily = FontFamily.Monospace, softWrap = true) }
     }
 }
@@ -840,35 +853,50 @@ private fun QuickToggles(
     onFlash: () -> Unit, onTimer: () -> Unit, onGrid: () -> Unit, onTorch: () -> Unit, onFreeze: () -> Unit, onPro: () -> Unit, onNote: () -> Unit,
     moreOpen: Boolean, onMore: () -> Unit, markerActive: Boolean, calibrating: Boolean, onCalibrate: () -> Unit, onTest: () -> Unit, onTracks: () -> Unit = {}, onMap: () -> Unit = {},
 ) {
-    // The four chips used on nearly every shot stay on the main row; the rest sit under "More". "More" lights up when something
+    // Field actions stay on the main row; the rest sit under "More". "More" lights up when something
     // hidden is switched on, so a hidden torch or timer is never a surprise.
     val hiddenOn = orbitActive || s.nightMode || s.flash != FlashSetting.OFF || torch || s.timerSeconds > 0 || s.showGrid || frozen
     val primary: @Composable () -> Unit = {
-        Chip("Tags", active = tagsActive, onClick = onTags)
-        Chip(if (voiceActive) "■ Stop" else "Voice", active = voiceActive, warn = voiceActive, onClick = onVoice)
-        Chip("PRO", active = proOpen, onClick = onPro)
-        Chip("Video", active = videoMode, onClick = onVideo)
-        Chip(if (moreOpen) "More ▴" else "More", active = hiddenOn || moreOpen, onClick = onMore)
+        SurveyAction(FscRes.drawable.fsc_map, "Map", onClick = onMap)
+        SurveyAction(FscRes.drawable.fsc_tags, "Tags", tagsActive, onClick = onTags)
+        SurveyAction(if (voiceActive) FscRes.drawable.fsc_stop else FscRes.drawable.fsc_voice,
+            if (voiceActive) "Stop" else "Voice", voiceActive, voiceActive,
+            description = if (voiceActive) "Recording voice note" else null, onClick = onVoice)
+        SurveyAction(FscRes.drawable.fsc_pro, "PRO", proOpen, onClick = onPro)
+        SurveyAction(FscRes.drawable.fsc_video, "Video", videoMode, onClick = onVideo)
+        SurveyAction(if (moreOpen) FscRes.drawable.fsc_down else FscRes.drawable.fsc_more,
+            "More", hiddenOn || moreOpen, description = when {
+                moreOpen -> "Expanded"
+                hiddenOn -> "Collapsed, additional settings active"
+                else -> "Collapsed"
+            }, onClick = onMore)
     }
     val secondary: @Composable () -> Unit = {
-        Chip("Orbit", active = orbitActive, onClick = onOrbit)
-        Chip("Pins", onClick = onPins)
-        Chip("Night", active = s.nightMode, onClick = onNight)
-        if (hasFlash) Chip("Flash ${s.flash.label.lowercase()}", active = s.flash != FlashSetting.OFF, onClick = onFlash)
-        if (hasFlash) Chip("Torch", active = torch, onClick = onTorch)
-        Chip(if (s.timerSeconds == 0) "Timer" else "${s.timerSeconds}s", active = s.timerSeconds > 0, onClick = onTimer)
-        Chip("Grid", active = s.showGrid, onClick = onGrid)
-        Chip("Freeze", active = frozen, onClick = onFreeze)
-        Chip("Note", onClick = onNote)
-        if (markerActive) Chip(if (calibrating) "Calibrating…" else "Calibrate", active = calibrating, onClick = onCalibrate)
-        Chip("Map", onClick = onMap)
-        Chip("Tracks", onClick = onTracks)
-        Chip("Test", onClick = onTest)
+        SurveyToolGrid(buildList {
+            add(SurveyTool(FscRes.drawable.fsc_track, "Tracks", onClick = onTracks))
+            add(SurveyTool(FscRes.drawable.fsc_pin, "Pins", onClick = onPins))
+            add(SurveyTool(FscRes.drawable.fsc_orbit, "Orbit", orbitActive, onOrbit))
+            add(SurveyTool(FscRes.drawable.fsc_night, "Night", s.nightMode, onNight))
+            add(SurveyTool(FscRes.drawable.fsc_grid, "Grid", s.showGrid, onGrid))
+            add(SurveyTool(FscRes.drawable.fsc_freeze, "Freeze", frozen, onFreeze))
+            add(SurveyTool(FscRes.drawable.fsc_timer, if (s.timerSeconds == 0) "Timer" else "${s.timerSeconds}s", s.timerSeconds > 0, onTimer))
+            if (hasFlash) {
+                add(SurveyTool(FscRes.drawable.fsc_flash, "Flash ${s.flash.label.lowercase()}", s.flash != FlashSetting.OFF, onFlash))
+                add(SurveyTool(FscRes.drawable.fsc_torch, "Torch", torch, onTorch))
+            }
+            add(SurveyTool(FscRes.drawable.fsc_note, "Note", onClick = onNote))
+            if (markerActive) add(SurveyTool(FscRes.drawable.fsc_calibrate, if (calibrating) "Calibrating…" else "Calibrate", calibrating, onCalibrate))
+            add(SurveyTool(FscRes.drawable.fsc_quality, "Test", onClick = onTest))
+        })
     }
-    if (vertical) Column(horizontalAlignment = Alignment.CenterHorizontally) { primary(); if (moreOpen) secondary() }
-    else Column {
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.Center) { primary() }
-        if (moreOpen) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.Center) { secondary() }
+    // More stays next to the shutter: the grid and display picker open above the primary row.
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        if (moreOpen) {
+            secondary()
+            SurveyLookPicker()
+        }
+        if (vertical) Column(horizontalAlignment = Alignment.CenterHorizontally) { primary() }
+        else Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.Center) { primary() }
     }
 }
 
@@ -881,12 +909,12 @@ private fun ShutterButton(enabled: Boolean, busy: Boolean, video: Boolean, recor
         video && night -> Color.Black
         video -> Color(0xFFE53935)
         night -> Color(0xFF6A1010)
-        else -> Color.White
+        else -> LocalSurveyLook.current.key
     }
     val desc = when { video && recording -> "Stop recording"; video -> "Start video"; else -> "Take photo" }
     val glyphShape = video && night
     Box(Modifier.semantics { role = Role.Button; contentDescription = desc; if (busy) stateDescription = "Saving"; if (!enabled) disabled() }
-        .size(78.dp).border(4.dp, HudColors.Control, CircleShape).padding(if (recording && !glyphShape) 20.dp else 7.dp)
+        .size(78.dp).border(4.dp, if (night || video || LocalSurveyLook.current == SurveyLook.Classic) HudColors.Control else LocalSurveyLook.current.highlight, CircleShape).padding(if (recording && !glyphShape) 20.dp else 7.dp)
         .clip(if (recording && !glyphShape) RoundedCornerShape(6.dp) else CircleShape)
         .background(fill).clickable(enabled = enabled, onClick = onClick), contentAlignment = Alignment.Center) {
         when {

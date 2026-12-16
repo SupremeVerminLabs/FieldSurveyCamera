@@ -1,5 +1,11 @@
 package com.fieldsurvey.app.ui
 
+import com.fieldsurvey.app.R as FscRes
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import android.graphics.Paint
 import android.graphics.PointF
 import android.os.SystemClock
@@ -342,6 +348,7 @@ fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenP
         markerPts.map { Label(it.name, it.lat, it.lon, 0xFFFF8A80.toInt()) } + vec + (if (baseOn) baseLabels else emptyList()) + detailLabels
     }
 
+    SurveyLookProvider {
     Box(Modifier.fillMaxSize().background(Color(0xFF1E2328))) {
         AndroidView({ mapView }, Modifier.fillMaxSize().testTag("map_view"))
         if (mapReady) Box(Modifier.size(1.dp).testTag("map_ready"))
@@ -378,12 +385,12 @@ fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenP
 
         // top bar
         Column(Modifier.align(Alignment.TopStart).fillMaxWidth().safeDrawingPadding().padding(6.dp)) {
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color(0xCC101418)), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onBack) { Text("‹") }
-                ProjectPicker(snap.records.mapNotNull { it.user.project }.distinct().sorted(), cfg.project) { p -> c.mapLayers.update { it.copy(project = p) } }
-                Spacer(Modifier.weight(1f))
-                TextButton({ searchOpen = !searchOpen }) { Text("Search") }
-                TextButton({ layersOpen = !layersOpen }, modifier = Modifier.testTag("map_layers")) { Text("Layers") }
+            val look = LocalSurveyLook.current
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(look.corners.dp)).background(look.panel), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack) { Icon(painterResource(FscRes.drawable.fsc_back), "Back", tint = look.onPanel) }
+                Box(Modifier.weight(1f)) { ProjectPicker(snap.records.mapNotNull { it.user.project }.distinct().sorted(), cfg.project) { p -> c.mapLayers.update { it.copy(project = p) } } }
+                IconButton({ searchOpen = !searchOpen }) { Icon(painterResource(FscRes.drawable.fsc_search), "Search", tint = if (searchOpen) look.highlight else look.onPanel) }
+                IconButton({ layersOpen = !layersOpen }, modifier = Modifier.testTag("map_layers")) { Icon(painterResource(FscRes.drawable.fsc_layers), "Layers", tint = look.onPanel) }
             }
             if (searchOpen) SearchBox(c, photos, markerPts, datasets) { name, lat, lon, kind, id ->
                 searchOpen = false; follow = FollowMode.FREE
@@ -397,12 +404,13 @@ fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenP
 
         // right-hand tools
         Column(Modifier.align(Alignment.CenterEnd).padding(end = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            MapButton(when (follow) { FollowMode.FREE -> "◎"; FollowMode.FOLLOW -> "◉"; FollowMode.HEADING -> "➤" }, follow != FollowMode.FREE) {
+            MapButton(when (follow) { FollowMode.FREE -> FscRes.drawable.fsc_center; FollowMode.FOLLOW -> FscRes.drawable.fsc_follow; FollowMode.HEADING -> FscRes.drawable.fsc_heading }, follow != FollowMode.FREE,
+                label = "Map follow mode: " + follow.label) {
                 follow = FollowMode.values()[(follow.ordinal + 1) % FollowMode.values().size]
                 if (follow == FollowMode.FOLLOW) map?.let { m -> m.easeCamera(CameraUpdateFactory.bearingTo(0.0), 300) }
             }
-            MapButton("N", false) { map?.easeCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().bearing(0.0).tilt(0.0).build()), 300); if (follow == FollowMode.HEADING) follow = FollowMode.FOLLOW }
-            MapButton("📍", false) {
+            MapButton(FscRes.drawable.fsc_north, false, label = "Point the map north") { map?.easeCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().bearing(0.0).tilt(0.0).build()), 300); if (follow == FollowMode.HEADING) follow = FollowMode.FOLLOW }
+            MapButton(FscRes.drawable.fsc_pin, false, label = "Add a marker at the map centre") {
                 val ce = map?.cameraPosition?.target ?: return@MapButton
                 scope.launch {
                     val alt = withContext(Dispatchers.Default) { c.datasets.terrain().sample(ce.latitude, ce.longitude)?.elevationM }
@@ -410,9 +418,9 @@ fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenP
                     status = "Added \"${mk.name}\" at the map centre" + (alt?.let { " (ground ${fmtElev(it, units)} from terrain)" } ?: "")
                 }
             }
-            MapButton("📏", tool == MapTool.MEASURE) { tool = if (tool == MapTool.MEASURE) MapTool.NONE else MapTool.MEASURE; measure = emptyList(); profilePts = emptyList(); panelOpen = true }
-            MapButton("⛰", tool == MapTool.PROFILE) { tool = if (tool == MapTool.PROFILE) MapTool.NONE else MapTool.PROFILE; measure = emptyList(); profilePts = emptyList(); panelOpen = true }
-            MapButton("⤢", false) {
+            MapButton(FscRes.drawable.fsc_measure, tool == MapTool.MEASURE, label = "Measure distance") { tool = if (tool == MapTool.MEASURE) MapTool.NONE else MapTool.MEASURE; measure = emptyList(); profilePts = emptyList(); panelOpen = true }
+            MapButton(FscRes.drawable.fsc_profile, tool == MapTool.PROFILE, label = "Elevation profile") { tool = if (tool == MapTool.PROFILE) MapTool.NONE else MapTool.PROFILE; measure = emptyList(); profilePts = emptyList(); panelOpen = true }
+            MapButton(FscRes.drawable.fsc_fit, false, label = "Zoom to this survey") {
                 val m = map ?: return@MapButton
                 val pts = photos.map { it.lat to it.lon } + estPoints.map { it.lat to it.lon } + (if (cfg.project == null) markerPts.map { it.lat to it.lon } else emptyList())
                 if (pts.isEmpty()) status = "Nothing to zoom to in ${cfg.project ?: "this survey"} yet" else { follow = FollowMode.FREE; zoomTo(m, pts, density) }
@@ -421,10 +429,18 @@ fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenP
 
         // bottom: record + camera + info panel
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().safeDrawingPadding()) {
-            Row(Modifier.padding(6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                MapButton(when (rec.status) { RecStatus.RECORDING -> "● REC"; RecStatus.PAUSED -> "❚❚"; else -> "● Track" }, rec.status != RecStatus.IDLE, wide = true, onClick = onTracks)
-                MapButton("📷 Camera", false, wide = true, onClick = onCamera)
-                MapButton(if (panelOpen) "▼" else "▲", false) { panelOpen = !panelOpen }
+            Row(Modifier.padding(6.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                MapButton(when (rec.status) {
+                    RecStatus.RECORDING -> FscRes.drawable.fsc_record
+                    RecStatus.PAUSED -> FscRes.drawable.fsc_pause
+                    else -> FscRes.drawable.fsc_track
+                }, rec.status != RecStatus.IDLE, text = when (rec.status) {
+                    RecStatus.RECORDING -> "REC"
+                    RecStatus.PAUSED -> "Paused"
+                    else -> "Track"
+                }, onClick = onTracks)
+                MapButton(FscRes.drawable.fsc_camera, false, text = "Camera", onClick = onCamera)
+                MapButton(if (panelOpen) FscRes.drawable.fsc_down else FscRes.drawable.fsc_up, false, label = if (panelOpen) "Hide info panel" else "Show info panel") { panelOpen = !panelOpen }
             }
             if (panelOpen) InfoPanel(c, centre, centreElev, heading, headingSigma, units, settings.coordinateMode, selection, tool, measure, profile, status,
                 onOpenPhoto = onOpenPhoto, onUndo = { if (tool == MapTool.MEASURE) measure = measure.dropLast(1) else profilePts = emptyList() },
@@ -433,6 +449,7 @@ fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenP
 
         if (layersOpen) LayerSheet(c, cfg, datasets, onClose = { layersOpen = false }, onOfflineData = onOfflineData)
     }
+    } // SurveyLookProvider
 }
 
 private fun zoomTo(m: MapLibreMap, pts: List<Pair<Double, Double>>, density: Float) {
@@ -443,10 +460,24 @@ private fun zoomTo(m: MapLibreMap, pts: List<Pair<Double, Double>>, density: Flo
 }
 
 @Composable
-private fun MapButton(text: String, active: Boolean, wide: Boolean = false, onClick: () -> Unit) {
-    Box(Modifier.then(if (wide) Modifier.height(44.dp) else Modifier.size(44.dp)).clip(RoundedCornerShape(12.dp))
-        .background(if (active) Color(0xFF00B0FF) else Color(0xCC101418)).clickable(onClick = onClick).padding(horizontal = if (wide) 12.dp else 0.dp),
-        contentAlignment = Alignment.Center) { Text(text, color = if (active) Color.Black else Color.White, fontSize = 15.sp) }
+private fun MapButton(drawable: Int, active: Boolean, text: String? = null, label: String? = null, onClick: () -> Unit) {
+    val look = LocalSurveyLook.current
+    val shape = RoundedCornerShape(look.corners.dp)
+    val activeFill = if (look == SurveyLook.Classic && !HudColors.night) Color(0xFF00B0FF) else look.highlight
+    val tint = if (active) Color.Black else look.onPanel
+    Row(Modifier.then(if (text != null) Modifier.heightIn(min = 48.dp) else Modifier.size(48.dp))
+        .clip(shape).background(if (active) activeFill else look.panel)
+        .clickable(role = Role.Button, onClick = onClick)
+        .semantics(mergeDescendants = true) {
+            label?.let { contentDescription = it }
+            if (active) stateDescription = "On"
+        }
+        .padding(horizontal = if (text == null) 0.dp else 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically) {
+        Icon(painterResource(drawable), null, Modifier.size(22.dp), tint = tint)
+        if (text != null) Text(text, color = tint, fontSize = 15.sp)
+    }
 }
 
 @Composable
@@ -483,7 +514,10 @@ private fun niceNumber(max: Double): Double {
 private fun ProjectPicker(projects: List<String>, current: String?, onPick: (String?) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        TextButton({ open = true }) { Text("Project: ${current ?: "all"} ▾", maxLines = 1) }
+        TextButton({ open = true }) {
+            Text(current ?: "All projects", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            Icon(painterResource(FscRes.drawable.fsc_down), "Choose project", Modifier.size(18.dp))
+        }
         DropdownMenu(open, { open = false }) {
             DropdownMenuItem({ Text("All projects") }, { onPick(null); open = false })
             projects.forEach { p -> DropdownMenuItem({ Text(p) }, { onPick(p); open = false }) }
