@@ -664,8 +664,18 @@ private fun LayerSheet(c: AppContainer, cfg: com.fieldsurvey.app.map.MapConfig, 
                 TextButton(onClose) { Text("Done") }
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("streets" to "Street map", "satellite" to "Satellite (online)", "topo" to "Topo map (online)", "lidar" to "Lidar (online)", "imagery" to "Imported imagery", "hillshade" to "Hillshade", "terrain" to "Terrain", "combined" to "Combined").forEach { (k, l) ->
+                AssistChip({ c.mapLayers.solo(MapLayerStore.LIDAR) }, { Text("Lidar only") }, Modifier.testTag("layer_lidar_only"))
+                listOf("streets" to "Street map", "satellite" to "Satellite (online)", "topo" to "Topo map (online)", "lidar" to "Lidar on top (online)", "imagery" to "Imported imagery", "hillshade" to "Hillshade", "terrain" to "Terrain", "combined" to "Combined").forEach { (k, l) ->
                     AssistChip({ c.mapLayers.quick(k) }, { Text(l) })
+                }
+            }
+            val soloBefore by c.mapLayers.soloBefore.collectAsStateWithLifecycle()
+            soloBefore?.let { before ->
+                val on = cfg.layers.filter { it.visible }
+                val soloName = if (on.size == 1) "Showing only " + MapLayerStore.label(on[0].id, datasets).substringBefore(" (") else "Layers changed since showing one on its own"
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(HudColors.OnPanel.copy(alpha = 0.13f)).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(soloName, color = HudColors.Info, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    TextButton({ c.mapLayers.restoreSolo() }, Modifier.testTag("layer_solo_back")) { Text(before.count { it.value }.let { n -> if (n == 1) "Back to my 1 layer" else "Back to my $n layers" }) }
                 }
             }
             if (cfg.layers.any { it.id == MapLayerStore.LIDAR && it.visible })
@@ -714,7 +724,8 @@ private fun LayerSheet(c: AppContainer, cfg: com.fieldsurvey.app.map.MapConfig, 
                                 Slider(op, { op = it }, Modifier.weight(1f), valueRange = 0f..1f, onValueChangeFinished = { c.mapLayers.set(l.id, opacity = op) })
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Draw order", color = HudColors.Muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                                TextButton({ c.mapLayers.solo(l.id) }) { Text("Show only this") }
+                                Spacer(Modifier.weight(1f))
                                 TextButton({ c.mapLayers.move(l.id, up = true) }) { Text("▲ Up") }
                                 TextButton({ c.mapLayers.move(l.id, up = false) }) { Text("▼ Down") }
                             }

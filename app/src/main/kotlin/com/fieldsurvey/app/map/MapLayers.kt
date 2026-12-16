@@ -118,6 +118,29 @@ class MapLayerStore(context: Context) {
         if (i < 0 || j < 0 || j >= l.size) c else { java.util.Collections.swap(l, i, j); c.copy(layers = l) }
     }
 
+    private var soloOpacity: Map<String, Float> = emptyMap()
+    private val _soloBefore = MutableStateFlow<Map<String, Boolean>?>(null)
+    /** Which layers were on before one was shown on its own (null when nothing is shown on its own). Kept until the app closes. */
+    val soloBefore: StateFlow<Map<String, Boolean>?> = _soloBefore
+
+    /** Shows only this layer, fully opaque, and remembers what was on (and each layer's opacity) so [restoreSolo] can put it back. */
+    fun solo(id: String) = update { c ->
+        val vis = c.layers.associate { it.id to it.visible }
+        if (_soloBefore.value == null) { _soloBefore.value = vis; soloOpacity = c.layers.associate { it.id to it.opacity } }   // a second solo still goes back to the set before the first
+        val only = com.fieldsurvey.core.LayerSolo.only(vis, id)
+        c.copy(layers = c.layers.map { s -> if (s.id == id) s.copy(visible = true, opacity = 1f) else s.copy(visible = only[s.id] ?: s.visible) })
+    }
+
+    /** Puts back the layers that were on before [solo]. */
+    fun restoreSolo() {
+        val before = _soloBefore.value ?: return
+        update { c ->
+            val back = com.fieldsurvey.core.LayerSolo.restore(c.layers.associate { it.id to it.visible }, before)
+            c.copy(layers = c.layers.map { s -> s.copy(visible = back[s.id] ?: s.visible, opacity = soloOpacity[s.id] ?: s.opacity) })
+        }
+        _soloBefore.value = null
+    }
+
     /** Quick presets: which raster layers are on. Vector and survey layers are left as they are. */
     fun quick(mode: String) = update { c -> c.copy(layers = c.layers.map { s ->
         val img = s.id.startsWith("img:"); val ter = s.id.removePrefix("ter:")
