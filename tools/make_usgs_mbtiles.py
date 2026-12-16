@@ -11,7 +11,7 @@ import argparse, math, os, sqlite3, sys, time, urllib.request, urllib.error
 from concurrent.futures import ThreadPoolExecutor
 
 BASE = "https://basemap.nationalmap.gov/arcgis/rest/services"
-SERVICES = {"topo": "USGSTopo", "imagery": "USGSImageryTopo"}
+SERVICES = {"topo": "USGSTopo", "imagery": "USGSImageryOnly"}  # USGSImageryTopo was retired by USGS on 2026-11-16
 MAX_ZOOM = 16  # the service has no real data beyond this
 
 def tile_x(lon, z): return int((lon + 180.0) / 360.0 * (1 << z))

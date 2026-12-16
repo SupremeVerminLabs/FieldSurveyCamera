@@ -79,7 +79,7 @@ object SurveyPdfMaps {
 
         /** A tile of one source at z/x/y, or null when that source has nothing there. */
         private fun usgs(z: Int, x: Int, y: Int): Bitmap? = cached("usgs/$z/$x/$y") {
-            val req = Request.Builder().url("${LocalTileServer.ONLINE_BASE}/USGSImageryTopo/MapServer/tile/$z/$y/$x").cacheControl(CacheControl.FORCE_CACHE).build()
+            val req = Request.Builder().url("${LocalTileServer.ONLINE_BASE}/${LocalTileServer.USGS_IMAGERY}/MapServer/tile/$z/$y/$x").cacheControl(CacheControl.FORCE_CACHE).build()
             runCatching { c.tileServer.client.newCall(req).execute().use { r -> if (r.isSuccessful) decode(r.body?.bytes()) else null } }.getOrNull()
         }
 

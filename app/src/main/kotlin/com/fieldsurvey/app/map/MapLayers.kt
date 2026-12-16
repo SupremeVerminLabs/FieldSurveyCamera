@@ -32,7 +32,7 @@ class MapLayerStore(context: Context) {
             id == "base:usa" -> "Basic USA map (states, lakes, cities)"
             id == "base:detail" -> "Major roads and mountain peaks"
             id == "online:topo" -> "Online topo map (USGS, US only; needs signal)"
-            id == "online:imagery" -> "Online satellite imagery with roads (USGS, US only; needs signal)"
+            id == "online:imagery" -> "Online satellite imagery (USGS, US only; needs signal)"
             id.startsWith("ter:") -> runCatching { TerrainStyle.valueOf(id.removePrefix("ter:")).label }.getOrDefault(id)
             id.startsWith("img:") || id.startsWith("vec:") -> datasets.firstOrNull { it.id == id.substring(4) }?.name ?: id
             else -> when (id) { "srv:tracks" -> "GPS tracks"; "srv:cones" -> "Photo view cones (estimated viewing geometry)"; "srv:photos" -> "Photo positions"; "srv:targets" -> "Estimated targets and points"; "srv:recon" -> "Reconciled positions (estimated from several photos)"; "srv:markers" -> "Markers"; else -> id }

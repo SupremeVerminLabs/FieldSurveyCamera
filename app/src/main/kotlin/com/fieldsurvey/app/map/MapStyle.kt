@@ -60,9 +60,9 @@ object MapStyle {
                 }
                 id == "online:topo" || id == "online:imagery" -> {
                     // live USGS National Map tiles (public domain). If the phone has no signal the tiles simply fail and the built-in map below shows through.
-                    val svc = if (id == "online:topo") "USGSTopo" else "USGSImageryTopo"
+                    val svc = if (id == "online:topo") LocalTileServer.USGS_TOPO else LocalTileServer.USGS_IMAGERY
                     sources.put("s-$id", JSONObject().put("type", "raster").put("tiles", JSONArray().put("${LocalTileServer.ONLINE_BASE}/$svc/MapServer/tile/{z}/{y}/{x}")).put("tileSize", 256)
-                        .put("minzoom", 0).put("maxzoom", 16).put("attribution", "USGS The National Map (public domain)"))
+                        .put("minzoom", 0).put("maxzoom", 16).put("attribution", if (id == "online:topo") "USGS The National Map (public domain)" else "USDA, USGS The National Map: Orthoimagery (public domain)"))
                     layers.put(JSONObject().put("id", id).put("type", "raster").put("source", "s-$id").put("layout", vis(st.visible)).put("paint", JSONObject().put("raster-opacity", op)))
                 }
                 id.startsWith("img:") -> {

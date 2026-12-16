@@ -112,7 +112,7 @@ fun MeasurablePhoto(bitmap: Bitmap, record: CaptureRecord, mode: MeasureMode, ta
     LaunchedEffect(taps.size) { selected = (taps.size - 1).coerceAtLeast(0) }     // the arrows start on the newest pin
     Column {
     Box(Modifier.fillMaxWidth().heightIn(max = 460.dp).aspectRatio(aspect, matchHeightConstraintsFirst = true)) {
-        Image(image, record.originalFilename, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+        Image(image, record.originalFilename, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize(), colorFilter = HudColors.PhotoFilter)
         Canvas(Modifier.fillMaxSize().pointerInput(mode) {
             if (mode != MeasureMode.OFF) awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
@@ -173,7 +173,7 @@ private fun DrawScope.drawLoupe(image: androidx.compose.ui.graphics.ImageBitmap,
     clipPath(circle) {
         drawRect(Color.Black, Offset(cx - r, cy - r), androidx.compose.ui.geometry.Size(2 * r, 2 * r))
         drawImage(image, IntOffset((bx - srcW / 2).roundToInt(), (by - srcH / 2).roundToInt()), IntSize(srcW.roundToInt().coerceAtLeast(1), srcH.roundToInt().coerceAtLeast(1)),
-            IntOffset((cx - r).roundToInt(), (cy - r).roundToInt()), IntSize((2 * r).roundToInt(), (2 * r).roundToInt()))
+            IntOffset((cx - r).roundToInt(), (cy - r).roundToInt()), IntSize((2 * r).roundToInt(), (2 * r).roundToInt()), colorFilter = HudColors.PhotoFilter)
     }
     drawCircle(Color.Black, r + 2f, Offset(cx, cy), style = Stroke(5f)); drawCircle(Color.White, r, Offset(cx, cy), style = Stroke(3f))
     drawLine(HudColors.Accent, Offset(cx - 22f, cy), Offset(cx + 22f, cy), 2f); drawLine(HudColors.Accent, Offset(cx, cy - 22f), Offset(cx, cy + 22f), 2f)
