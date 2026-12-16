@@ -122,3 +122,4 @@ Cause: a restart of the map style build (layers or data changed while it ran, or
 - The cover's site plan is a sketch of relative positions (no basemap), drawn from each photo's recorded GPS position with the scale bar it implies. GPS error is not drawn.
 - Not checked on a phone or printed yet.
 
+- **Survey displays (Camping, Engineering) are a first pass.** What exists: colours, corners, icon buttons, the display picker, a compact compass (Camping) and an azimuth/tilt/roll block (Engineering) under the heading tape. Not built yet (design pictures only): the paper-coloured elevation and position strip, the distinct title blocks, calibrated reticles, a themed photo card, survey log, report preview and landscape corner readout. The instruments show the same live readings as Classic and do not change sensor accuracy. Nothing here has been tried on a phone.
