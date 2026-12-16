@@ -65,6 +65,8 @@ class OfflineStreetMapTest {
             container.mapLayers.quick("satellite"); compose.waitForIdle(); Thread.sleep(10_000); shot("street_map_satellite_online")
             container.mapLayers.quick("streets"); compose.waitForIdle(); Thread.sleep(3_000)
         }
+        // did the map itself ask for label glyphs? (fetched glyphs are kept on the phone)
+        android.util.Log.i("FscStreetTest", "glyphs kept after map view: " + (container.streetMap.savedFont(com.fieldsurvey.app.map.OsmStyle.FONT, "0-255")?.size ?: "none"))
 
         // save a small area around the town (a few hundred map pieces) and wait for it
         val sm = container.streetMap
