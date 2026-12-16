@@ -144,6 +144,8 @@ jobs:
             ./gradlew :app:connectedDebugAndroidTest --no-daemon --stacktrace
             mkdir -p shots
             for f in $(adb shell ls /data/local/tmp/ | tr -d '\r' | grep '^fsc_'); do adb pull /data/local/tmp/$f shots/; done
+            adb logcat -d | grep -E 'Mbgl-[A-Z]' | grep -v HttpRequest | tail -n 40 || true
+            adb logcat -d | grep FscStreetTest || true
 
       # Small JPEG copies of the screenshots, printed into the log (base64) so they can be reviewed without artifact access.
       - name: Screenshots
