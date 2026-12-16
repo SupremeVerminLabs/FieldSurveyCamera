@@ -169,7 +169,7 @@ fun PreviewGraphics(
     /** Field of view of the frame as displayed: (horizontal, vertical) on screen. */
     screenFov: Pair<Double, Double>?,
     elevation: Double?, roll: Double?,
-    showGrid: Boolean, showHorizon: Boolean, reticle: ReticleStyle,
+    showGrid: Boolean, showHorizon: Boolean, reticle: ReticleStyle, look: SurveyLook = SurveyLook.Classic,
     /** Pitch ladder reaches ±[ladderRangeDeg] (marks every 5°, labels every 10°). */
     ladderRangeDeg: Int = 20,
     focusPoint: Offset?, focusLocked: Boolean,
@@ -277,6 +277,31 @@ fun PreviewGraphics(
                 }
             }
             ReticleStyle.NONE -> Unit
+        }
+        // Display styling around the same centre point. Decoration only: the ticks and brackets carry no angular units.
+        if (reticle != ReticleStyle.NONE && look != SurveyLook.Classic) {
+            val s0 = min(r.width, r.height) * 0.045f
+            val deco = rc.copy(alpha = 0.9f)
+            if (look == SurveyLook.Engineering) {
+                val tick = 3.dp.toPx(); val step = s0 * 0.5f
+                for (k in 1..5) {
+                    val d = k * step
+                    drawLine(deco, Offset(cx + d, cy - tick), Offset(cx + d, cy + tick), 1.dp.toPx()); drawLine(deco, Offset(cx - d, cy - tick), Offset(cx - d, cy + tick), 1.dp.toPx())
+                    drawLine(deco, Offset(cx - tick, cy + d), Offset(cx + tick, cy + d), 1.dp.toPx()); drawLine(deco, Offset(cx - tick, cy - d), Offset(cx + tick, cy - d), 1.dp.toPx())
+                }
+                val b = s0 * 2.9f; val l = s0 * 0.7f; val sw = 2.dp.toPx()
+                for (sx in listOf(-1f, 1f)) for (sy in listOf(-1f, 1f)) {
+                    drawLine(deco, Offset(cx + sx * b, cy + sy * b), Offset(cx + sx * (b - l), cy + sy * b), sw)
+                    drawLine(deco, Offset(cx + sx * b, cy + sy * b), Offset(cx + sx * b, cy + sy * (b - l)), sw)
+                }
+            } else {
+                drawCircle(deco, s0 * 0.8f, Offset(cx, cy), style = Stroke(1.5.dp.toPx()))
+                for (a in 0 until 4) {
+                    val ang = Math.toRadians(a * 90.0)
+                    val dx = kotlin.math.sin(ang).toFloat(); val dy = -kotlin.math.cos(ang).toFloat()
+                    drawLine(deco, Offset(cx + dx * s0 * 0.8f, cy + dy * s0 * 0.8f), Offset(cx + dx * s0 * 1.05f, cy + dy * s0 * 1.05f), 1.5.dp.toPx())
+                }
+            }
         }
 
         // skyline (solid) and Sun path (dashed), with their labelled dots
