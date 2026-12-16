@@ -111,7 +111,9 @@ import kotlin.math.roundToInt
 /** Test-only switch (see the pose loop). Always false in the shipped app. */
 object UiTestHooks { @Volatile var calmPoseLoop = false
     /** Map opens here (latitude, longitude, zoom) without following GPS. */
-    @Volatile var mapStart: Triple<Double, Double, Double>? = null }
+    @Volatile var mapStart: Triple<Double, Double, Double>? = null
+    /** The open map, for tests that inspect what it drew. */
+    @Volatile var map: org.maplibre.android.maps.MapLibreMap? = null }
 
 private data class PinTarget(val label: String, val bearingDeg: Double, val elevationDeg: Double, val noHeight: Boolean, val active: Boolean)
 /** The Repeat Photo reference's centre direction, in whichever of true/magnetic bearing the reference has. */

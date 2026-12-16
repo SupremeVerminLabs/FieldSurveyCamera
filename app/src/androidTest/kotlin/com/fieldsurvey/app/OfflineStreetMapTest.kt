@@ -48,6 +48,22 @@ class OfflineStreetMapTest {
         }
     }
 
+    /** Logs what the map has for the street map's names: the layers, their features in the tiles, and what was drawn. */
+    private fun describeLabels() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val m = UiTestHooks.map ?: run { android.util.Log.i("FscStreetTest", "no map"); return@runOnMainSync }
+            val st = m.style ?: run { android.util.Log.i("FscStreetTest", "no style"); return@runOnMainSync }
+            val ids = st.layers.map { it.id }
+            android.util.Log.i("FscStreetTest", "layers ${ids.size}, osm symbol layers: " + st.layers.filterIsInstance<org.maplibre.android.style.layers.SymbolLayer>().joinToString { it.id + "(" + it.visibility.value + ", font " + it.textFont.value?.joinToString() + ", " + it.textFont.expression + ")" })
+            val src = st.getSource(com.fieldsurvey.app.map.OsmStyle.SOURCE) as? org.maplibre.android.style.sources.VectorSource
+            for (sl in listOf("place", "transportation_name", "transportation", "building")) android.util.Log.i("FscStreetTest", "tile features in $sl: " + (src?.querySourceFeatures(arrayOf(sl), null)?.size ?: -1))
+            val w = m.width; val h = m.height
+            val rect = android.graphics.RectF(0f, 0f, w, h)
+            for (l in listOf("osm-place", "osm-road-name", "osm-building", "osm-road-minor")) android.util.Log.i("FscStreetTest", "drawn in $l: " + runCatching { m.queryRenderedFeatures(rect, l).size }.getOrElse { "error " + it.message })
+            android.util.Log.i("FscStreetTest", "zoom " + m.cameraPosition.zoom)
+        }
+    }
+
     @After fun restore() {
         LocalTileServer.testOffline = false; UiTestHooks.mapStart = null
         container.settings.update { it.copy(nightMode = false) }
@@ -62,6 +78,7 @@ class OfflineStreetMapTest {
 
         openMap {
             Thread.sleep(10_000); shot("street_map_online")
+            describeLabels()
             container.mapLayers.quick("satellite"); compose.waitForIdle(); Thread.sleep(10_000); shot("street_map_satellite_online")
             container.mapLayers.quick("streets"); compose.waitForIdle(); Thread.sleep(3_000)
         }

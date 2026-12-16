@@ -208,7 +208,7 @@ fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenP
 
     LaunchedEffect(mapView) {
         mapView.getMapAsync { m ->
-            map = m
+            map = m; UiTestHooks.map = m
             m.uiSettings.isCompassEnabled = true
             m.uiSettings.isLogoEnabled = false
             m.uiSettings.isAttributionEnabled = true
