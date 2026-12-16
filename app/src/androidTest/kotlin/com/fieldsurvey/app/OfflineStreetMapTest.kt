@@ -119,7 +119,7 @@ class OfflineStreetMapTest {
             InstrumentationRegistry.getInstrumentation().runOnMainSync {
                 val m = UiTestHooks.map ?: return@runOnMainSync; val st = m.style ?: return@runOnMainSync
                 val c = m.cameraPosition.target ?: return@runOnMainSync
-                st.addSource(org.maplibre.android.style.sources.GeoJsonSource("fsc-test-label", org.maplibre.geojson.Point.fromLngLat(c.longitude, c.latitude)))
+                st.addSource(org.maplibre.android.style.sources.GeoJsonSource("fsc-test-label", """{"type":"Point","coordinates":[${c.longitude},${c.latitude}]}"""))
                 st.addLayer(org.maplibre.android.style.layers.SymbolLayer("fsc-test-label", "fsc-test-label").withProperties(
                     org.maplibre.android.style.layers.PropertyFactory.textField("LABEL TEST"),
                     org.maplibre.android.style.layers.PropertyFactory.textFont(arrayOf(com.fieldsurvey.app.map.OsmStyle.FONT)),
