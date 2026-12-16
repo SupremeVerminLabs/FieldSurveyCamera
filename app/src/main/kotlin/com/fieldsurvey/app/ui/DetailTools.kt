@@ -133,7 +133,7 @@ fun MeasurablePhoto(bitmap: Bitmap, record: CaptureRecord, mode: MeasureMode, ta
             fun pos(p: ImagePoint) = Offset(((p.u + 1) / 2 * size.width).toFloat(), ((1 - p.v) / 2 * size.height).toFloat())
             record.points.forEach { pt ->
                 val u = pt.pixelU; val v = pt.pixelV
-                if (u != null && v != null) { val o = pos(ImagePoint(u, v)); drawCircle(Color(0xFF8BE0A0), 10f, o, style = Stroke(3f)); label(pt.label ?: "point", o.x + 14f, o.y - 10f, Color(0xFF8BE0A0)) }
+                if (u != null && v != null) { val o = pos(ImagePoint(u, v)); drawCircle(HudColors.Good, 10f, o, style = Stroke(3f)); label(pt.label ?: "point", o.x + 14f, o.y - 10f, HudColors.Good) }
             }
             taps.forEachIndexed { i, p ->
                 val o = pos(p); val hot = mode != MeasureMode.OFF && i == selected.coerceIn(0, taps.size - 1)
@@ -175,7 +175,7 @@ private fun DrawScope.drawLoupe(image: androidx.compose.ui.graphics.ImageBitmap,
         drawImage(image, IntOffset((bx - srcW / 2).roundToInt(), (by - srcH / 2).roundToInt()), IntSize(srcW.roundToInt().coerceAtLeast(1), srcH.roundToInt().coerceAtLeast(1)),
             IntOffset((cx - r).roundToInt(), (cy - r).roundToInt()), IntSize((2 * r).roundToInt(), (2 * r).roundToInt()), colorFilter = HudColors.PhotoFilter)
     }
-    drawCircle(Color.Black, r + 2f, Offset(cx, cy), style = Stroke(5f)); drawCircle(Color.White, r, Offset(cx, cy), style = Stroke(3f))
+    drawCircle(Color.Black, r + 2f, Offset(cx, cy), style = Stroke(5f)); drawCircle(HudColors.OnPanel, r, Offset(cx, cy), style = Stroke(3f))
     drawLine(HudColors.Accent, Offset(cx - 22f, cy), Offset(cx + 22f, cy), 2f); drawLine(HudColors.Accent, Offset(cx, cy - 22f), Offset(cx, cy + 22f), 2f)
     drawCircle(HudColors.Accent, 6f, f, style = Stroke(2f))      // where the finger is on the photo
 }
@@ -202,11 +202,11 @@ fun ViewDiagram(r: CaptureRecord) {
         if (h == null) Text("Field of view was not recorded for this photo (older build), so only the centre line is drawn.", fontSize = 12.sp)
         Canvas(Modifier.fillMaxWidth().height(170.dp)) {
             val w = size.width; val ht = size.height
-            val grid = Color(0x55FFFFFF); val col = HudColors.Accent
+            val grid = HudColors.OnPanel.copy(alpha = 0.33f); val col = HudColors.Accent
             // top view (left half)
             val c1 = Offset(w * 0.25f, ht * 0.55f); val r1 = ht * 0.42f
             drawCircle(grid, r1, c1, style = Stroke(1.5f))
-            drawLine(grid, c1, Offset(c1.x, c1.y - r1), 1.5f); label("N", c1.x - 8f, c1.y - r1 - 6f, Color.White, 26f)
+            drawLine(grid, c1, Offset(c1.x, c1.y - r1), 1.5f); label("N", c1.x - 8f, c1.y - r1 - 6f, HudColors.OnPanel, 26f)
             if (b != null) {
                 fun at(deg: Double, rr: Float) = Offset(c1.x + (rr * sin(Math.toRadians(deg))).toFloat(), c1.y - (rr * cos(Math.toRadians(deg))).toFloat())
                 if (h != null) {
@@ -609,7 +609,7 @@ private fun SavedTwoSpot(c: AppContainer, record: CaptureRecord, units: UnitSyst
                 Text("${h.label ?: "top height"}: ${TwoSpotText.summary(h, units)}", fontSize = 12.sp, modifier = Modifier.weight(1f))
                 TextButton({ scope.launch { c.repository.update(record.captureId) { cur -> cur.copy(twoSpotHeights = cur.twoSpotHeights.filterIndexed { j, _ -> j != i }) } } }) { Text("Remove") }
             }
-            stale?.let { Text(it, fontSize = 12.sp, color = Color(0xFFFFB74D)) }
+            stale?.let { Text(it, fontSize = 12.sp, color = HudColors.Caution) }
         }
     }
 }
