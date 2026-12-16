@@ -54,9 +54,9 @@ class OfflineStreetMapTest {
             val m = UiTestHooks.map ?: run { android.util.Log.i("FscStreetTest", "no map"); return@runOnMainSync }
             val st = m.style ?: run { android.util.Log.i("FscStreetTest", "no style"); return@runOnMainSync }
             val ids = st.layers.map { it.id }
-            android.util.Log.i("FscStreetTest", "layers ${ids.size}, osm symbol layers: " + st.layers.filterIsInstance<org.maplibre.android.style.layers.SymbolLayer>().joinToString { it.id + "(" + it.visibility.value + ", font " + it.textFont.value?.joinToString() + ", " + it.textFont.expression + ")" })
+            android.util.Log.i("FscStreetTest", "layers ${ids.size}, osm symbol layers: " + st.layers.filterIsInstance<org.maplibre.android.style.layers.SymbolLayer>().joinToString { it.id + "(" + it.visibility.value + ", font " + runCatching { it.textFont.expression?.toString() ?: it.textFont.value?.joinToString() }.getOrElse { "?" } + ")" })
             val src = st.getSource(com.fieldsurvey.app.map.OsmStyle.SOURCE) as? org.maplibre.android.style.sources.VectorSource
-            for (sl in listOf("place", "transportation_name", "transportation", "building")) android.util.Log.i("FscStreetTest", "tile features in $sl: " + (src?.querySourceFeatures(arrayOf(sl), null)?.size ?: -1))
+            for (sl in listOf("place", "transportation_name", "transportation", "building")) android.util.Log.i("FscStreetTest", "tile features in $sl: " + runCatching { src?.querySourceFeatures(arrayOf(sl), null)?.size ?: -1 }.getOrElse { "error " + it.message })
             val w = m.width; val h = m.height
             val rect = android.graphics.RectF(0f, 0f, w, h)
             for (l in listOf("osm-place", "osm-road-name", "osm-building", "osm-road-minor")) android.util.Log.i("FscStreetTest", "drawn in $l: " + runCatching { m.queryRenderedFeatures(rect, l).size }.getOrElse { "error " + it.message })
