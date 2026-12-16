@@ -673,22 +673,54 @@ private fun LayerSheet(c: AppContainer, cfg: com.fieldsurvey.app.map.MapConfig, 
             StreetMapOffline(c, visibleBox)
             if (datasets.none { it.kind == DatasetKind.IMAGERY }) Text("No aerial imagery imported: import an MBTiles package in Offline data.", color = HudColors.Caution, fontSize = 12.sp)
             if (datasets.none { it.kind == DatasetKind.DEM } && c.targets.srtm() == null) Text("No terrain imported: terrain layers stay empty until you import a DEM GeoTIFF (or SRTM tiles).", color = HudColors.Caution, fontSize = 12.sp)
-            Text("Top of the list draws on top.", color = HudColors.Hint, fontSize = 12.sp)
             // a dataset switched off in Offline data has no layer entry here (its position and opacity are kept for when it is switched back on)
             val shown = cfg.layers.reversed().filter { l -> !(l.id.startsWith("img:") || l.id.startsWith("vec:")) || datasets.any { d -> d.id == l.id.substring(4) && d.enabled } }
-            for (l in shown) {
-                var op by remember(l.id, l.opacity) { mutableFloatStateOf(l.opacity) }
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(HudColors.OnPanel.copy(alpha = 0.13f)).padding(6.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(l.visible, { v -> c.mapLayers.set(l.id, visible = v) })
-                        Text(MapLayerStore.label(l.id, datasets), color = HudColors.OnPanel, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                        TextButton({ c.mapLayers.move(l.id, up = true) }) { Text("▲") }
-                        TextButton({ c.mapLayers.move(l.id, up = false) }) { Text("▼") }
+            var filter by remember { mutableStateOf(com.fieldsurvey.core.LayerFilter.ALL) }
+            var expanded by remember { mutableStateOf<String?>(null) }
+            var folded by remember { mutableStateOf(setOf<String>()) }
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                com.fieldsurvey.core.LayerFilter.values().forEach { f ->
+                    val n = shown.count { f.keeps(it.id, it.visible) }
+                    FilterChip(filter == f, { filter = f }, { Text("${f.label} ($n)") }, Modifier.testTag("layer_filter_${f.name.lowercase()}"))
+                }
+            }
+            Text("Tap a layer's name for its opacity and order. Top of each list draws on top.", color = HudColors.Hint, fontSize = 12.sp)
+            val kept = shown.filter { filter.keeps(it.id, it.visible) }
+            if (kept.isEmpty()) Text(if (filter == com.fieldsurvey.core.LayerFilter.ON) "No layers are on." else "Nothing here yet.", color = HudColors.Muted, fontSize = 13.sp)
+            for (g in com.fieldsurvey.core.LayerGroup.values()) {
+                val inGroup = kept.filter { com.fieldsurvey.core.LayerGroup.of(it.id) == g }
+                if (inGroup.isNotEmpty()) {
+                val on = shown.count { com.fieldsurvey.core.LayerGroup.of(it.id) == g && it.visible }
+                val total = shown.count { com.fieldsurvey.core.LayerGroup.of(it.id) == g }
+                val isFolded = g.name in folded && filter == com.fieldsurvey.core.LayerFilter.ALL
+                Row(Modifier.fillMaxWidth().clickable(enabled = filter == com.fieldsurvey.core.LayerFilter.ALL) { folded = if (g.name in folded) folded - g.name else folded + g.name }.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (filter == com.fieldsurvey.core.LayerFilter.ALL) Text(if (isFolded) "▸ " else "▾ ", color = HudColors.OnPanel, fontSize = 14.sp)
+                    Text(g.title, color = HudColors.OnPanel, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                    Text("$on of $total on", color = if (on > 0) HudColors.Info else HudColors.Muted, fontSize = 12.sp)
+                    if (on > 0) TextButton({ shown.filter { com.fieldsurvey.core.LayerGroup.of(it.id) == g && it.visible }.forEach { c.mapLayers.set(it.id, visible = false) } }) { Text("All off") }
+                }
+                if (!isFolded) for (l in inGroup) {
+                    var op by remember(l.id, l.opacity) { mutableFloatStateOf(l.opacity) }
+                    val open = expanded == l.id
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(HudColors.OnPanel.copy(alpha = if (l.visible) 0.20f else 0.08f)).padding(horizontal = 8.dp, vertical = 2.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(MapLayerStore.label(l.id, datasets), color = if (l.visible) HudColors.OnPanel else HudColors.Muted, fontSize = 14.sp,
+                                modifier = Modifier.weight(1f).clickable { expanded = if (open) null else l.id }.padding(vertical = 8.dp))
+                            Switch(l.visible, { v -> c.mapLayers.set(l.id, visible = v) }, Modifier.testTag("layer_switch_${l.id}"))
+                        }
+                        if (open) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Opacity ${(op * 100).toInt()}%", color = HudColors.Muted, fontSize = 12.sp, modifier = Modifier.width(92.dp))
+                                Slider(op, { op = it }, Modifier.weight(1f), valueRange = 0f..1f, onValueChangeFinished = { c.mapLayers.set(l.id, opacity = op) })
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Draw order", color = HudColors.Muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                                TextButton({ c.mapLayers.move(l.id, up = true) }) { Text("▲ Up") }
+                                TextButton({ c.mapLayers.move(l.id, up = false) }) { Text("▼ Down") }
+                            }
+                        }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Opacity", color = HudColors.Muted, fontSize = 12.sp)
-                        Slider(op, { op = it }, Modifier.weight(1f), valueRange = 0f..1f, onValueChangeFinished = { c.mapLayers.set(l.id, opacity = op) })
-                    }
+                }
                 }
             }
             HorizontalDivider(color = HudColors.OnPanel.copy(alpha = 0.33f))
