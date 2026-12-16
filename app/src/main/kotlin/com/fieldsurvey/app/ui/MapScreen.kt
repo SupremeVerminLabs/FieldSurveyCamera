@@ -358,7 +358,6 @@ fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenP
         markerPts.map { Label(it.name, it.lat, it.lon, 0xFFFF8A80.toInt()) } + vec + (if (baseOn) baseLabels else emptyList()) + detailLabels
     }
 
-    SurveyLookProvider {
     Box(Modifier.fillMaxSize().background(Color(0xFF1E2328))) {
         AndroidView({ mapView }, Modifier.fillMaxSize().testTag("map_view"))
         if (mapReady) Box(Modifier.size(1.dp).testTag("map_ready"))
@@ -461,7 +460,6 @@ fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenP
 
         if (layersOpen) LayerSheet(c, cfg, datasets, onClose = { layersOpen = false }, onOfflineData = onOfflineData)
     }
-    } // SurveyLookProvider
 }
 
 private fun zoomTo(m: MapLibreMap, pts: List<Pair<Double, Double>>, density: Float) {

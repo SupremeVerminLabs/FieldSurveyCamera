@@ -61,7 +61,7 @@ class MainActivity : ComponentActivity() {
             val st = container.settings.state.collectAsState().value
             val night = st.nightMode
             val hudColors = remember(st.hudColors) { com.fieldsurvey.core.HudPalette.resolve(st.hudColors) }
-            FieldSurveyTheme(night, hudColors) { AppRoot(container, surfaceRotation = { surfaceRotation() }, start) }
+            SurveyLookProvider { FieldSurveyTheme(night, hudColors) { AppRoot(container, surfaceRotation = { surfaceRotation() }, start) } }
         }
     }
 
