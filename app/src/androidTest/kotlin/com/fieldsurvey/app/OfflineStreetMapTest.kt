@@ -115,6 +115,19 @@ class OfflineStreetMapTest {
         openMap {
             Thread.sleep(10_000); shot("street_map_online")
             describeLabels()
+            // control: a big red label from a plain point at the centre, to tell "this emulator draws no map text" from "the street names are wrong"
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                val m = UiTestHooks.map ?: return@runOnMainSync; val st = m.style ?: return@runOnMainSync
+                val c = m.cameraPosition.target ?: return@runOnMainSync
+                st.addSource(org.maplibre.android.style.sources.GeoJsonSource("fsc-test-label", org.maplibre.geojson.Point.fromLngLat(c.longitude, c.latitude)))
+                st.addLayer(org.maplibre.android.style.layers.SymbolLayer("fsc-test-label", "fsc-test-label").withProperties(
+                    org.maplibre.android.style.layers.PropertyFactory.textField("LABEL TEST"),
+                    org.maplibre.android.style.layers.PropertyFactory.textFont(arrayOf(com.fieldsurvey.app.map.OsmStyle.FONT)),
+                    org.maplibre.android.style.layers.PropertyFactory.textSize(32f),
+                    org.maplibre.android.style.layers.PropertyFactory.textColor("#FF0000"),
+                    org.maplibre.android.style.layers.PropertyFactory.textAllowOverlap(true)))
+            }
+            Thread.sleep(4_000); shot("street_map_label_control")
             container.mapLayers.quick("satellite"); compose.waitForIdle(); Thread.sleep(10_000); shot("street_map_satellite_online")
             container.mapLayers.quick("streets"); compose.waitForIdle(); Thread.sleep(3_000)
         }
