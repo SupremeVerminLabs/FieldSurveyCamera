@@ -231,3 +231,21 @@ internal fun LookBottomBar(modifier: Modifier = Modifier, content: @Composable C
     val look = LocalSurveyLook.current
     Column(modifier.fillMaxWidth().then(if (look == SurveyLook.Classic) Modifier else Modifier.background(look.panel)), content = content)
 }
+
+/** Survey-log summary for the Camping and Engineering looks: plain counts of what the list below shows (nothing estimated). */
+@androidx.compose.runtime.Composable
+internal fun LogStatsCard(photos: Int, withPosition: Int, withBearing: Int, modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier) {
+    val look = LocalSurveyLook.current
+    val eng = look == SurveyLook.Engineering
+    androidx.compose.foundation.layout.Row(
+        modifier.fillMaxWidth().background(look.panel, androidx.compose.foundation.shape.RoundedCornerShape(if (eng) 4.dp else 12.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween,
+    ) {
+        listOf("PHOTOS" to photos, "WITH POSITION" to withPosition, "WITH BEARING" to withBearing).forEach { (label, n) ->
+            androidx.compose.foundation.layout.Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
+                androidx.compose.material3.Text(n.toString(), color = look.primary, fontSize = 20.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                androidx.compose.material3.Text(label, color = look.secondary, fontSize = 10.sp, maxLines = 1, softWrap = false, letterSpacing = 0.8.sp)
+            }
+        }
+    }
+}

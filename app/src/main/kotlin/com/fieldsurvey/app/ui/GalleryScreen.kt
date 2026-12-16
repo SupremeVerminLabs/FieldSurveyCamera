@@ -187,6 +187,7 @@ fun GalleryScreen(c: AppContainer, onBack: () -> Unit, onRepeat: (CaptureRecord)
                     TextButton({ confirmDelete = true }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
                 }
             }
+            if (LocalSurveyLook.current != SurveyLook.Classic) LogStatsCard(shown.size, shown.count { it.location.latitude != null }, shown.count { it.orientation.bearingStatus != "UNAVAILABLE" }, Modifier.padding(top = 4.dp))
             Text("${shown.size} of ${snap.records.size} captures" +
                 (if (snap.unreadable.isNotEmpty()) " — ${snap.unreadable.size} unreadable record(s), see Settings › Diagnostics" else "") +
                 (snap.scan?.imagesWithoutSidecar?.takeIf { it.isNotEmpty() }?.let { " — ${it.size} image(s) without a record" } ?: ""),
