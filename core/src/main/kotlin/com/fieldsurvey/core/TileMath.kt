@@ -25,4 +25,10 @@ object TileMath {
     fun tiles(s: Double, w: Double, n: Double, e: Double, zMin: Int, zMax: Int): Sequence<Triple<Int, Int, Int>> = sequence {
         for (z in zMin..zMax) for (x in x(w, z)..x(e, z)) for (y in y(n, z)..y(s, z)) yield(Triple(z, x, y))
     }
+
+    /** The tile's box in Web Mercator metres (EPSG:3857), as west, south, east, north. */
+    fun bbox3857(z: Int, x: Int, y: Int): DoubleArray {
+        val half = PI * 6378137.0; val size = 2 * half / (1 shl z)
+        return doubleArrayOf(-half + x * size, half - (y + 1) * size, -half + (x + 1) * size, half - y * size)
+    }
 }
