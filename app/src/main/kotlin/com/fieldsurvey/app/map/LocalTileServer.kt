@@ -23,17 +23,21 @@ import java.util.concurrent.ConcurrentHashMap
  *   /mbt/<dataset>/<z>/<x>/<y>              raster MBTiles
  *   /ter/<style>/<paramsKey>/<z>/<x>/<y>    terrain rendered from the enabled DEMs (+ SRTM fallback), PNG-cached
  *   /img/<dataset>/<file>                   ground-overlay images from KMZ files
- * The only outside host ever contacted is the USGS National Map tile service (public domain), and only for the "Online" layers the
- * user has switched on; tiles come from a small disk cache when offline. Any other host is refused.
+ *   /osm/<z>/<x>/<y>.pbf                    street map tiles: saved areas first, else OpenFreeMap (online cache when offline)
+ *   /fonts/<font>/<range>.pbf               label glyphs for the street map, kept on the phone once fetched
+ * The only outside hosts ever contacted are the USGS National Map tile service (public domain), for the "Online" layers the
+ * user has switched on, and OpenFreeMap (OpenStreetMap data) for the street map. Any other host is refused.
  */
-class LocalTileServer(private val context: Context, private val store: DatasetStore) {
+class LocalTileServer(private val context: Context, private val store: DatasetStore, val streets: StreetMapStore) {
     companion object { const val HOST = "fsc.local"; const val BASE = "https://$HOST"; const val ONLINE_HOST = "basemap.nationalmap.gov"; const val ONLINE_BASE = "https://$ONLINE_HOST/arcgis/rest/services"
         const val USGS_TOPO = "USGSTopo"
         /** Aerial photos only. USGS retired "USGSImageryTopo" (imagery with roads and names) on 16 November 2026; that service now answers 404 for every tile. */
         const val USGS_IMAGERY = "USGSImageryOnly"
         /** After this many online tiles in a row fail, the map says so (no signal, or the service is down). */
         const val ONLINE_FAIL_LIMIT = 12
-        val BASE_FILES = setOf("usa.geojson", "roads.geojson", "peaks.geojson") }
+        val BASE_FILES = setOf("usa.geojson", "roads.geojson", "peaks.geojson")
+        /** Tests only: behave as if the phone had no signal (online requests fail; saved areas and caches still answer). */
+        @Volatile var testOffline = false }
 
     private val cacheRoot = File(context.cacheDir, "tiles")
     /** Sent with every online request so tile services can tell this app apart (some ask apps to identify themselves). Holds nothing about the user. */
@@ -48,6 +52,37 @@ class LocalTileServer(private val context: Context, private val store: DatasetSt
         if (ok) { onlineFailures.set(0); _onlineFailing.value = false }
         else if (onlineFailures.incrementAndGet() >= ONLINE_FAIL_LIMIT) _onlineFailing.value = true
     }
+    private val streetMisses = java.util.concurrent.atomic.AtomicInteger(0)
+    private val _streetsMissing = kotlinx.coroutines.flow.MutableStateFlow(false)
+    /** True while street map tiles keep coming back empty: no signal and this area wasn't saved. One good tile clears it. */
+    val streetsMissing: kotlinx.coroutines.flow.StateFlow<Boolean> = _streetsMissing
+    private fun streetResult(ok: Boolean) {
+        if (ok) { streetMisses.set(0); _streetsMissing.value = false }
+        else if (streetMisses.incrementAndGet() >= 6) _streetsMissing.value = true
+    }
+
+    /** One GET through this client (so it gets the User-Agent and the online cache). Null if it failed. */
+    private fun fetchBytes(url: String, cacheOnly: Boolean = false): Pair<Int, ByteArray?> = try {
+        val req = okhttp3.Request.Builder().url(url).apply { if (cacheOnly) cacheControl(okhttp3.CacheControl.FORCE_CACHE) }.build()
+        client.newCall(req).execute().use { r -> r.code to (if (r.isSuccessful) r.body?.bytes() else null) }
+    } catch (e: java.io.IOException) { -1 to null }
+
+    /** One street map tile from OpenFreeMap, or from the online cache when there is no signal. */
+    fun onlineStreetTile(z: Int, x: Int, y: Int): ByteArray? {
+        val t = streets.template { fetchBytes(it).second ?: fetchBytes(it, cacheOnly = true).second } ?: return null
+        val (code, b) = fetchBytes(streets.tileUrl(t, z, x, y))
+        if (b != null) return b
+        if (code == 404) streets.template(force = true) { fetchBytes(it).second }?.takeIf { it != t }?.let { t2 -> fetchBytes(streets.tileUrl(t2, z, x, y)).second?.let { return it } }
+        return fetchBytes(streets.tileUrl(t, z, x, y), cacheOnly = true).second
+    }
+
+    /** One glyph range for map labels: kept on the phone after the first fetch. */
+    fun font(stack: String, range: String): ByteArray? = streets.savedFont(stack, range)
+        ?: fetchBytes("https://${StreetMapStore.HOST}/fonts/" + java.net.URLEncoder.encode(stack, "UTF-8").replace("+", "%20") + "/$range.pbf").second?.also { streets.saveFont(stack, range, it) }
+
+    /** Saves the street map for a box on the phone (see [StreetMapStore.saveArea]). */
+    fun saveStreetArea(name: String, s: Double, w: Double, n: Double, e: Double) = streets.saveArea(name, s, w, n, e, { z, x, y -> onlineStreetTile(z, x, y) }, { f, r -> font(f, r) })
+
     /** Current terrain parameters per style (set by the map from the layer settings). */
     private val params = ConcurrentHashMap<TerrainStyle, TerrainParams>()
     fun setParams(style: TerrainStyle, p: TerrainParams) { params[style] = p }
@@ -66,6 +101,11 @@ class LocalTileServer(private val context: Context, private val store: DatasetSt
 
     private fun serve(chain: Interceptor.Chain): Response {
         val url = chain.request().url
+        if (url.host == StreetMapStore.HOST) {
+            // street map tiles, fonts and the tile list, asked for by this server itself (never by MapLibre directly)
+            if (testOffline && chain.request().cacheControl.onlyIfCached.not()) throw java.io.IOException("offline (test)")
+            return chain.proceed(chain.request().newBuilder().header("User-Agent", userAgent).build())
+        }
         if (url.host == ONLINE_HOST && url.encodedPath.startsWith("/arcgis/rest/services/USGS") && url.encodedPath.contains("/MapServer/tile/")) {
             // online basemap: a failed or missing tile is just a transparent hole, so the offline map underneath stays visible
             val req = chain.request().newBuilder().header("User-Agent", userAgent).build()
@@ -88,6 +128,13 @@ class LocalTileServer(private val context: Context, private val store: DatasetSt
                     val style = TerrainStyle.valueOf(s[1]); val (z, x, y) = zxy(s, 3)
                     if (chain.call().isCanceled()) respond(chain, 404, null) else terrainTile(style, s[2], z, x, y)?.let { respond(chain, 200, it) } ?: respond(chain, 404, null)
                 }
+                "osm" -> {
+                    val (z, x, y) = zxy(s, 1)
+                    val b = if (z > StreetMapStore.MAX_ZOOM) null else streets.savedTile(z, x, y) ?: if (chain.call().isCanceled()) null else onlineStreetTile(z, x, y)
+                    if (!chain.call().isCanceled()) streetResult(b != null)
+                    if (b != null) respond(chain, 200, b, "application/x-protobuf") else respond(chain, 404, null)
+                }
+                "fonts" -> font(s[1], s[2].substringBefore(".pbf"))?.let { respond(chain, 200, it, "application/x-protobuf") } ?: respond(chain, 404, null)
                 "base" -> if (s.getOrNull(1) in BASE_FILES) respond(chain, 200, context.assets.open("basemap/${s[1]}").use { it.readBytes() }, "application/json") else respond(chain, 404, null)
                 "img" -> store.imageFile(s[1], s[2])?.let { f -> respond(chain, 200, f.readBytes(), if (f.name.endsWith("png")) "image/png" else if (f.name.endsWith("webp")) "image/webp" else "image/jpeg") } ?: respond(chain, 404, null)
                 else -> respond(chain, 404, null)

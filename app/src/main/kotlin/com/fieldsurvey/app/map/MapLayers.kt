@@ -31,6 +31,8 @@ class MapLayerStore(context: Context) {
         fun label(id: String, datasets: List<DatasetInfo>): String = when {
             id == "base:usa" -> "Basic USA map (states, lakes, cities)"
             id == "base:detail" -> "Major roads and mountain peaks"
+            id == "osm:streets" -> "Street map (OpenStreetMap; save areas for offline use)"
+            id == "osm:overlay" -> "Roads and names over satellite (OpenStreetMap)"
             id == "online:topo" -> "Online topo map (USGS, US only; needs signal)"
             id == "online:imagery" -> "Online satellite imagery (USGS, US only; needs signal)"
             id.startsWith("ter:") -> runCatching { TerrainStyle.valueOf(id.removePrefix("ter:")).label }.getOrDefault(id)
@@ -39,7 +41,8 @@ class MapLayerStore(context: Context) {
         }
     }
 
-    private fun defaults(): List<LayerState> = listOf(LayerState("base:usa", true, 1f), LayerState("base:detail", true, 1f), LayerState("online:topo", true, 1f), LayerState("online:imagery", false, 1f)) +
+    private fun defaults(): List<LayerState> = listOf(LayerState("base:usa", true, 1f), LayerState("base:detail", true, 1f), LayerState("osm:streets", true, 1f),
+        LayerState("online:topo", false, 1f), LayerState("online:imagery", false, 1f), LayerState("osm:overlay", false, 1f)) +
         TerrainStyle.values().map { LayerState("ter:${it.name}", it == TerrainStyle.HILLSHADE, if (it == TerrainStyle.HILLSHADE) 0.6f else 0.7f) } +
             SURVEY.map { LayerState(it, true, 1f) }
 
@@ -75,13 +78,23 @@ class MapLayerStore(context: Context) {
             val i = l0.indexOfLast { it.id == "base:detail" || it.id == "online:topo" }.takeIf { it >= 0 } ?: l0.indexOfFirst { it.id == "base:usa" }
             l0 = l0.take(i + 1) + LayerState(oid, on, 1f) + l0.drop(i + 1)
         }
+        // saved layouts from before the street map: it goes just under the online layers and becomes the map you see (the USGS topo
+        // is switched off, since it would cover it); the roads-over-satellite layer goes just above the satellite layer, on when satellite is
+        if (l0.none { it.id == "osm:streets" }) {
+            val i = l0.indexOfFirst { it.id.startsWith("online:") }.takeIf { it >= 0 } ?: (l0.indexOfLast { it.id.startsWith("base:") } + 1)
+            l0 = (l0.take(i) + LayerState("osm:streets", true, 1f) + l0.drop(i)).map { if (it.id == "online:topo") it.copy(visible = false) else it }
+        }
+        if (l0.none { it.id == "osm:overlay" }) {
+            val i = l0.indexOfFirst { it.id == "online:imagery" }; val on = i >= 0 && l0[i].visible
+            l0 = if (i < 0) l0 + LayerState("osm:overlay", false, 1f) else l0.take(i + 1) + LayerState("osm:overlay", on, 1f) + l0.drop(i + 1)
+        }
         // saved layouts from before reconciled positions: add the layer just above the estimated targets
         if (l0.none { it.id == "srv:recon" }) { val i = l0.indexOfFirst { it.id == "srv:targets" }; l0 = if (i < 0) l0 + LayerState("srv:recon", true, 1f) else l0.take(i + 1) + LayerState("srv:recon", true, 1f) + l0.drop(i + 1) }
         var l = l0.filter { !(it.id.startsWith("img:") || it.id.startsWith("vec:")) || it.id in ids }
         for (d in datasets) when (d.kind) {
             DatasetKind.IMAGERY -> if (l.none { it.id == "img:${d.id}" }) {
-                // imported imagery goes just above the built-in and online maps (list order is bottom first), else the opaque built-in land would hide it
-                val i = l.indexOfLast { it.id.startsWith("base:") || it.id.startsWith("online:") } + 1
+                // imported imagery goes just above the built-in, street and online maps, under the roads-over-satellite names (list order is bottom first), else the opaque built-in land would hide it
+                val i = l.indexOfLast { it.id.startsWith("base:") || it.id.startsWith("online:") || it.id == "osm:streets" } + 1
                 l = l.take(i) + LayerState("img:${d.id}", true, 1f) + l.drop(i)
             }
             DatasetKind.VECTOR -> if (l.none { it.id == "vec:${d.id}" }) { val i = l.indexOfFirst { it.id.startsWith("srv:") }.let { if (it < 0) l.size else it }; l = l.take(i) + LayerState("vec:${d.id}", true, 1f) + l.drop(i) }
@@ -101,9 +114,10 @@ class MapLayerStore(context: Context) {
     fun quick(mode: String) = update { c -> c.copy(layers = c.layers.map { s ->
         val img = s.id.startsWith("img:"); val ter = s.id.removePrefix("ter:")
         when (mode) {
-            // online backgrounds: only the two USGS layers swap, so imported data stays as it was
-            "satellite" -> when (s.id) { "online:imagery" -> s.copy(visible = true, opacity = 1f); "online:topo" -> s.copy(visible = false); else -> s }
-            "topo" -> when (s.id) { "online:imagery" -> s.copy(visible = false); "online:topo" -> s.copy(visible = true, opacity = 1f); else -> s }
+            // backgrounds: only the street map and the two USGS layers swap, so imported data stays as it was
+            "streets" -> when (s.id) { "osm:streets" -> s.copy(visible = true, opacity = 1f); "online:imagery", "online:topo", "osm:overlay" -> s.copy(visible = false); else -> s }
+            "satellite" -> when (s.id) { "online:imagery" -> s.copy(visible = true, opacity = 1f); "osm:overlay" -> s.copy(visible = true); "online:topo" -> s.copy(visible = false); else -> s }
+            "topo" -> when (s.id) { "online:imagery", "osm:overlay" -> s.copy(visible = false); "online:topo" -> s.copy(visible = true, opacity = 1f); else -> s }
             "imagery" -> if (img) s.copy(visible = true) else if (s.id.startsWith("ter:")) s.copy(visible = false) else s
             "hillshade" -> if (img) s.copy(visible = false) else if (s.id.startsWith("ter:")) s.copy(visible = ter == TerrainStyle.MULTI_HILLSHADE.name, opacity = 1f) else s
             "terrain" -> if (img) s.copy(visible = false) else if (s.id.startsWith("ter:")) s.copy(visible = ter == TerrainStyle.ELEVATION.name || ter == TerrainStyle.HILLSHADE.name || ter == TerrainStyle.CONTOURS.name,

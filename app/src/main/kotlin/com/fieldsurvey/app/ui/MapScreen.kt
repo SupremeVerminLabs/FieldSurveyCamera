@@ -286,6 +286,13 @@ fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenP
             delay(250)
         }
     }
+    // tests only: open at a fixed place and zoom, not following GPS
+    LaunchedEffect(map) {
+        val m = map ?: return@LaunchedEffect
+        val st = UiTestHooks.mapStart ?: return@LaunchedEffect
+        follow = FollowMode.FREE; initialCameraDone = true
+        m.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(st.first, st.second), st.third))
+    }
     // first view without GPS: everything we have
     LaunchedEffect(map, photos, datasets) {
         val m = map ?: return@LaunchedEffect
@@ -352,10 +359,13 @@ fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenP
     }
 
     // ---- labels drawn by the app (no online glyphs) ----
-    val labels = remember(markerPts, photos, datasets, layersOpen, baseLabels, baseOn, detailLabels) {
+    // the street map names places and roads itself; the app's own names come back where it has no tiles (no signal, area not saved)
+    val streetsMissing by c.tileServer.streetsMissing.collectAsStateWithLifecycle()
+    val streetNames = cfg.layers.any { it.id == "osm:streets" && it.visible } && !streetsMissing
+    val labels = remember(markerPts, photos, datasets, layersOpen, baseLabels, baseOn, detailLabels, streetNames) {
         val vec = datasets.filter { it.kind == DatasetKind.VECTOR && it.enabled && cfg.layers.any { l -> l.id == "vec:${it.id}" && l.visible } }
             .flatMap { d -> c.datasets.names(d.id).filter { it.isPoint }.map { Label(it.name, it.lat, it.lon, 0xFF00E5FF.toInt()) } }
-        markerPts.map { Label(it.name, it.lat, it.lon, 0xFFFF8A80.toInt()) } + vec + (if (baseOn) baseLabels else emptyList()) + detailLabels
+        markerPts.map { Label(it.name, it.lat, it.lon, 0xFFFF8A80.toInt()) } + vec + (if (baseOn && !streetNames) baseLabels else emptyList()) + (if (streetNames) emptyList() else detailLabels)
     }
 
     SurveyLookProvider {
@@ -459,7 +469,8 @@ fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenP
                 onClearSel = { selection = null; setSource("selection", MapFeatures.empty()) })
         }
 
-        if (layersOpen) LayerSheet(c, cfg, datasets, onClose = { layersOpen = false }, onOfflineData = onOfflineData)
+        if (layersOpen) LayerSheet(c, cfg, datasets, onClose = { layersOpen = false }, onOfflineData = onOfflineData,
+            visibleBox = { map?.projection?.visibleRegion?.latLngBounds?.let { b -> doubleArrayOf(b.latitudeSouth, b.longitudeWest, b.latitudeNorth, b.longitudeEast) } })
     }
     } // SurveyLookProvider
 }
@@ -569,6 +580,9 @@ private fun InfoPanel(
         val onlineFailing by c.tileServer.onlineFailing.collectAsStateWithLifecycle()
         val onlineOn = c.mapLayers.config.collectAsStateWithLifecycle().value.layers.any { it.visible && it.id.startsWith("online:") }
         if (onlineFailing && onlineOn) Text("The online map isn't loading (no signal, or the map service is down). Showing the offline map.", color = HudColors.Caution, fontSize = 12.sp)
+        val streetsMissing by c.tileServer.streetsMissing.collectAsStateWithLifecycle()
+        val streetsOn = c.mapLayers.config.collectAsStateWithLifecycle().value.layers.any { it.visible && it.id == "osm:streets" }
+        if (streetsMissing && streetsOn) Text("No street map here: no signal, and this area isn't saved. While you have signal, save areas in Layers.", color = HudColors.Caution, fontSize = 12.sp)
         if (tool == MapTool.MEASURE) {
             Text(if (measure.size < 2) "Tap the map to add measuring points" else "Distance ${fmtLen(MapFeatures.lengthM(measure), units)} over ${measure.size - 1} leg(s) (ellipsoidal, horizontal)", color = HudColors.Highlight, fontSize = 14.sp)
             if (measure.isNotEmpty()) TextButton(onUndo) { Text("Undo last point") }
@@ -634,7 +648,7 @@ private fun ProfileView(p: TerrainProfile, units: UnitSystem) {
 }
 
 @Composable
-private fun LayerSheet(c: AppContainer, cfg: com.fieldsurvey.app.map.MapConfig, datasets: List<com.fieldsurvey.app.map.DatasetInfo>, onClose: () -> Unit, onOfflineData: () -> Unit) {
+private fun LayerSheet(c: AppContainer, cfg: com.fieldsurvey.app.map.MapConfig, datasets: List<com.fieldsurvey.app.map.DatasetInfo>, onClose: () -> Unit, onOfflineData: () -> Unit, visibleBox: () -> DoubleArray?) {
     Surface(Modifier.fillMaxSize().safeDrawingPadding().padding(10.dp), shape = RoundedCornerShape(14.dp), color = Color(0xF2101418)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -643,10 +657,11 @@ private fun LayerSheet(c: AppContainer, cfg: com.fieldsurvey.app.map.MapConfig, 
                 TextButton(onClose) { Text("Done") }
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("satellite" to "Satellite (online)", "topo" to "Topo map (online)", "imagery" to "Imported imagery", "hillshade" to "Hillshade", "terrain" to "Terrain", "combined" to "Combined").forEach { (k, l) ->
+                listOf("streets" to "Street map", "satellite" to "Satellite (online)", "topo" to "Topo map (online)", "imagery" to "Imported imagery", "hillshade" to "Hillshade", "terrain" to "Terrain", "combined" to "Combined").forEach { (k, l) ->
                     AssistChip({ c.mapLayers.quick(k) }, { Text(l) })
                 }
             }
+            StreetMapOffline(c, visibleBox)
             if (datasets.none { it.kind == DatasetKind.IMAGERY }) Text("No aerial imagery imported: import an MBTiles package in Offline data.", color = HudColors.Caution, fontSize = 12.sp)
             if (datasets.none { it.kind == DatasetKind.DEM } && c.targets.srtm() == null) Text("No terrain imported: terrain layers stay empty until you import a DEM GeoTIFF (or SRTM tiles).", color = HudColors.Caution, fontSize = 12.sp)
             Text("Top of the list draws on top.", color = HudColors.Hint, fontSize = 12.sp)
@@ -684,6 +699,43 @@ private fun LayerSheet(c: AppContainer, cfg: com.fieldsurvey.app.map.MapConfig, 
             ParamSlider("Photo cone length (display only)", cfg.coneLengthM.toFloat(), 10f..500f, "%.0f m") { v -> c.mapLayers.update { it.copy(coneLengthM = v.toDouble()) } }
             Text("Terrain is drawn only from imported data. Past each dataset's native resolution the map magnifies the last tiles instead of inventing detail.", color = HudColors.Hint, fontSize = 12.sp)
         }
+    }
+}
+
+/** Saving the street map for offline use: the area that was on screen, with the download's progress and the saved areas. */
+@Composable
+private fun StreetMapOffline(c: AppContainer, visibleBox: () -> DoubleArray?) {
+    val areas by c.streetMap.areas.collectAsStateWithLifecycle()
+    val dl by c.streetMap.download.collectAsStateWithLifecycle()
+    val box = remember { visibleBox() }
+    val pieces = remember(box) { box?.let { c.streetMap.tileCount(it[0], it[1], it[2], it[3]) } }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(HudColors.OnPanel.copy(alpha = 0.13f)).padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Street map offline", color = HudColors.OnPanel, fontSize = 14.sp)
+        val d = dl
+        if (d?.running == true) {
+            Text("Saving ${d.done} of ${d.total} map pieces, ${com.fieldsurvey.app.map.mb(d.bytes)}", color = HudColors.Info, fontSize = 12.sp)
+            LinearProgressIndicator({ if (d.total > 0) d.done / d.total.toFloat() else 0f }, Modifier.fillMaxWidth())
+            TextButton({ c.streetMap.cancel() }) { Text("Stop") }
+        } else {
+            when {
+                box == null -> Text("Open the map first, then save the area it shows.", color = HudColors.Hint, fontSize = 12.sp)
+                pieces != null && pieces > com.fieldsurvey.app.map.StreetMapStore.MAX_TILES ->
+                    Text("The area that was on screen is too big to save in one go (${"%,d".format(pieces)} map pieces; the limit is ${"%,d".format(com.fieldsurvey.app.map.StreetMapStore.MAX_TILES)}). Zoom in a few steps and try again.", color = HudColors.Caution, fontSize = 12.sp)
+                else -> Button({
+                    val b = box; val name = "Area at " + CoordFormat.decimal((b[0] + b[2]) / 2, (b[1] + b[3]) / 2, 3)
+                    c.tileServer.saveStreetArea(name, b[0], b[1], b[2], b[3])
+                }, Modifier.testTag("save_street_area")) { Text("Save the area that was on screen (${pieces} map pieces)") }
+            }
+            d?.message?.let { m -> Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(m, color = if (m.startsWith("Saved")) HudColors.Info else HudColors.Caution, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                TextButton({ c.streetMap.clearMessage() }) { Text("OK") }
+            } }
+        }
+        for (a in areas) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(a.name + " · " + com.fieldsurvey.app.map.mb(a.bytes) + if (a.complete) "" else " · has gaps", color = HudColors.Muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            TextButton({ c.streetMap.delete(a.id) }) { Text("Delete") }
+        }
+        Text("Saved areas work with no signal at every zoom. Elsewhere the street map needs signal. Map data © OpenStreetMap contributors, tiles from OpenFreeMap.", color = HudColors.Hint, fontSize = 12.sp)
     }
 }
 

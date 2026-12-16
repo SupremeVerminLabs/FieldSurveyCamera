@@ -5,8 +5,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Builds the MapLibre style JSON (spec v8) from the layer manager. No glyphs or sprites are referenced (both would need the
- * network), so the map has no text layers: names are drawn by the app over the map. Data sources start empty and are filled by the screen.
+ * Builds the MapLibre style JSON (spec v8) from the layer manager. Only the street map draws text (its glyphs come through
+ * LocalTileServer and are kept on the phone); other names are drawn by the app over the map. No sprites are used.
+ * Data sources start empty and are filled by the screen.
  */
 object MapStyle {
     /** GeoJSON sources the screen fills after the style loads. */
@@ -17,9 +18,11 @@ object MapStyle {
 
     fun build(cfg: MapConfig, datasets: List<DatasetInfo>, server: LocalTileServer, store: DatasetStore, night: Boolean): String {
         val sources = JSONObject(); val layers = JSONArray()
-        layers.put(JSONObject().put("id", "bg").put("type", "background").put("paint", JSONObject().put("background-color", if (night) "#140000" else "#1E2328")))
         fun vis(on: Boolean) = JSONObject().put("visibility", if (on) "visible" else "none")
         val tappable = mutableListOf("photos-c", "targets-c", "markers-c")
+        // with the street map on (by day) the built-in map underneath uses the street map's light colours, so areas with no street tiles still match
+        val light = !night && cfg.layers.any { it.id == "osm:streets" && it.visible }
+        layers.put(JSONObject().put("id", "bg").put("type", "background").put("paint", JSONObject().put("background-color", if (night) "#140000" else if (light) "#ECE7E1" else "#1E2328")))
 
         for (st in cfg.layers) {
             val id = st.id; val op = st.opacity.toDouble()
@@ -28,15 +31,15 @@ object MapStyle {
                     // built-in basic map (Natural Earth, public domain): land, states, lakes, cities. Names are drawn by the app.
                     sources.put("s-base", JSONObject().put("type", "geojson").put("data", "${LocalTileServer.BASE}/base/usa.geojson"))
                     fun k(vararg kinds: String) = JSONArray(listOf("match", JSONArray(listOf("get", "kind")), JSONArray(kinds.toList()), true, false))
-                    val land = if (night) "#2A0A0A" else "#2E353D"; val state = if (night) "#3A0E0E" else "#353D46"
-                    val line = if (night) "#7A2020" else "#7D8A99"; val water = if (night) "#100000" else "#1A2A3A"
+                    val land = if (night) "#2A0A0A" else if (light) "#ECE7E1" else "#2E353D"; val state = if (night) "#3A0E0E" else if (light) "#EFEAE4" else "#353D46"
+                    val line = if (night) "#7A2020" else if (light) "#9A8FA8" else "#7D8A99"; val water = if (night) "#100000" else if (light) "#AAD3DF" else "#1A2A3A"
                     layers.put(JSONObject().put("id", "base-land").put("type", "fill").put("source", "s-base").put("filter", k("country", "usa")).put("layout", vis(st.visible)).put("paint", JSONObject().put("fill-color", land).put("fill-opacity", op)))
                     layers.put(JSONObject().put("id", "base-state").put("type", "fill").put("source", "s-base").put("filter", k("state")).put("layout", vis(st.visible)).put("paint", JSONObject().put("fill-color", state).put("fill-opacity", op)))
                     layers.put(JSONObject().put("id", "base-lake").put("type", "fill").put("source", "s-base").put("filter", k("lake")).put("layout", vis(st.visible)).put("paint", JSONObject().put("fill-color", water).put("fill-opacity", op)))
                     layers.put(JSONObject().put("id", "base-state-l").put("type", "line").put("source", "s-base").put("filter", k("state")).put("layout", vis(st.visible)).put("paint", JSONObject().put("line-color", line).put("line-width", 1).put("line-opacity", op)))
                     layers.put(JSONObject().put("id", "base-country-l").put("type", "line").put("source", "s-base").put("filter", k("country", "usa")).put("layout", vis(st.visible)).put("paint", JSONObject().put("line-color", line).put("line-width", 2).put("line-opacity", op)))
                     layers.put(JSONObject().put("id", "base-city").put("type", "circle").put("source", "s-base").put("filter", k("city")).put("minzoom", 4.5).put("layout", vis(st.visible))
-                        .put("paint", JSONObject().put("circle-color", if (night) "#FF5252" else "#ECEFF1").put("circle-radius", 3).put("circle-opacity", op)))
+                        .put("paint", JSONObject().put("circle-color", if (night) "#FF5252" else if (light) "#33302C" else "#ECEFF1").put("circle-radius", 3).put("circle-opacity", op)))
                 }
                 id == "base:detail" -> {
                     // major roads (interstates, US and state highways) and named peaks from Natural Earth (public domain). Route numbers and peak names are drawn by the app.
@@ -45,10 +48,10 @@ object MapStyle {
                     fun cls(c: String) = JSONArray(listOf("==", JSONArray(listOf("get", "cls")), c))
                     fun width(a: Double, b: Double) = JSONArray(listOf("interpolate", JSONArray(listOf("linear")), JSONArray(listOf("zoom")), 4, a, 10, b, 14, b * 2))
                     val roadStyles = listOf(
-                        Triple("other", if (night) "#4A1414" else "#5A6672", Triple(7.5, 0.6, 1.2)),
-                        Triple("state", if (night) "#6A1A1A" else "#7B8794", Triple(7.0, 0.8, 1.6)),
-                        Triple("us", if (night) "#8A2424" else "#A9B4C0", Triple(6.0, 1.0, 2.0)),
-                        Triple("interstate", if (night) "#C03030" else "#FFB74D", Triple(4.5, 1.2, 2.6)),
+                        Triple("other", if (night) "#4A1414" else if (light) "#C9C0B5" else "#5A6672", Triple(7.5, 0.6, 1.2)),
+                        Triple("state", if (night) "#6A1A1A" else if (light) "#C9C0B5" else "#7B8794", Triple(7.0, 0.8, 1.6)),
+                        Triple("us", if (night) "#8A2424" else if (light) "#E8C27A" else "#A9B4C0", Triple(6.0, 1.0, 2.0)),
+                        Triple("interstate", if (night) "#C03030" else if (light) "#F4A04A" else "#FFB74D", Triple(4.5, 1.2, 2.6)),
                     )
                     for ((c, colour, w) in roadStyles) {
                         layers.put(JSONObject().put("id", "base-road-$c").put("type", "line").put("source", "s-roads").put("filter", cls(c)).put("minzoom", w.first)
@@ -57,6 +60,11 @@ object MapStyle {
                     }
                     layers.put(JSONObject().put("id", "base-peak").put("type", "circle").put("source", "s-peaks").put("minzoom", 4.5).put("layout", vis(st.visible))
                         .put("paint", JSONObject().put("circle-color", if (night) "#FF8A80" else "#FFCC80").put("circle-radius", 3.5).put("circle-stroke-color", "#000000").put("circle-stroke-width", 1).put("circle-opacity", op).put("circle-stroke-opacity", op)))
+                }
+                id == "osm:streets" || id == "osm:overlay" -> {
+                    // OpenStreetMap street map (OpenFreeMap tiles): saved areas work offline, elsewhere it needs signal
+                    if (!sources.has(OsmStyle.SOURCE)) sources.put(OsmStyle.SOURCE, OsmStyle.source())
+                    (if (id == "osm:streets") OsmStyle.streets(night, st.visible, op) else OsmStyle.overlay(night, st.visible, op)).forEach { layers.put(it) }
                 }
                 id == "online:topo" || id == "online:imagery" -> {
                     // live USGS National Map tiles (public domain). If the phone has no signal the tiles simply fail and the built-in map below shows through.
@@ -154,7 +162,7 @@ object MapStyle {
 
         for (s in DATA_SOURCES) if (!sources.has(s)) sources.put(s, JSONObject().put("type", "geojson").put("data", JSONObject().put("type", "FeatureCollection").put("features", JSONArray())))
         TAPPABLE.clear(); TAPPABLE += tappable
-        return JSONObject().put("version", 8).put("name", "FieldSurvey offline").put("sources", sources).put("layers", layers).toString()
+        return JSONObject().put("version", 8).put("name", "FieldSurvey offline").put("glyphs", "${LocalTileServer.BASE}/fonts/{fontstack}/{range}.pbf").put("sources", sources).put("layers", layers).toString()
     }
 
     private fun line(layers: JSONArray, src: String, colour: String, w: Double, st: LayerState?, op: Double) {

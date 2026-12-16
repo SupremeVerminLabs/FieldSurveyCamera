@@ -33,7 +33,8 @@ class AppContainer(val app: Application) {
     val exporter = Exporter(app, storage) { settings.current.jsonCompanion }
     val targets = com.fieldsurvey.app.target.TargetService(app)
     val datasets = com.fieldsurvey.app.map.DatasetStore(app) { targets.srtm() }
-    val tileServer = com.fieldsurvey.app.map.LocalTileServer(app, datasets)
+    val streetMap = com.fieldsurvey.app.map.StreetMapStore(app)
+    val tileServer = com.fieldsurvey.app.map.LocalTileServer(app, datasets, streetMap)
     val mapLayers = com.fieldsurvey.app.map.MapLayerStore(app)
     /** Set by the map to open one photo in the gallery. */
     val openPhotoRequest = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
