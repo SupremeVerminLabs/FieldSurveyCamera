@@ -64,6 +64,42 @@ class OfflineStreetMapTest {
         }
     }
 
+    /** A small protobuf walk of a glyph file: how many glyphs, and the letter A's size and bitmap length (MapLibre expects (w+6)*(h+6)). */
+    private fun describeGlyphs(b: ByteArray): String {
+        var i = 0
+        fun varint(): Long { var r = 0L; var sh = 0; while (true) { val c = b[i++].toInt() and 0xFF; r = r or ((c and 0x7F).toLong() shl sh); if (c < 0x80) return r; sh += 7 } }
+        val head = b.take(4).joinToString(" ") { "%02x".format(it) }
+        return runCatching {
+            var count = 0; var withBitmap = 0; var a = ""; var name = ""
+            val end0 = b.size
+            while (i < end0) {
+                val key = varint(); val wt = (key and 7).toInt(); val f = (key shr 3).toInt()
+                if (wt != 2) error("top field $f type $wt")
+                val len = varint().toInt(); val stackEnd = i + len
+                if (f != 1) { i = stackEnd; continue }
+                while (i < stackEnd) {
+                    val k = varint(); val t = (k and 7).toInt(); val ff = (k shr 3).toInt()
+                    when {
+                        t == 2 && ff == 1 -> { val l = varint().toInt(); name = String(b, i, l); i += l }
+                        t == 2 && ff == 3 -> {
+                            val l = varint().toInt(); val gEnd = i + l; var id = -1L; var bm = 0; var w = -1L; var h = -1L
+                            while (i < gEnd) {
+                                val gk = varint(); val gt = (gk and 7).toInt(); val gf = (gk shr 3).toInt()
+                                when (gt) { 0 -> { val v = varint(); when (gf) { 1 -> id = v; 3 -> w = v; 4 -> h = v } }; 2 -> { val bl = varint().toInt(); if (gf == 2) bm = bl; i += bl }; else -> error("glyph field $gf type $gt") }
+                            }
+                            count++; if (bm > 0) withBitmap++
+                            if (id == 65L) a = "A ${w}x$h bitmap $bm (expected ${(w + 6) * (h + 6)})"
+                        }
+                        t == 2 -> { val l = varint().toInt(); i += l }
+                        t == 0 -> varint()
+                        else -> error("stack field $ff type $t")
+                    }
+                }
+            }
+            "starts $head, font '$name', $count glyphs, $withBitmap with bitmaps, $a"
+        }.getOrElse { "starts $head, could not read: ${it.message}" }
+    }
+
     @After fun restore() {
         LocalTileServer.testOffline = false; UiTestHooks.mapStart = null
         container.settings.update { it.copy(nightMode = false) }
@@ -95,6 +131,7 @@ class OfflineStreetMapTest {
         val glyphs = container.tileServer.font(com.fieldsurvey.app.map.OsmStyle.FONT, "0-255")
         android.util.Log.i("FscStreetTest", "glyphs 0-255: ${glyphs?.size ?: "missing"}")
         assertTrue("label glyphs could not be fetched or found", glyphs != null && glyphs.isNotEmpty())
+        android.util.Log.i("FscStreetTest", "glyph file: " + describeGlyphs(glyphs!!))
         assertTrue("area not saved: $msg", msg.startsWith("Saved"))
 
         // now "offline": online requests fail and the online cache is emptied, so only the saved area can answer
