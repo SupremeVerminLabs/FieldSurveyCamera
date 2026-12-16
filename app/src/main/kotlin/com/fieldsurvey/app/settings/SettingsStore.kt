@@ -20,6 +20,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 enum class ReticleStyle(val label: String) { SIMPLE("Simple cross"), WIRE("Full-screen wire"), RINGS("Degree rings"), NONE("None") }
+/** How much the live camera display shows (Minimal / Standard / Detailed). Display only: saved photos and their records are not affected. */
+enum class HudDensity(val label: String) { MINIMAL("Minimal"), STANDARD("Standard"), DETAILED("Detailed") }
 enum class FlashSetting(val label: String) { OFF("Off"), AUTO("Auto"), ON("On") }
 enum class TargetMethod(val label: String) { GROUND("Ground plane (camera height)"), KNOWN_ELEVATION("Known target elevation"), TERRAIN("Terrain tiles") }
 
@@ -32,6 +34,7 @@ data class AppSettings(
     val resolutionByLens: Map<String, String> = emptyMap(),
     val keepScreenOn: Boolean = true,
     val showHud: Boolean = true,
+    val hudDensity: HudDensity = HudDensity.STANDARD,
     /** Name of the OverlayConfig that drives the live HUD text, the gallery preview default and saved HUD copies. */
     val hudStyle: String = "Detailed",
     /** Write a `_HUD.jpg` in [hudStyle] after each capture (in the background; the original is never touched). */
@@ -141,6 +144,7 @@ class SettingsStore(context: Context) {
             resolutionByLens = decodeMap(prefs.getString("resolution_by_lens", "") ?: ""),
             keepScreenOn = prefs.getBoolean("keep_screen_on", d.keepScreenOn),
             showHud = prefs.getBoolean("show_hud", d.showHud),
+            hudDensity = enumOf("hud_density", d.hudDensity),
             hudStyle = prefs.getString("hud_style", null) ?: legacyAuto ?: d.hudStyle,
             saveHudCopy = prefs.getBoolean("save_hud_copy", legacyAuto != null),
             reticle = if (prefs.contains("reticle")) enumOf("reticle", d.reticle)
@@ -213,7 +217,7 @@ class SettingsStore(context: Context) {
             putString("quick_tags", s.quickTags.joinToString("|"))
             putBoolean("ar_spots", s.arMarkers).remove("ar_markers").putString("range_limits", RangeLimitsJson.encode(s.rangeLimits)).putBoolean("night_mode", s.nightMode)
             putString("hud_colors", com.fieldsurvey.core.HudPalette.encode(s.hudColors)).putBoolean("show_active_lens", s.showActiveLens).putBoolean("camera_settings_display", s.cameraSettingsDisplay).putString("camera_display_items", CameraDisplayItem.encode(s.cameraDisplayItems))
-            putString("hud_tracking", s.hudTracking.name).putString("live_hud_items", LiveHudItem.encode(s.liveHudItems)).putBoolean("guide_seen", s.guideSeen)
+            putString("hud_density", s.hudDensity.name).putString("hud_tracking", s.hudTracking.name).putString("live_hud_items", LiveHudItem.encode(s.liveHudItems)).putBoolean("guide_seen", s.guideSeen)
             putString("target_method", s.targetMethod.name).putFloat("camera_height_m", s.cameraHeightM.toFloat())
             if (s.knownTargetElevationM != null) putFloat("known_target_elev_m", s.knownTargetElevationM.toFloat()) else remove("known_target_elev_m")
         }.apply()

@@ -1,6 +1,7 @@
 package com.fieldsurvey.app.ui
 
 import com.fieldsurvey.app.R as FscRes
+import com.fieldsurvey.app.settings.HudDensity
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.hardware.camera2.CameraMetadata
@@ -528,7 +529,6 @@ fun CameraScreen(
         out
     }
 
-    SurveyLookProvider {
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         if (cameraGranted) {
             AndroidView(
@@ -557,7 +557,7 @@ fun CameraScreen(
             PreviewGraphics(
                 imageAspect = imageAspect, screenFov = fov?.let { com.fieldsurvey.core.ScreenMapping.screenFov(it.first, it.second, landscape) },
                 elevation = display.elevation, roll = display.roll,
-                showGrid = settings.showGrid, showHorizon = settings.showHorizon, reticle = settings.reticle,
+                showGrid = settings.showGrid, showHorizon = settings.showHorizon, reticle = settings.reticle, look = LocalSurveyLook.current,
                 ladderRangeDeg = if (settings.wideElevationLadder) 90 else 20,
                 focusPoint = focusPoint, focusLocked = st.focusLocked,
                 pins = pins + listOfNotNull(refPin), ring = ring, night = settings.nightMode,
@@ -575,34 +575,67 @@ fun CameraScreen(
             }
         }
 
+        // ---- Camping / Engineering chrome (Classic draws none of it) ----
+        val look = LocalSurveyLook.current
+        val density = settings.hudDensity
+        val strip = com.fieldsurvey.core.PositionStrip.of(record?.location, settings.coordinateMode, settings.unitSystem)
+        val nextPhoto = remember(repo.records, settings.project) {
+            com.fieldsurvey.core.PhotoNumbers.label(com.fieldsurvey.core.PhotoNumbers.next(repo.records, settings.project))
+        }
+        val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+        val showInstruments = look != SurveyLook.Classic && density != HudDensity.MINIMAL && cameraGranted && settings.showHeadingTape && settings.showHud &&
+            repeatRef == null && frozenLines == null && fontScale <= 1.35f &&
+            (landscape || androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp >= 700)
+        // Minimal keeps the picture clear: only warnings stay in the HUD text.
+        val shownHud = if (density == HudDensity.MINIMAL) hudLines.filter { it.second == HudColors.Warn } else hudLines
+        val steadyText = if (settings.hudTracking == com.fieldsurvey.core.HudTracking.PRECISE) (if (steady) " ● steady" else " ○ moving") else null
+        val liveTilt = if (display.orientationStale) null else display.elevation
+        val liveRoll = if (display.orientationStale) null else display.roll
         val top: @Composable () -> Unit = {
             Column {
-                if (settings.showHeadingTape) {
-                    Box {
-                        HeadingTape(tapeBearing, tapeSuffix, tapeWarn,
-                            marks = (if (useTrue && settings.arMarkers) { val h = currentPoint(c); if (h == null) emptyList() else markers.mapNotNull { m -> Geo.distanceBearing(h.lat, h.lon, m.latitude, m.longitude).let { (d, b) -> if (settings.rangeLimits.isVisible(m, d, m.id == activeMarker)) Triple(m.name, b, m.id == activeMarker) else null } } } else emptyList()) + (if (useTrue) skyBodies.map { Triple(it.name, it.azimuthDeg, false) } else emptyList()))
-                        Text(bearingReadout(readoutBearing, tapeSuffix) + (if (settings.hudTracking == com.fieldsurvey.core.HudTracking.PRECISE) (if (steady) " ● steady" else " ○ moving") else ""),
-                            color = if (tapeWarn) HudColors.Warn else if (steady) HudColors.Good else HudColors.Accent, fontFamily = FontFamily.Monospace,
-                            fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                            modifier = Modifier.align(Alignment.TopCenter).padding(top = 1.dp).background(HudColors.PanelStrong, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp))
+                TitleBlock(settings.project, if (settings.showHud) nextPhoto else null, compact = landscape)
+                Column(if (look == SurveyLook.Engineering) Modifier.background(look.panel) else Modifier) {
+                    if (settings.showHeadingTape) {
+                        Box {
+                            HeadingTape(tapeBearing, tapeSuffix, tapeWarn,
+                                marks = (if (useTrue && settings.arMarkers) { val h = currentPoint(c); if (h == null) emptyList() else markers.mapNotNull { m -> Geo.distanceBearing(h.lat, h.lon, m.latitude, m.longitude).let { (d, b) -> if (settings.rangeLimits.isVisible(m, d, m.id == activeMarker)) Triple(m.name, b, m.id == activeMarker) else null } } } else emptyList()) + (if (useTrue) skyBodies.map { Triple(it.name, it.azimuthDeg, false) } else emptyList()))
+                            // the new displays show the bearing in their own instrument; this box stays whenever that instrument is hidden
+                            if (!showInstruments) Text(bearingReadout(readoutBearing, tapeSuffix) + (steadyText ?: ""),
+                                color = if (tapeWarn) HudColors.Warn else if (steady) HudColors.Good else HudColors.Accent, fontFamily = FontFamily.Monospace,
+                                fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                                modifier = Modifier.align(Alignment.TopCenter).padding(top = 1.dp).background(HudColors.PanelStrong, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp))
+                        }
+                    }
+                    if (showInstruments && look == SurveyLook.Engineering) {
+                        SurveyInstruments(readoutBearing, useTrue, tapeWarn, liveTilt, liveRoll, density, steadyText, compact = landscape)
                     }
                 }
-                if (cameraGranted && !landscape && settings.showHeadingTape && settings.showHud &&
-                    repeatRef == null && frozenLines == null && !moreOpen &&
-                    androidx.compose.ui.platform.LocalDensity.current.fontScale <= 1.35f &&
-                    androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp >= 730) {
-                    SurveyInstruments(readoutBearing?.toDouble(), bearingReadout(readoutBearing, tapeSuffix), tapeWarn,
-                        if (display.orientationStale) null else display.elevation?.toDouble(),
-                        if (display.orientationStale) null else display.roll?.toDouble())
-                }
                 Row(Modifier.fillMaxWidth().heightIn(max = hudCap).padding(6.dp), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.SpaceBetween) {
-                    if (hudLines.isNotEmpty()) HudTextPanel(hudLines, Modifier.weight(1f, fill = false).widthIn(max = 420.dp)) else Spacer(Modifier.width(1.dp))
-                    StatusChips(st, pro, settings, onLens = { proOpen = !proOpen }, trackStatus = trackRec.status, onTracks = onTracks, guiding = activeMarker != null, onStopGuide = { c.markers.setActive(null) },
-                        onShowPhoto = markers.firstOrNull { it.id == activeMarker }?.photoId?.let { pid -> c.repository.state.value.records.firstOrNull { it.captureId == pid } }
-                            ?.takeIf { it.captureId != repeatRef?.captureId }?.let { rec -> { c.pipeline.repeatReference.value = rec } })
+                    Column(Modifier.weight(1f, fill = false).widthIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (showInstruments && look == SurveyLook.Camping) {
+                            SurveyInstruments(readoutBearing, useTrue, tapeWarn, liveTilt, liveRoll, density, steadyText, compact = landscape)
+                        }
+                        if (shownHud.isNotEmpty()) HudTextPanel(shownHud, Modifier.fillMaxWidth())
+                    }
+                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (settings.showHud) GpsChip(strip)
+                        StatusChips(st, pro, settings, onLens = { proOpen = !proOpen }, trackStatus = trackRec.status, onTracks = onTracks, guiding = activeMarker != null, onStopGuide = { c.markers.setActive(null) },
+                            onShowPhoto = markers.firstOrNull { it.id == activeMarker }?.photoId?.let { pid -> c.repository.state.value.records.firstOrNull { it.captureId == pid } }
+                                ?.takeIf { it.captureId != repeatRef?.captureId }?.let { rec -> { c.pipeline.repeatReference.value = rec } })
+                    }
                 }
             }
         }
+        val stripUi: @Composable () -> Unit = {
+            if (look != SurveyLook.Classic && settings.showHud && density != HudDensity.MINIMAL) {
+                val extra = if (density == HudDensity.DETAILED) record?.location?.let { l ->
+                    listOfNotNull(l.horizontalAccuracyM?.let { "±" + com.fieldsurvey.core.Units.formatLength(it, settings.unitSystem) + " H" },
+                        l.verticalAccuracyM?.let { "±" + com.fieldsurvey.core.Units.formatLength(it, settings.unitSystem) + " V" }).joinToString(" · ").ifEmpty { null }
+                } else null
+                PositionStripBar(strip, extra, compact = landscape)
+            }
+        }
+        val barBg = if (look == SurveyLook.Classic) Modifier else Modifier.background(look.panel)
         val messages: @Composable () -> Unit = {
             Column(Modifier.padding(horizontal = 8.dp)) {
                 st.error?.let { Banner("Camera: $it", HudColors.Warn) }
@@ -705,6 +738,7 @@ fun CameraScreen(
                     }
                 },
                 onTest = onTest, onTracks = onTracks, onMap = onMap,
+                density = density, onDensity = { d -> c.settings.update { it.copy(hudDensity = d) } },
             )
         }
         val shutterButton: @Composable () -> Unit = { ShutterButton(enabled = st.bound && !busy && countdown == 0 && !st.transitioning, busy = busy, video = videoMode, recording = recordingVideo, onClick = { shutter() }) }
@@ -718,9 +752,10 @@ fun CameraScreen(
                     messages()
                     pro_()
                     zoom()
-                    toggles(false)
+                    stripUi()
+                    LookBottomBar { toggles(false) }
                 }
-                Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().then(barBg).padding(horizontal = 24.dp, vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     galleryButton(); shutterButton(); settingsButton()
                 }
             }
@@ -732,10 +767,11 @@ fun CameraScreen(
                         messages()
                         Box(Modifier.widthIn(max = 560.dp)) { pro_() }
                         zoom()
-                        toggles(false)
+                        stripUi()
+                        LookBottomBar { toggles(false) }
                     }
                 }
-                Column(Modifier.width(96.dp).fillMaxHeight().padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                Column(Modifier.width(96.dp).fillMaxHeight().then(barBg).padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.SpaceBetween) {
                     settingsButton()
                     shutterButton()
@@ -745,7 +781,6 @@ fun CameraScreen(
         }
     }
 
-    } // SurveyLookProvider
 
     calProposal?.let { cp ->
         AlertDialog(
@@ -917,6 +952,7 @@ private fun QuickToggles(
     videoMode: Boolean, onVideo: () -> Unit,
     onFlash: () -> Unit, onTimer: () -> Unit, onGrid: () -> Unit, onTorch: () -> Unit, onFreeze: () -> Unit, onPro: () -> Unit, onNote: () -> Unit,
     moreOpen: Boolean, onMore: () -> Unit, markerActive: Boolean, calibrating: Boolean, onCalibrate: () -> Unit, onTest: () -> Unit, onTracks: () -> Unit = {}, onMap: () -> Unit = {},
+    density: HudDensity = HudDensity.STANDARD, onDensity: (HudDensity) -> Unit = {},
 ) {
     // Field actions stay on the main row; the rest sit under "More". "More" lights up when something
     // hidden is switched on, so a hidden torch or timer is never a surprise.
@@ -936,8 +972,7 @@ private fun QuickToggles(
                 else -> "Collapsed"
             }, onClick = onMore)
     }
-    val secondary: @Composable () -> Unit = {
-        SurveyToolGrid(buildList {
+    val tools = buildList<SurveyTool> {
             add(SurveyTool(FscRes.drawable.fsc_track, "Tracks", onClick = onTracks))
             add(SurveyTool(FscRes.drawable.fsc_pin, "Pins", onClick = onPins))
             add(SurveyTool(FscRes.drawable.fsc_orbit, "Orbit", orbitActive, onOrbit))
@@ -952,14 +987,10 @@ private fun QuickToggles(
             add(SurveyTool(FscRes.drawable.fsc_note, "Note", onClick = onNote))
             if (markerActive) add(SurveyTool(FscRes.drawable.fsc_calibrate, if (calibrating) "Calibrating…" else "Calibrate", calibrating, onCalibrate))
             add(SurveyTool(FscRes.drawable.fsc_quality, "Test", onClick = onTest))
-        })
     }
     // Keep More near the shutter when ControlStack scrolls from the bottom.
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        if (moreOpen) {
-            secondary()
-            SurveyLookPicker()
-        }
+        if (moreOpen) MoreTray(tools, density, onDensity)
         if (vertical) primary()
         else FlowRow(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.Center) { primary() }
     }
