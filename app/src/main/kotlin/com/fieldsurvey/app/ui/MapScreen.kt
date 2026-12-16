@@ -585,7 +585,7 @@ private fun InfoPanel(
         centreElev?.let { Text(it, color = HudColors.Muted, fontSize = 12.sp) }
         status?.let { Text(it, color = HudColors.Info, fontSize = 12.sp) }
         val onlineFailing by c.tileServer.onlineFailing.collectAsStateWithLifecycle()
-        val onlineOn = c.mapLayers.config.collectAsStateWithLifecycle().value.layers.any { it.visible && it.id.startsWith("online:") }
+        val onlineOn = c.mapLayers.config.collectAsStateWithLifecycle().value.layers.any { it.visible && (it.id.startsWith("online:") || it.id == MapLayerStore.LIDAR) }
         if (onlineFailing && onlineOn) Text("The online map isn't loading (no signal, or the map service is down). Showing the offline map.", color = HudColors.Caution, fontSize = 12.sp)
         val streetsMissing by c.tileServer.streetsMissing.collectAsStateWithLifecycle()
         val streetsOn = c.mapLayers.config.collectAsStateWithLifecycle().value.layers.any { it.visible && it.id == "osm:streets" }
@@ -664,10 +664,12 @@ private fun LayerSheet(c: AppContainer, cfg: com.fieldsurvey.app.map.MapConfig, 
                 TextButton(onClose) { Text("Done") }
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("streets" to "Street map", "satellite" to "Satellite (online)", "topo" to "Topo map (online)", "imagery" to "Imported imagery", "hillshade" to "Hillshade", "terrain" to "Terrain", "combined" to "Combined").forEach { (k, l) ->
+                listOf("streets" to "Street map", "satellite" to "Satellite (online)", "topo" to "Topo map (online)", "lidar" to "Lidar (online)", "imagery" to "Imported imagery", "hillshade" to "Hillshade", "terrain" to "Terrain", "combined" to "Combined").forEach { (k, l) ->
                     AssistChip({ c.mapLayers.quick(k) }, { Text(l) })
                 }
             }
+            if (cfg.layers.any { it.id == MapLayerStore.LIDAR && it.visible })
+                Text("Lidar hillshade: zoom in until the screen shows about 3 km across or less to see 1 m lidar, where USGS has flown it. Elsewhere it shows about 10 m detail. US only.", color = HudColors.Hint, fontSize = 12.sp)
             StreetMapOffline(c, visibleBox)
             if (datasets.none { it.kind == DatasetKind.IMAGERY }) Text("No aerial imagery imported: import an MBTiles package in Offline data.", color = HudColors.Caution, fontSize = 12.sp)
             if (datasets.none { it.kind == DatasetKind.DEM } && c.targets.srtm() == null) Text("No terrain imported: terrain layers stay empty until you import a DEM GeoTIFF (or SRTM tiles).", color = HudColors.Caution, fontSize = 12.sp)

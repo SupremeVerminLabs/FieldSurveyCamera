@@ -27,6 +27,8 @@ class MapLayerStore(context: Context) {
     val config: StateFlow<MapConfig> = _cfg
 
     companion object {
+        /** Lidar hillshade from the USGS 3DEP elevation service. */
+        const val LIDAR = "lidar:hillshade"
         val SURVEY = listOf("srv:tracks", "srv:cones", "srv:photos", "srv:targets", "srv:recon", "srv:markers")
         fun label(id: String, datasets: List<DatasetInfo>): String = when {
             id == "base:usa" -> "Basic USA map (states, lakes, cities)"
@@ -35,6 +37,7 @@ class MapLayerStore(context: Context) {
             id == "osm:overlay" -> "Roads and names over satellite (OpenStreetMap)"
             id == "online:topo" -> "Online topo map (USGS, US only; needs signal)"
             id == "online:imagery" -> "Online satellite imagery (USGS, US only; needs signal)"
+            id == LIDAR -> "Lidar hillshade (USGS 3DEP, US only; needs signal, areas you've looked at are kept)"
             id.startsWith("ter:") -> runCatching { TerrainStyle.valueOf(id.removePrefix("ter:")).label }.getOrDefault(id)
             id.startsWith("img:") || id.startsWith("vec:") -> datasets.firstOrNull { it.id == id.substring(4) }?.name ?: id
             else -> when (id) { "srv:tracks" -> "GPS tracks"; "srv:cones" -> "Photo view cones (estimated viewing geometry)"; "srv:photos" -> "Photo positions"; "srv:targets" -> "Estimated targets and points"; "srv:recon" -> "Reconciled positions (estimated from several photos)"; "srv:markers" -> "Markers"; else -> id }
@@ -42,7 +45,7 @@ class MapLayerStore(context: Context) {
     }
 
     private fun defaults(): List<LayerState> = listOf(LayerState("base:usa", true, 1f), LayerState("base:detail", true, 1f), LayerState("osm:streets", true, 1f),
-        LayerState("online:topo", false, 1f), LayerState("online:imagery", false, 1f), LayerState("osm:overlay", false, 1f)) +
+        LayerState("online:topo", false, 1f), LayerState("online:imagery", false, 1f), LayerState(LIDAR, false, 0.55f), LayerState("osm:overlay", false, 1f)) +
         TerrainStyle.values().map { LayerState("ter:${it.name}", it == TerrainStyle.HILLSHADE, if (it == TerrainStyle.HILLSHADE) 0.6f else 0.7f) } +
             SURVEY.map { LayerState(it, true, 1f) }
 
@@ -88,6 +91,11 @@ class MapLayerStore(context: Context) {
             val i = l0.indexOfFirst { it.id == "online:imagery" }; val on = i >= 0 && l0[i].visible
             l0 = if (i < 0) l0 + LayerState("osm:overlay", false, 1f) else l0.take(i + 1) + LayerState("osm:overlay", on, 1f) + l0.drop(i + 1)
         }
+        // saved layouts from before the lidar hillshade: it goes just under the roads-over-satellite names (off)
+        if (l0.none { it.id == LIDAR }) {
+            val i = l0.indexOfFirst { it.id == "osm:overlay" }.takeIf { it >= 0 } ?: (l0.indexOfLast { it.id.startsWith("online:") || it.id == "osm:streets" || it.id.startsWith("base:") } + 1)
+            l0 = l0.take(i) + LayerState(LIDAR, false, 0.55f) + l0.drop(i)
+        }
         // saved layouts from before reconciled positions: add the layer just above the estimated targets
         if (l0.none { it.id == "srv:recon" }) { val i = l0.indexOfFirst { it.id == "srv:targets" }; l0 = if (i < 0) l0 + LayerState("srv:recon", true, 1f) else l0.take(i + 1) + LayerState("srv:recon", true, 1f) + l0.drop(i + 1) }
         var l = l0.filter { !(it.id.startsWith("img:") || it.id.startsWith("vec:")) || it.id in ids }
@@ -118,6 +126,8 @@ class MapLayerStore(context: Context) {
             "streets" -> when (s.id) { "osm:streets" -> s.copy(visible = true, opacity = 1f); "online:imagery", "online:topo", "osm:overlay" -> s.copy(visible = false); else -> s }
             "satellite" -> when (s.id) { "online:imagery" -> s.copy(visible = true, opacity = 1f); "osm:overlay" -> s.copy(visible = true); "online:topo" -> s.copy(visible = false); else -> s }
             "topo" -> when (s.id) { "online:imagery", "osm:overlay" -> s.copy(visible = false); "online:topo" -> s.copy(visible = true, opacity = 1f); else -> s }
+            // lidar hillshade over whatever background is showing, see-through enough to keep it readable
+            "lidar" -> if (s.id == LIDAR) s.copy(visible = true, opacity = 0.6f) else s
             "imagery" -> if (img) s.copy(visible = true) else if (s.id.startsWith("ter:")) s.copy(visible = false) else s
             "hillshade" -> if (img) s.copy(visible = false) else if (s.id.startsWith("ter:")) s.copy(visible = ter == TerrainStyle.MULTI_HILLSHADE.name, opacity = 1f) else s
             "terrain" -> if (img) s.copy(visible = false) else if (s.id.startsWith("ter:")) s.copy(visible = ter == TerrainStyle.ELEVATION.name || ter == TerrainStyle.HILLSHADE.name || ter == TerrainStyle.CONTOURS.name,

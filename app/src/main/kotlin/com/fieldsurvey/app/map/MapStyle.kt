@@ -73,6 +73,12 @@ object MapStyle {
                         .put("minzoom", 0).put("maxzoom", 16).put("attribution", if (id == "online:topo") "USGS The National Map (public domain)" else "USDA, USGS The National Map: Orthoimagery (public domain)"))
                     layers.put(JSONObject().put("id", id).put("type", "raster").put("source", "s-$id").put("layout", vis(st.visible)).put("paint", JSONObject().put("raster-opacity", op)))
                 }
+                id == MapLayerStore.LIDAR -> {
+                    // lidar hillshade, fetched by the phone's own tile server (which keeps what was looked at); no signal: tiles fail and the map below shows through
+                    sources.put("s-$id", JSONObject().put("type", "raster").put("tiles", JSONArray().put("${LocalTileServer.BASE}/lidar/{z}/{x}/{y}.png")).put("tileSize", 256)
+                        .put("minzoom", com.fieldsurvey.core.Usgs3dep.MIN_ZOOM).put("maxzoom", com.fieldsurvey.core.Usgs3dep.MAX_ZOOM).put("attribution", com.fieldsurvey.core.Usgs3dep.ATTRIBUTION))
+                    layers.put(JSONObject().put("id", id).put("type", "raster").put("source", "s-$id").put("layout", vis(st.visible)).put("paint", JSONObject().put("raster-opacity", op)))
+                }
                 id.startsWith("img:") -> {
                     val d = datasets.firstOrNull { it.id == id.substring(4) && it.enabled } ?: continue
                     val src = JSONObject().put("type", "raster").put("tiles", JSONArray().put("${LocalTileServer.BASE}/mbt/${d.id}/{z}/{x}/{y}")).put("tileSize", 256)
