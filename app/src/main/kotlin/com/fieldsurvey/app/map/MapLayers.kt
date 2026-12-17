@@ -18,6 +18,10 @@ data class MapConfig(
     /** Show only this project's photos and tracks (null = all). */
     val project: String?,
     val coneLengthM: Double,
+    /** How the lidar layer is drawn: a [com.fieldsurvey.core.Usgs3dep.View] key. */
+    val lidarView: String = com.fieldsurvey.core.Usgs3dep.View.MULTI.key,
+    /** Lidar contour spacing: a [com.fieldsurvey.core.Usgs3dep.Contours] key. */
+    val lidarContours: String = com.fieldsurvey.core.Usgs3dep.Contours.FT5.key,
 )
 
 /** Persisted layer manager state; reconciles with the datasets that exist (new datasets appear, deleted ones disappear). */
@@ -29,6 +33,10 @@ class MapLayerStore(context: Context) {
     companion object {
         /** Lidar hillshade from the USGS 3DEP elevation service. */
         const val LIDAR = "lidar:hillshade"
+        /** Contour lines drawn from the same lidar. */
+        const val LIDAR_CONTOURS = "lidar:contours"
+        const val OPENTOPO = "online:opentopo"
+        const val HYDRO = "online:hydro"
         val SURVEY = listOf("srv:tracks", "srv:cones", "srv:photos", "srv:targets", "srv:recon", "srv:markers")
         fun label(id: String, datasets: List<DatasetInfo>): String = when {
             id == "base:usa" -> "Basic USA map (states, lakes, cities)"
@@ -37,7 +45,10 @@ class MapLayerStore(context: Context) {
             id == "osm:overlay" -> "Roads and names over satellite (OpenStreetMap)"
             id == "online:topo" -> "Online topo map (USGS, US only; needs signal)"
             id == "online:imagery" -> "Online satellite imagery (USGS, US only; needs signal)"
-            id == LIDAR -> "Lidar hillshade (USGS 3DEP, US only; needs signal, areas you've looked at are kept)"
+            id == LIDAR -> "Lidar (USGS 3DEP, US only; needs signal unless saved)"
+            id == LIDAR_CONTOURS -> "Lidar contour lines (USGS 3DEP; close in only)"
+            id == OPENTOPO -> "OpenTopoMap (contours and trails; needs signal)"
+            id == HYDRO -> "Streams and lakes (USGS; needs signal)"
             id.startsWith("ter:") -> runCatching { TerrainStyle.valueOf(id.removePrefix("ter:")).label }.getOrDefault(id)
             id.startsWith("img:") || id.startsWith("vec:") -> datasets.firstOrNull { it.id == id.substring(4) }?.name ?: id
             else -> when (id) { "srv:tracks" -> "GPS tracks"; "srv:cones" -> "Photo view cones (estimated viewing geometry)"; "srv:photos" -> "Photo positions"; "srv:targets" -> "Estimated targets and points"; "srv:recon" -> "Reconciled positions (estimated from several photos)"; "srv:markers" -> "Markers"; else -> id }
@@ -45,7 +56,8 @@ class MapLayerStore(context: Context) {
     }
 
     private fun defaults(): List<LayerState> = listOf(LayerState("base:usa", true, 1f), LayerState("base:detail", true, 1f), LayerState("osm:streets", true, 1f),
-        LayerState("online:topo", false, 1f), LayerState("online:imagery", false, 1f), LayerState(LIDAR, false, 0.55f), LayerState("osm:overlay", false, 1f)) +
+        LayerState("online:topo", false, 1f), LayerState(OPENTOPO, false, 1f), LayerState("online:imagery", false, 1f), LayerState(LIDAR, false, 0.55f),
+        LayerState(LIDAR_CONTOURS, false, 1f), LayerState(HYDRO, false, 1f), LayerState("osm:overlay", false, 1f)) +
         TerrainStyle.values().map { LayerState("ter:${it.name}", it == TerrainStyle.HILLSHADE, if (it == TerrainStyle.HILLSHADE) 0.6f else 0.7f) } +
             SURVEY.map { LayerState(it, true, 1f) }
 
@@ -54,7 +66,8 @@ class MapLayerStore(context: Context) {
         val t = runCatching { JSONObject(prefs.getString("terrain", null) ?: "") }.getOrNull()
         val tp = if (t == null) TerrainParams() else TerrainParams(t.optDouble("az", 315.0), t.optDouble("alt", 45.0), t.optDouble("ex", 1.0),
             contourM = t.optDouble("contour", Double.NaN).takeIf { !it.isNaN() }, reliefRadiusM = t.optDouble("reliefR", 15.0), reliefRangeM = t.optDouble("reliefRange", 1.0))
-        return MapConfig(layers, tp, prefs.getString("project", null), prefs.getFloat("cone", 50f).toDouble())
+        return MapConfig(layers, tp, prefs.getString("project", null), prefs.getFloat("cone", 50f).toDouble(),
+            com.fieldsurvey.core.Usgs3dep.View.of(prefs.getString("lidarView", null)).key, com.fieldsurvey.core.Usgs3dep.Contours.of(prefs.getString("lidarContours", null)).key)
     }
 
     private fun save(c: MapConfig) {
@@ -62,7 +75,8 @@ class MapLayerStore(context: Context) {
             .putString("terrain", JSONObject().put("az", c.terrain.azimuthDeg).put("alt", c.terrain.altitudeDeg).put("ex", c.terrain.exaggeration)
                 // Android's JSONObject refuses NaN: "auto" contours are stored as an absent key, which load() reads back as null
                 .apply { c.terrain.contourM?.let { put("contour", it) } }.put("reliefR", c.terrain.reliefRadiusM).put("reliefRange", c.terrain.reliefRangeM).toString())
-            .putString("project", c.project).putFloat("cone", c.coneLengthM.toFloat()).apply()
+            .putString("project", c.project).putFloat("cone", c.coneLengthM.toFloat())
+            .putString("lidarView", c.lidarView).putString("lidarContours", c.lidarContours).apply()
     }
 
     fun update(f: (MapConfig) -> MapConfig) {
@@ -95,6 +109,11 @@ class MapLayerStore(context: Context) {
         if (l0.none { it.id == LIDAR }) {
             val i = l0.indexOfFirst { it.id == "osm:overlay" }.takeIf { it >= 0 } ?: (l0.indexOfLast { it.id.startsWith("online:") || it.id == "osm:streets" || it.id.startsWith("base:") } + 1)
             l0 = l0.take(i) + LayerState(LIDAR, false, 0.55f) + l0.drop(i)
+        }
+        // saved layouts from before OpenTopoMap, lidar contours and the streams overlay: each goes in next to its neighbour (off)
+        for ((nid, after) in listOf(OPENTOPO to "online:topo", LIDAR_CONTOURS to LIDAR, HYDRO to LIDAR_CONTOURS)) if (l0.none { it.id == nid }) {
+            val i = l0.indexOfFirst { it.id == after }
+            l0 = if (i < 0) l0 + LayerState(nid, false, 1f) else l0.take(i + 1) + LayerState(nid, false, 1f) + l0.drop(i + 1)
         }
         // saved layouts from before reconciled positions: add the layer just above the estimated targets
         if (l0.none { it.id == "srv:recon" }) { val i = l0.indexOfFirst { it.id == "srv:targets" }; l0 = if (i < 0) l0 + LayerState("srv:recon", true, 1f) else l0.take(i + 1) + LayerState("srv:recon", true, 1f) + l0.drop(i + 1) }
@@ -146,9 +165,10 @@ class MapLayerStore(context: Context) {
         val img = s.id.startsWith("img:"); val ter = s.id.removePrefix("ter:")
         when (mode) {
             // backgrounds: only the street map and the two USGS layers swap, so imported data stays as it was
-            "streets" -> when (s.id) { "osm:streets" -> s.copy(visible = true, opacity = 1f); "online:imagery", "online:topo", "osm:overlay" -> s.copy(visible = false); else -> s }
-            "satellite" -> when (s.id) { "online:imagery" -> s.copy(visible = true, opacity = 1f); "osm:overlay" -> s.copy(visible = true); "online:topo" -> s.copy(visible = false); else -> s }
-            "topo" -> when (s.id) { "online:imagery", "osm:overlay" -> s.copy(visible = false); "online:topo" -> s.copy(visible = true, opacity = 1f); else -> s }
+            "streets" -> when (s.id) { "osm:streets" -> s.copy(visible = true, opacity = 1f); "online:imagery", "online:topo", OPENTOPO, "osm:overlay" -> s.copy(visible = false); else -> s }
+            "satellite" -> when (s.id) { "online:imagery" -> s.copy(visible = true, opacity = 1f); "osm:overlay" -> s.copy(visible = true); "online:topo", OPENTOPO -> s.copy(visible = false); else -> s }
+            "topo" -> when (s.id) { "online:imagery", "osm:overlay", OPENTOPO -> s.copy(visible = false); "online:topo" -> s.copy(visible = true, opacity = 1f); else -> s }
+            "opentopo" -> when (s.id) { "online:imagery", "osm:overlay", "online:topo" -> s.copy(visible = false); OPENTOPO -> s.copy(visible = true, opacity = 1f); else -> s }
             // lidar hillshade over whatever background is showing, see-through enough to keep it readable
             "lidar" -> if (s.id == LIDAR) s.copy(visible = true, opacity = 0.6f) else s
             "imagery" -> if (img) s.copy(visible = true) else if (s.id.startsWith("ter:")) s.copy(visible = false) else s

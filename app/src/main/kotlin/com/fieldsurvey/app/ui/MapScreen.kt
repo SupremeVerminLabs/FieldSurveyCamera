@@ -585,7 +585,7 @@ private fun InfoPanel(
         centreElev?.let { Text(it, color = HudColors.Muted, fontSize = 12.sp) }
         status?.let { Text(it, color = HudColors.Info, fontSize = 12.sp) }
         val onlineFailing by c.tileServer.onlineFailing.collectAsStateWithLifecycle()
-        val onlineOn = c.mapLayers.config.collectAsStateWithLifecycle().value.layers.any { it.visible && (it.id.startsWith("online:") || it.id == MapLayerStore.LIDAR) }
+        val onlineOn = c.mapLayers.config.collectAsStateWithLifecycle().value.layers.any { it.visible && (it.id.startsWith("online:") || it.id.startsWith("lidar:")) }
         if (onlineFailing && onlineOn) Text("The online map isn't loading (no signal, or the map service is down). Showing the offline map.", color = HudColors.Caution, fontSize = 12.sp)
         val streetsMissing by c.tileServer.streetsMissing.collectAsStateWithLifecycle()
         val streetsOn = c.mapLayers.config.collectAsStateWithLifecycle().value.layers.any { it.visible && it.id == "osm:streets" }
@@ -665,7 +665,7 @@ private fun LayerSheet(c: AppContainer, cfg: com.fieldsurvey.app.map.MapConfig, 
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 AssistChip({ c.mapLayers.solo(MapLayerStore.LIDAR) }, { Text("Lidar only") }, Modifier.testTag("layer_lidar_only"))
-                listOf("streets" to "Street map", "satellite" to "Satellite (online)", "topo" to "Topo map (online)", "lidar" to "Lidar on top (online)", "imagery" to "Imported imagery", "hillshade" to "Hillshade", "terrain" to "Terrain", "combined" to "Combined").forEach { (k, l) ->
+                listOf("streets" to "Street map", "satellite" to "Satellite (online)", "topo" to "Topo map (online)", "opentopo" to "OpenTopoMap (online)", "lidar" to "Lidar on top (online)", "imagery" to "Imported imagery", "hillshade" to "Hillshade", "terrain" to "Terrain", "combined" to "Combined").forEach { (k, l) ->
                     AssistChip({ c.mapLayers.quick(k) }, { Text(l) })
                 }
             }
@@ -678,8 +678,7 @@ private fun LayerSheet(c: AppContainer, cfg: com.fieldsurvey.app.map.MapConfig, 
                     TextButton({ c.mapLayers.restoreSolo() }, Modifier.testTag("layer_solo_back")) { Text(before.count { it.value }.let { n -> if (n == 1) "Back to my 1 layer" else "Back to my $n layers" }) }
                 }
             }
-            if (cfg.layers.any { it.id == MapLayerStore.LIDAR && it.visible })
-                Text("Lidar hillshade: zoom in until the screen shows about 3 km across or less to see 1 m lidar, where USGS has flown it. Elsewhere it shows about 10 m detail. US only.", color = HudColors.Hint, fontSize = 12.sp)
+            LidarControls(c, cfg, visibleBox)
             StreetMapOffline(c, visibleBox)
             if (datasets.none { it.kind == DatasetKind.IMAGERY }) Text("No aerial imagery imported: import an MBTiles package in Offline data.", color = HudColors.Caution, fontSize = 12.sp)
             if (datasets.none { it.kind == DatasetKind.DEM } && c.targets.srtm() == null) Text("No terrain imported: terrain layers stay empty until you import a DEM GeoTIFF (or SRTM tiles).", color = HudColors.Caution, fontSize = 12.sp)
@@ -788,6 +787,67 @@ private fun StreetMapOffline(c: AppContainer, visibleBox: () -> DoubleArray?) {
             TextButton({ c.streetMap.delete(a.id) }) { Text("Delete") }
         }
         Text("Saved areas work with no signal at every zoom. Elsewhere the street map needs signal. Map data © OpenStreetMap contributors, tiles from OpenFreeMap.", color = HudColors.Hint, fontSize = 12.sp)
+    }
+}
+
+/** Lidar settings: how it's drawn, the contour spacing, and saving the area on screen for no signal. Shown when a lidar layer is on. */
+@Composable
+private fun LidarControls(c: AppContainer, cfg: com.fieldsurvey.app.map.MapConfig, visibleBox: () -> DoubleArray?) {
+    val lidarOn = cfg.layers.any { it.id == MapLayerStore.LIDAR && it.visible }
+    val contoursOn = cfg.layers.any { it.id == MapLayerStore.LIDAR_CONTOURS && it.visible }
+    val areas by c.lidarAreas.areas.collectAsStateWithLifecycle()
+    val dl by c.lidarAreas.download.collectAsStateWithLifecycle()
+    if (!lidarOn && !contoursOn && areas.isEmpty() && dl == null) return
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(HudColors.OnPanel.copy(alpha = 0.13f)).padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Lidar", color = HudColors.OnPanel, fontSize = 14.sp)
+        if (lidarOn) {
+            Text("How it's drawn", color = HudColors.Muted, fontSize = 12.sp)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                com.fieldsurvey.core.Usgs3dep.View.values().forEach { v ->
+                    FilterChip(cfg.lidarView == v.key, { c.mapLayers.update { it.copy(lidarView = v.key) } }, { Text(v.label) }, Modifier.testTag("lidar_view_${v.key}"))
+                }
+            }
+            Text("Zoom in until the screen shows about 3 km across or less to see 1 m lidar, where USGS has flown it. Elsewhere it shows about 10 m detail. US only.", color = HudColors.Hint, fontSize = 12.sp)
+        }
+        if (contoursOn) {
+            Text("Contour lines every", color = HudColors.Muted, fontSize = 12.sp)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                com.fieldsurvey.core.Usgs3dep.Contours.values().forEach { k ->
+                    FilterChip(cfg.lidarContours == k.key, { c.mapLayers.update { it.copy(lidarContours = k.key) } }, { Text(k.label.removePrefix("every ")) }, Modifier.testTag("lidar_contours_${k.key}"))
+                }
+            }
+            Text("Contour lines show once you're zoomed in to a few hundred metres across.", color = HudColors.Hint, fontSize = 12.sp)
+        }
+        // save for no signal: the drawing that's picked now, plus the contour lines if they're on
+        val keys = buildList { if (lidarOn) add(com.fieldsurvey.core.Usgs3dep.View.of(cfg.lidarView).key); if (contoursOn) add(com.fieldsurvey.core.Usgs3dep.Contours.of(cfg.lidarContours).key) }
+        val box = remember { visibleBox() }
+        val pieces = remember(box, keys) { box?.let { if (keys.isEmpty()) null else c.lidarAreas.tileCount(it[0], it[1], it[2], it[3], keys) } }
+        val d = dl
+        if (d?.running == true) {
+            Text("Saving ${d.done} of ${d.total} lidar pictures, ${com.fieldsurvey.app.map.mb(d.bytes)}", color = HudColors.Info, fontSize = 12.sp)
+            LinearProgressIndicator({ if (d.total > 0) d.done / d.total.toFloat() else 0f }, Modifier.fillMaxWidth())
+            TextButton({ c.lidarAreas.cancel() }) { Text("Stop") }
+        } else {
+            if (keys.isNotEmpty()) when {
+                box == null -> Text("Open the map first, then save the area it shows.", color = HudColors.Hint, fontSize = 12.sp)
+                pieces != null && pieces > com.fieldsurvey.app.map.LidarAreaStore.MAX_TILES ->
+                    Text("The area that was on screen is too big to save in one go (${"%,d".format(pieces)} lidar pictures; the limit is ${"%,d".format(com.fieldsurvey.app.map.LidarAreaStore.MAX_TILES)}). Zoom in a few steps and try again.", color = HudColors.Caution, fontSize = 12.sp)
+                else -> Button({
+                    val b = box; val name = "Area at " + CoordFormat.decimal((b[0] + b[2]) / 2, (b[1] + b[3]) / 2, 3)
+                    c.tileServer.saveLidarArea(name, b[0], b[1], b[2], b[3], keys)
+                }, Modifier.testTag("save_lidar_area")) { Text("Save this lidar for no signal (${pieces} pictures)") }
+            }
+            d?.message?.let { m -> Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(m, color = if (m.startsWith("Saved")) HudColors.Info else HudColors.Caution, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                TextButton({ c.lidarAreas.clearMessage() }) { Text("OK") }
+            } }
+        }
+        for (a in areas) Row(verticalAlignment = Alignment.CenterVertically) {
+            val drawn = a.keys.joinToString(", ") { k -> com.fieldsurvey.core.Usgs3dep.View.values().firstOrNull { it.key == k }?.label ?: com.fieldsurvey.core.Usgs3dep.Contours.values().firstOrNull { it.key == k }?.let { "contours " + it.label } ?: k }
+            Text(a.name + " · " + drawn + " · " + com.fieldsurvey.app.map.mb(a.bytes) + if (a.complete) "" else " · has gaps", color = HudColors.Muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            TextButton({ c.lidarAreas.delete(a.id) }) { Text("Delete") }
+        }
+        if (areas.isNotEmpty() || keys.isNotEmpty()) Text("Saved lidar works with no signal, in the drawing it was saved in. Switching the drawing needs signal unless you save that one too.", color = HudColors.Hint, fontSize = 12.sp)
     }
 }
 
