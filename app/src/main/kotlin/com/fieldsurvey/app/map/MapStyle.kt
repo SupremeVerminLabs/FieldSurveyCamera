@@ -66,17 +66,27 @@ object MapStyle {
                     if (!sources.has(OsmStyle.SOURCE)) sources.put(OsmStyle.SOURCE, OsmStyle.source())
                     (if (id == "osm:streets") OsmStyle.streets(night, st.visible, op) else OsmStyle.overlay(night, st.visible, op)).forEach { layers.put(it) }
                 }
-                id == "online:topo" || id == "online:imagery" -> {
+                id == "online:topo" || id == "online:imagery" || id == MapLayerStore.HYDRO -> {
                     // live USGS National Map tiles (public domain). If the phone has no signal the tiles simply fail and the built-in map below shows through.
-                    val svc = if (id == "online:topo") LocalTileServer.USGS_TOPO else LocalTileServer.USGS_IMAGERY
+                    val svc = when (id) { "online:topo" -> LocalTileServer.USGS_TOPO; MapLayerStore.HYDRO -> LocalTileServer.USGS_HYDRO; else -> LocalTileServer.USGS_IMAGERY }
                     sources.put("s-$id", JSONObject().put("type", "raster").put("tiles", JSONArray().put("${LocalTileServer.ONLINE_BASE}/$svc/MapServer/tile/{z}/{y}/{x}")).put("tileSize", 256)
-                        .put("minzoom", 0).put("maxzoom", 16).put("attribution", if (id == "online:topo") "USGS The National Map (public domain)" else "USDA, USGS The National Map: Orthoimagery (public domain)"))
+                        .put("minzoom", 0).put("maxzoom", 16).put("attribution", when (id) { "online:imagery" -> "USDA, USGS The National Map: Orthoimagery (public domain)"; MapLayerStore.HYDRO -> "USGS The National Map: National Hydrography Dataset (public domain)"; else -> "USGS The National Map (public domain)" }))
                     layers.put(JSONObject().put("id", id).put("type", "raster").put("source", "s-$id").put("layout", vis(st.visible)).put("paint", JSONObject().put("raster-opacity", op)))
                 }
-                id == MapLayerStore.LIDAR -> {
-                    // lidar hillshade, fetched by the phone's own tile server (which keeps what was looked at); no signal: tiles fail and the map below shows through
-                    sources.put("s-$id", JSONObject().put("type", "raster").put("tiles", JSONArray().put("${LocalTileServer.BASE}/lidar/{z}/{x}/{y}.png")).put("tileSize", 256)
-                        .put("minzoom", com.fieldsurvey.core.Usgs3dep.MIN_ZOOM).put("maxzoom", com.fieldsurvey.core.Usgs3dep.MAX_ZOOM).put("attribution", com.fieldsurvey.core.Usgs3dep.ATTRIBUTION))
+                id == MapLayerStore.OPENTOPO -> {
+                    // OpenTopoMap, live from its own server (CC-BY-SA); no signal: tiles fail and the map below shows through
+                    sources.put("s-$id", JSONObject().put("type", "raster").put("tiles", JSONArray().put(LocalTileServer.OPENTOPO_TILES)).put("tileSize", 256)
+                        .put("minzoom", 0).put("maxzoom", 17).put("attribution", LocalTileServer.OPENTOPO_ATTRIBUTION))
+                    layers.put(JSONObject().put("id", id).put("type", "raster").put("source", "s-$id").put("layout", vis(st.visible)).put("paint", JSONObject().put("raster-opacity", op)))
+                }
+                id == MapLayerStore.LIDAR || id == MapLayerStore.LIDAR_CONTOURS -> {
+                    // lidar from USGS 3DEP, fetched by the phone's own tile server (saved areas first, then what was looked at); no signal and not saved: the map below shows through.
+                    // The drawing is part of the address, so changing it loads fresh pictures and each drawing keeps its own.
+                    val contours = id == MapLayerStore.LIDAR_CONTOURS
+                    val key = if (contours) com.fieldsurvey.core.Usgs3dep.Contours.of(cfg.lidarContours).key else com.fieldsurvey.core.Usgs3dep.View.of(cfg.lidarView).key
+                    sources.put("s-$id", JSONObject().put("type", "raster").put("tiles", JSONArray().put("${LocalTileServer.BASE}/lidar/$key/{z}/{x}/{y}.png")).put("tileSize", 256)
+                        .put("minzoom", if (contours) com.fieldsurvey.core.Usgs3dep.CONTOUR_MIN_ZOOM else com.fieldsurvey.core.Usgs3dep.MIN_ZOOM)
+                        .put("maxzoom", com.fieldsurvey.core.Usgs3dep.MAX_ZOOM).put("attribution", com.fieldsurvey.core.Usgs3dep.ATTRIBUTION))
                     layers.put(JSONObject().put("id", id).put("type", "raster").put("source", "s-$id").put("layout", vis(st.visible)).put("paint", JSONObject().put("raster-opacity", op)))
                 }
                 id.startsWith("img:") -> {

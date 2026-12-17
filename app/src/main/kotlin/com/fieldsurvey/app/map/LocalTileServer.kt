@@ -26,14 +26,20 @@ import java.util.concurrent.ConcurrentHashMap
  *   /img/<dataset>/<file>                   ground-overlay images from KMZ files
  *   /osm/<z>/<x>/<y>.pbf                    street map tiles: saved areas first, else OpenFreeMap (online cache when offline)
  *   /fonts/<font>/<range>.pbf               label glyphs for the street map, kept on the phone once fetched
- *   /lidar/<z>/<x>/<y>.png                  lidar hillshade from the USGS 3DEP elevation service, kept on the phone once fetched
- * The only outside hosts ever contacted are the USGS National Map tile service (public domain), for the "Online" layers the
- * user has switched on, the USGS 3DEP elevation service for the lidar hillshade, and OpenFreeMap (OpenStreetMap data) for
- * the street map. Any other host is refused.
+ *   /lidar/<drawing>/<z>/<x>/<y>.png        lidar drawings from the USGS 3DEP elevation service: saved areas first, else kept once fetched
+ * The only outside hosts ever contacted are the USGS National Map tile service (public domain) and OpenTopoMap, for the
+ * "Online" layers the user has switched on, the USGS 3DEP elevation service for the lidar layers, and OpenFreeMap
+ * (OpenStreetMap data) for the street map. Any other host is refused.
  */
-class LocalTileServer(private val context: Context, private val store: DatasetStore, val streets: StreetMapStore) {
+class LocalTileServer(private val context: Context, private val store: DatasetStore, val streets: StreetMapStore, val lidarAreas: LidarAreaStore) {
     companion object { const val HOST = "fsc.local"; const val BASE = "https://$HOST"; const val ONLINE_HOST = "basemap.nationalmap.gov"; const val ONLINE_BASE = "https://$ONLINE_HOST/arcgis/rest/services"
         const val USGS_TOPO = "USGSTopo"
+        /** Streams, rivers and lakes with their names, drawn on a see-through background to lay over another map. */
+        const val USGS_HYDRO = "USGSHydroCached"
+        /** OpenTopoMap: a topo map from OpenStreetMap and elevation data (CC-BY-SA), contours and hillshade built in, zoom 17 at most. */
+        const val OPENTOPO_HOST = "tile.opentopomap.org"
+        const val OPENTOPO_TILES = "https://$OPENTOPO_HOST/{z}/{x}/{y}.png"
+        const val OPENTOPO_ATTRIBUTION = "Map data © OpenStreetMap contributors, SRTM | Map style © OpenTopoMap (CC-BY-SA)"
         /** Aerial photos only. USGS retired "USGSImageryTopo" (imagery with roads and names) on 16 November 2026; that service now answers 404 for every tile. */
         const val USGS_IMAGERY = "USGSImageryOnly"
         /** After this many online tiles in a row fail, the map says so (no signal, or the service is down). */
@@ -47,6 +53,8 @@ class LocalTileServer(private val context: Context, private val store: DatasetSt
     private val cacheRoot = File(context.cacheDir, "tiles")
     private val lidarRoot = File(context.cacheDir, "lidar")
     private val lidarWrites = java.util.concurrent.atomic.AtomicInteger(0)
+    // lidar pictures from before drawings could be chosen (smaller, stored straight under zoom folders) are dropped once
+    init { Thread { runCatching { lidarRoot.listFiles()?.filter { it.isDirectory && it.name.all(Char::isDigit) }?.forEach { it.deleteRecursively() } } }.start() }
     /** Sent with every online request so tile services can tell this app apart (some ask apps to identify themselves). Holds nothing about the user. */
     private val userAgent = "FieldSurveyCamera/" + (runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "dev") + " (Android)"
     private val onlineFailures = java.util.concurrent.atomic.AtomicInteger(0)
@@ -118,13 +126,14 @@ class LocalTileServer(private val context: Context, private val store: DatasetSt
             if (testOffline) throw java.io.IOException("offline (test)")
             return chain.proceed(chain.request().newBuilder().header("User-Agent", userAgent).build())
         }
-        if (url.host == ONLINE_HOST && url.encodedPath.startsWith("/arcgis/rest/services/USGS") && url.encodedPath.contains("/MapServer/tile/")) {
+        if ((url.host == ONLINE_HOST && url.encodedPath.startsWith("/arcgis/rest/services/USGS") && url.encodedPath.contains("/MapServer/tile/")) ||
+            (url.host == OPENTOPO_HOST && url.pathSegments.size == 3)) {
             // online basemap: a failed or missing tile is just a transparent hole, so the offline map underneath stays visible
             val req = chain.request().newBuilder().header("User-Agent", userAgent).build()
             return try {
                 chain.proceed(req).let { r ->
                     onlineResult(r.isSuccessful)
-                    if (r.isSuccessful) r else { logRefusal(r.code, url.encodedPath.substringBefore("/MapServer")); r.close(); respond(chain, 404, null) }
+                    if (r.isSuccessful) r else { logRefusal(r.code, if (url.host == OPENTOPO_HOST) "OpenTopoMap" else url.encodedPath.substringBefore("/MapServer")); r.close(); respond(chain, 404, null) }
                 }
             } catch (e: java.io.IOException) {
                 if (!chain.call().isCanceled()) onlineResult(false)    // a tile MapLibre no longer wants is not a failure
@@ -146,7 +155,8 @@ class LocalTileServer(private val context: Context, private val store: DatasetSt
                     if (!chain.call().isCanceled()) streetResult(b != null)
                     if (b != null) respond(chain, 200, b, "application/x-protobuf") else respond(chain, 404, null)
                 }
-                "lidar" -> { val (z, x, y) = zxy(s, 1); (if (chain.call().isCanceled()) null else lidarTile(z, x, y, chain.call()))?.let { respond(chain, 200, it) } ?: respond(chain, 404, null) }
+                // /lidar/<drawing>/z/x/y.png, the drawing being a Usgs3dep.View or Usgs3dep.Contours key
+                "lidar" -> { val key = s[1]; val (z, x, y) = zxy(s, 2); (if (chain.call().isCanceled()) null else lidarTile(key, z, x, y, chain.call()))?.let { respond(chain, 200, it) } ?: respond(chain, 404, null) }
                 "fonts" -> font(s[1], s[2].substringBefore(".pbf"))?.let { respond(chain, 200, it, "application/x-protobuf") } ?: respond(chain, 404, null)
                 "base" -> if (s.getOrNull(1) in BASE_FILES) respond(chain, 200, context.assets.open("basemap/${s[1]}").use { it.readBytes() }, "application/json") else respond(chain, 404, null)
                 "img" -> store.imageFile(s[1], s[2])?.let { f -> respond(chain, 200, f.readBytes(), if (f.name.endsWith("png")) "image/png" else if (f.name.endsWith("webp")) "image/webp" else "image/jpeg") } ?: respond(chain, 404, null)
@@ -165,23 +175,31 @@ class LocalTileServer(private val context: Context, private val store: DatasetSt
      * One lidar hillshade tile: from the phone if it was fetched before (so areas already looked at work with no signal),
      * else from the USGS 3DEP service. Areas USGS has no elevation for come back as a transparent tile and are kept too.
      */
-    private fun lidarTile(z: Int, x: Int, y: Int, call: okhttp3.Call): ByteArray? {
-        val f = File(lidarRoot, "$z/$x/$y.png")
+    /** One lidar picture: from a saved area, else from the cache of pictures looked at, else from USGS (then kept in that cache). */
+    private fun lidarTile(key: String, z: Int, x: Int, y: Int, call: okhttp3.Call?, keep: Boolean = true): ByteArray? {
+        if (!key.matches(Regex("[a-z0-9]{1,8}"))) return null
+        lidarAreas.saved(key, z, x, y)?.let { return it }
+        val f = File(lidarRoot, "$key/$z/$x/$y.png")
         if (f.isFile) return f.readBytes().takeIf { it.isNotEmpty() }
-        val url = Usgs3dep.hillshadeUrl(z, x, y) ?: return null
+        val url = Usgs3dep.urlFor(key, z, x, y) ?: return null
         val (code, b) = fetchBytes(url)
         val png = b != null && b.size > 8 && b[0] == 0x89.toByte() && b[1] == 'P'.code.toByte()
         if (!png) {
             // the service answers some errors with a 200 and a JSON message instead of a picture
-            if (!call.isCanceled()) { onlineResult(false); if (code > 0) logRefusal(code, "3DEP elevation" + if (b != null) " (not a picture)" else "") }
+            if (call?.isCanceled() != true) { onlineResult(false); if (code > 0) logRefusal(code, "3DEP elevation" + if (b != null) " (not a picture)" else "") }
             return null
         }
         onlineResult(true)
+        if (!keep) return b      // a saved area keeps its own copy
         f.parentFile?.mkdirs()
         val tmp = File.createTempFile(f.name, ".tmp", f.parentFile); tmp.writeBytes(b!!); if (!tmp.renameTo(f)) tmp.delete()
         if (lidarWrites.incrementAndGet() % 200 == 0) pruneLidar()
         return b
     }
+
+    /** Saves the lidar drawings [keys] for a box (south, west, north, east) on the phone, for use with no signal. */
+    fun saveLidarArea(name: String, s: Double, w: Double, n: Double, e: Double, keys: List<String>) =
+        lidarAreas.saveArea(name, s, w, n, e, keys) { k, z, x, y -> lidarTile(k, z, x, y, null, keep = false) }
 
     /** Keeps the lidar tile store under its size limit by dropping the tiles fetched longest ago. */
     private fun pruneLidar() = runCatching {

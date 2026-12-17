@@ -33,7 +33,7 @@ class Usgs3depTest {
         assertTrue(u.contains("bbox=0.000,18785164.071,1252344.271,20037508.343&"))
         val z = 16; val x = TileMath.x(-120.838, z); val y = TileMath.y(38.906, z)
         val v = Usgs3dep.hillshadeUrl(z, x, y)!!
-        assertTrue(v.contains("bboxSR=3857") && v.contains("imageSR=3857") && v.contains("size=256,256") && v.contains("format=png") && v.endsWith("&f=image"))
+        assertTrue(v.contains("bboxSR=3857") && v.contains("imageSR=3857") && v.contains("size=512,512") && v.contains("format=png32") && v.endsWith("&f=image"))
         assertTrue(v.contains("Hillshade%20Multidirectional"))
         // no braces left: MapLibre and URL parsers must not see a {token}
         assertTrue(!v.contains("{") && !v.contains("}") && !v.contains(" "))
@@ -42,5 +42,27 @@ class Usgs3depTest {
     @Test fun nothingOutsideTheZoomsUsed() {
         assertNull(Usgs3dep.hillshadeUrl(Usgs3dep.MIN_ZOOM - 1, 0, 0))
         assertNull(Usgs3dep.hillshadeUrl(Usgs3dep.MAX_ZOOM + 1, 0, 0))
+    }
+
+    @Test fun everyViewAndContourHasItsOwnAddress() {
+        val z = 16; val x = TileMath.x(-120.838, z); val y = TileMath.y(38.906, z)
+        val all = Usgs3dep.View.values().map { it.key } + Usgs3dep.Contours.values().map { it.key }
+        assertEquals(all.size, all.toSet().size)
+        for (k in all) {
+            val u = Usgs3dep.urlFor(k, z, x, y)!!
+            assertTrue(k, !u.contains("{") && !u.contains("}") && !u.contains(" ") && !u.contains("+"))
+        }
+        assertTrue(Usgs3dep.urlFor("slope", z, x, y)!!.contains("Slope%20Map"))
+        assertTrue(Usgs3dep.urlFor("c2", z, x, y)!!.contains("Preset%202ft%20Contour%20Interval"))
+        assertNull(Usgs3dep.urlFor("nope", z, x, y))
+        // contours start closer in than the hillshade
+        assertNull(Usgs3dep.urlFor("c5", Usgs3dep.CONTOUR_MIN_ZOOM - 1, 0, 0))
+        assertTrue(Usgs3dep.urlFor("multi", Usgs3dep.CONTOUR_MIN_ZOOM - 1, 0, 0) != null)
+        assertEquals(Usgs3dep.View.MULTI, Usgs3dep.View.of("unknown"))
+        assertEquals(Usgs3dep.Contours.FT5, Usgs3dep.Contours.of(null))
+    }
+
+    @Test fun ruleIsTheServicesJsonEncoded() {
+        assertEquals("%7B%22rasterFunction%22%3A%22Hillshade%20Multidirectional%22%7D", Usgs3dep.rule("Hillshade Multidirectional"))
     }
 }
