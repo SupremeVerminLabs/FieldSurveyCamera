@@ -138,7 +138,8 @@ class NewScreensTest {
             compose.onAllNodesWithText("PRO").onFirst().performClick()
             waitForText("✕ Close")
             compose.onNodeWithText("✕ Close").performClick()
-            compose.onNodeWithText("✕ Close").assertDoesNotExist()
+            // the camera screen never goes idle (live readings tick every frame), so wait for the panel to go rather than checking at once
+            compose.waitUntil(5_000) { compose.onAllNodesWithText("✕ Close").fetchSemanticsNodes().isEmpty() }
         }
     }
 

@@ -6,6 +6,7 @@ import com.fieldsurvey.app.data.DiagnosticLog
 import com.fieldsurvey.core.TerrainParams
 import com.fieldsurvey.core.TerrainRender
 import com.fieldsurvey.core.TerrainStyle
+import com.fieldsurvey.core.PlaceSearch
 import com.fieldsurvey.core.Usgs3dep
 import okhttp3.Dispatcher
 import okhttp3.Interceptor
@@ -95,6 +96,28 @@ class LocalTileServer(private val context: Context, private val store: DatasetSt
     fun font(stack: String, range: String): ByteArray? = streets.savedFont(stack, range)
         ?: fetchBytes("https://${StreetMapStore.HOST}/fonts/" + java.net.URLEncoder.encode(stack, "UTF-8").replace("+", "%20") + "/$range.pbf").second?.also { streets.saveFont(stack, range, it) }
 
+    private val placeAnswers = object : LinkedHashMap<String, List<PlaceSearch.Place>>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<PlaceSearch.Place>>?) = size > 100
+    }
+    private val placeRefusals = java.util.concurrent.atomic.AtomicInteger(0)
+
+    /**
+     * Cities and places by name, for the map's search box (see [PlaceSearch]). Null when there's no signal or the service said no.
+     * Answers are remembered until the app closes, so going back over the same words asks nothing again.
+     */
+    fun searchPlaces(query: String, nearLat: Double?, nearLon: Double?): List<PlaceSearch.Place>? {
+        val key = query.trim().lowercase()
+        synchronized(placeAnswers) { placeAnswers[key]?.let { return it } }
+        val (code, bytes) = fetchBytes(PlaceSearch.url(query, nearLat, nearLon))
+        if (bytes == null) {
+            if (code > 0 && placeRefusals.getAndIncrement() < 3) DiagnosticLog.add("Place search refused (HTTP $code)")
+            return null
+        }
+        val found = PlaceSearch.parse(String(bytes, Charsets.UTF_8))
+        synchronized(placeAnswers) { placeAnswers[key] = found }
+        return found
+    }
+
     /** Saves the street map for a box on the phone (see [StreetMapStore.saveArea]). */
     fun saveStreetArea(name: String, s: Double, w: Double, n: Double, e: Double) = streets.saveArea(name, s, w, n, e, { z, x, y -> onlineStreetTile(z, x, y) }, { f, r -> font(f, r) })
 
@@ -119,6 +142,11 @@ class LocalTileServer(private val context: Context, private val store: DatasetSt
         if (url.host == StreetMapStore.HOST) {
             // street map tiles, fonts and the tile list, asked for by this server itself (never by MapLibre directly)
             if (testOffline && chain.request().cacheControl.onlyIfCached.not()) throw java.io.IOException("offline (test)")
+            return chain.proceed(chain.request().newBuilder().header("User-Agent", userAgent).build())
+        }
+        if (url.host == PlaceSearch.HOST && url.encodedPath == "/api/") {
+            // place search for the map's search box, asked for by this server itself
+            if (testOffline) throw java.io.IOException("offline (test)")
             return chain.proceed(chain.request().newBuilder().header("User-Agent", userAgent).build())
         }
         if (url.host == Usgs3dep.HOST) {
