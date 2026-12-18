@@ -35,6 +35,7 @@ class AppContainer(val app: Application) {
     val datasets = com.fieldsurvey.app.map.DatasetStore(app) { targets.srtm() }
     val streetMap = com.fieldsurvey.app.map.StreetMapStore(app)
     val lidarAreas = com.fieldsurvey.app.map.LidarAreaStore(app)
+    val recentPlaces = com.fieldsurvey.app.map.RecentPlaces(app)
     val tileServer = com.fieldsurvey.app.map.LocalTileServer(app, datasets, streetMap, lidarAreas)
     val mapLayers = com.fieldsurvey.app.map.MapLayerStore(app)
     /** Set by the map to open one photo in the gallery. */

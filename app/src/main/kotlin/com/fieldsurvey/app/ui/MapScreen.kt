@@ -418,7 +418,18 @@ fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenP
                 IconButton({ searchOpen = !searchOpen }) { Icon(painterResource(FscRes.drawable.fsc_search), "Search", tint = if (searchOpen) HudColors.Accent else HudColors.OnPanel) }
                 IconButton({ layersOpen = !layersOpen }, modifier = Modifier.testTag("map_layers")) { Icon(painterResource(FscRes.drawable.fsc_layers), "Layers", tint = HudColors.OnPanel) }
             }
-            if (searchOpen) SearchBox(c, photos, markerPts, datasets) { name, lat, lon, kind, id ->
+            if (searchOpen) SearchBox(c, photos, markerPts, datasets, { centre }, onPlace = { p ->
+                // a city or other place: snap the map to it, the whole town when the service gives its outline
+                searchOpen = false; follow = FollowMode.FREE
+                val b = p.bbox
+                map?.let { m ->
+                    if (b != null && p.kind != "house" && p.kind != "street")
+                        m.animateCamera(CameraUpdateFactory.newLatLngBounds(LatLngBounds.Builder().include(LatLng(b[0], b[1])).include(LatLng(b[2], b[3])).build(), (48 * density).toInt()))
+                    else m.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(p.lat, p.lon), p.zoom))
+                }
+                val id = "place:" + p.lat + "," + p.lon
+                selection = Selection("place", id, p.name, p.lat, p.lon); setSource("selection", MapFeatures.points(listOf(MapPoint(id, p.name, p.lat, p.lon, "sel")))); panelOpen = true
+            }) { name, lat, lon, kind, id ->
                 searchOpen = false; follow = FollowMode.FREE
                 map?.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(lat, lon), maxOf(16.0, map?.cameraPosition?.zoom ?: 16.0)))
                 selection = Selection(kind, id, name, lat, lon); setSource("selection", MapFeatures.points(listOf(MapPoint(id, name, lat, lon, "sel")))); panelOpen = true
@@ -552,7 +563,10 @@ private fun ProjectPicker(projects: List<String>, current: String?, onPick: (Str
 }
 
 @Composable
-private fun SearchBox(c: AppContainer, photos: List<MapPhoto>, markers: List<MapPoint>, datasets: List<com.fieldsurvey.app.map.DatasetInfo>, onPick: (String, Double, Double, String, String) -> Unit) {
+private fun SearchBox(
+    c: AppContainer, photos: List<MapPhoto>, markers: List<MapPoint>, datasets: List<com.fieldsurvey.app.map.DatasetInfo>, centre: () -> LatLng?,
+    onPlace: (com.fieldsurvey.core.PlaceSearch.Place) -> Unit, onPick: (String, Double, Double, String, String) -> Unit,
+) {
     var q by remember { mutableStateOf("") }
     val vec = remember(datasets) { datasets.filter { it.kind == DatasetKind.VECTOR }.flatMap { c.datasets.names(it.id) } }
     val hits = remember(q, photos, markers, vec) {
@@ -563,12 +577,50 @@ private fun SearchBox(c: AppContainer, photos: List<MapPhoto>, markers: List<Map
                 vec.filter { it.name.lowercase().contains(ql) }.map { Triple("◆ ${it.name}", MapPoint(it.id, it.name, it.lat, it.lon, "feature"), "feature") }
         }.take(30)
     }
+    val recent by c.recentPlaces.list.collectAsStateWithLifecycle()
+    val typedCoords = remember(q) { com.fieldsurvey.core.PlaceSearch.coordinates(q) }
+    // places by name: asked for once typing pauses, 3 letters or more, one search at a time (the service asks apps to keep it light)
+    var places by remember { mutableStateOf<List<com.fieldsurvey.core.PlaceSearch.Place>>(emptyList()) }
+    var placeNote by remember { mutableStateOf<String?>(null) }
+    var searching by remember { mutableStateOf(false) }
+    LaunchedEffect(q) {
+        places = emptyList(); placeNote = null
+        val t = q.trim()
+        if (t.length < com.fieldsurvey.core.PlaceSearch.MIN_LETTERS || typedCoords != null) { searching = false; return@LaunchedEffect }
+        delay(600)
+        searching = true
+        val near = centre()
+        val found = withContext(Dispatchers.IO) { c.tileServer.searchPlaces(t, near?.latitude, near?.longitude) }
+        searching = false
+        if (found == null) placeNote = "Place search needs signal. Typed coordinates, recent places and your own markers still work."
+        else { places = found; if (found.isEmpty()) placeNote = "No places found by that name." }
+    }
+    fun pick(p: com.fieldsurvey.core.PlaceSearch.Place) { if (p.kind != "coordinates") c.recentPlaces.add(p); onPlace(p) }
+    val recentHits = remember(q, recent) { if (q.isBlank()) recent else recent.filter { it.name.contains(q.trim(), true) } }
     Column(Modifier.fillMaxWidth().padding(top = 4.dp).clip(RoundedCornerShape(10.dp)).background(mapPanel(0xEE)).padding(6.dp)) {
-        OutlinedTextField(q, { q = it }, label = { Text("Search markers, photos, imported places") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        LazyColumn(Modifier.heightIn(max = 240.dp)) {
+        OutlinedTextField(q, { q = it }, label = { Text("Search cities, places, coordinates, markers, photos") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("map_search_field"))
+        LazyColumn(Modifier.heightIn(max = 320.dp)) {
+            typedCoords?.let { p -> item { PlaceRow("⌖ Go to " + p.name, p.detail) { pick(p) } } }
             items(hits) { (label, p, kind) -> Text(label, color = HudColors.OnPanel, modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) { onPick(p.name, p.lat, p.lon, kind, p.id) }.padding(12.dp)) }
+            if (recentHits.isNotEmpty()) {
+                item { Text(if (q.isBlank()) "Recent places" else "Recent places that match", color = HudColors.Muted, fontSize = 12.sp, modifier = Modifier.padding(start = 6.dp, top = 6.dp)) }
+                items(recentHits) { p -> PlaceRow("🕘 " + p.name, p.detail) { pick(p) } }
+            }
+            items(places.filterNot { p -> recentHits.any { it == p } }) { p -> PlaceRow("🏙 " + p.name, p.detail) { pick(p) } }
         }
-        if (q.length >= 2 && hits.isEmpty()) Text("No matches", color = HudColors.OnPanel, fontSize = 12.sp, modifier = Modifier.padding(6.dp))
+        if (searching) Text("Searching places…", color = HudColors.Info, fontSize = 12.sp, modifier = Modifier.padding(6.dp))
+        placeNote?.let { Text(it, color = HudColors.Muted, fontSize = 12.sp, modifier = Modifier.padding(6.dp)) }
+        if (q.length in 1 until com.fieldsurvey.core.PlaceSearch.MIN_LETTERS && hits.isEmpty()) Text("Type at least 3 letters to search places.", color = HudColors.Muted, fontSize = 12.sp, modifier = Modifier.padding(6.dp))
+        if (places.isNotEmpty()) Text(com.fieldsurvey.core.PlaceSearch.ATTRIBUTION, color = HudColors.Hint, fontSize = 11.sp, modifier = Modifier.padding(6.dp))
+    }
+}
+
+@Composable
+private fun PlaceRow(title: String, detail: String, onClick: () -> Unit) {
+    Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Text(title, color = HudColors.OnPanel)
+        if (detail.isNotBlank()) Text(detail, color = HudColors.Muted, fontSize = 12.sp)
     }
 }
 
@@ -606,7 +658,7 @@ private fun InfoPanel(
 private fun SelectionView(c: AppContainer, s: Selection, units: UnitSystem, onOpenPhoto: (String) -> Unit, onClear: () -> Unit) {
     HorizontalDivider(color = HudColors.OnPanel.copy(alpha = 0.33f))
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(when (s.kind) { "photo" -> "📷 "; "marker" -> "📍 "; "target" -> "🎯 estimated "; "point" -> "🎯 estimated "; else -> "◆ " } + s.name, color = HudColors.OnPanel, fontSize = 14.sp, modifier = Modifier.weight(1f))
+        Text(when (s.kind) { "photo" -> "📷 "; "marker" -> "📍 "; "target" -> "🎯 estimated "; "point" -> "🎯 estimated "; "place" -> "🏙 "; else -> "◆ " } + s.name, color = HudColors.OnPanel, fontSize = 14.sp, modifier = Modifier.weight(1f))
         TextButton(onClear) { Text("✕") }
     }
     if (s.kind == "target" || s.kind == "point") Text("This is an ESTIMATE computed from the photo's direction, not a measured position.", color = HudColors.Caution, fontSize = 12.sp)
