@@ -76,6 +76,13 @@ object HudColors {
 /** A marker drawn in the preview: image position (u right, v up; -1..1 is on screen). */
 data class ArPin(val label: String, val u: Double, val v: Double, val noHeight: Boolean, val active: Boolean)
 
+/** What a projected line is: the terrain skyline or today's Sun path. Both CALCULATED. */
+enum class ArLineKind { SKYLINE, SUN_PATH }
+/** A line already projected to (u, v); null where a point is behind the camera. */
+data class ArLine(val kind: ArLineKind, val points: List<Pair<Double, Double>?>)
+/** A small labelled dot on one of those lines (a peak on the skyline, an hour on the Sun path). */
+data class ArMark(val text: String, val u: Double, val v: Double, val kind: ArLineKind)
+
 /**
  * Where the camera image sits inside the preview view (PreviewView FIT_CENTER, never cropped).
  * [imageAspect] = upright width / height of the camera frame as displayed.
@@ -170,6 +177,9 @@ fun PreviewGraphics(
     /** The guided marker's search circle on the ground, projected to (u, v); null where a point has no direction or is behind. */
     ring: List<Pair<Double, Double>?> = emptyList(),
     night: Boolean = false,
+    /** Skyline and Sun path, projected; drawn under the pins. */
+    lines: List<ArLine> = emptyList(),
+    marks: List<ArMark> = emptyList(),
 ) {
     Canvas(Modifier.fillMaxSize()) {
         val r = contentRect(size.width, size.height, imageAspect)
@@ -267,6 +277,25 @@ fun PreviewGraphics(
                 }
             }
             ReticleStyle.NONE -> Unit
+        }
+
+        // skyline (solid) and Sun path (dashed), with their labelled dots
+        for (l in lines) {
+            val col = if (l.kind == ArLineKind.SKYLINE) HudColors.Info else HudColors.Accent
+            val dash = if (l.kind == ArLineKind.SUN_PATH) androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())) else null
+            for (i in 0 until l.points.size - 1) {
+                val a = l.points[i] ?: continue; val b = l.points[i + 1] ?: continue
+                if (kotlin.math.abs(a.first) > 3 || kotlin.math.abs(a.second) > 3 || kotlin.math.abs(b.first) > 3 || kotlin.math.abs(b.second) > 3) continue
+                drawLine(Color(0x77000000), px(a), px(b), bold * 2.4f)
+                drawLine(col, px(a), px(b), bold, pathEffect = dash)
+            }
+        }
+        for (m in marks) {
+            if (kotlin.math.abs(m.u) > 1.02 || kotlin.math.abs(m.v) > 1.02) continue
+            val o = px(m.u to m.v)
+            val col = if (m.kind == ArLineKind.SKYLINE) HudColors.Info else HudColors.Accent
+            drawCircle(Color(0x99000000), 4.dp.toPx(), o); drawCircle(col, 2.5.dp.toPx(), o)
+            text(m.text, o.x, o.y - 7.dp.toPx(), 12.sp.toPx(), col)
         }
 
         // search circle: segments between neighbouring points that are both in front and not far off screen
