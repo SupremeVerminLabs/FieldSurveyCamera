@@ -250,6 +250,20 @@ private fun SettingsTab(c: AppContainer, onTest: () -> Unit, onGuide: () -> Unit
             }
             TextButton({ c.settings.update { it.copy(hudColors = emptyMap()) } }, enabled = s.hudColors.isNotEmpty()) { Text("Reset all to default") }
         }
+        Section("Survey display and HUD density", defaultOpen = false) {
+            val look = LocalSurveyLook.current
+            val changeLook = LocalChangeLook.current
+            Text("Survey display changes colours, shapes and the camera strips on every screen. Classic is the original look. It never changes a measurement, a calibration or a saved photo.", fontSize = 12.sp)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                SurveyLook.entries.forEach { o -> FilterChip(look == o, { changeLook(o) }, { Text(o.title) }, modifier = Modifier.testTag("look_${o.name}")) }
+            }
+            Text("HUD density: Minimal keeps the picture clear (title, tape, GPS chip and warnings only). Standard shows the compass or azimuth block and the position strip. Detailed adds tilt and roll to the compass card and the GPS accuracy to the strip. Display only: photos and their records are not affected.", fontSize = 12.sp)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                com.fieldsurvey.app.settings.HudDensity.entries.forEach { d ->
+                    FilterChip(s.hudDensity == d, { c.settings.update { it.copy(hudDensity = d) } }, { Text(d.label) }, modifier = Modifier.testTag("density_${d.name}"))
+                }
+            }
+        }
         Section("HUD tracking and extra items", defaultOpen = false) {
             Text("HUD tracking: how the live preview graphics follow the phone. Saved photos always use the sensor sample from the moment of exposure, whatever you pick here.", fontSize = 12.sp)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

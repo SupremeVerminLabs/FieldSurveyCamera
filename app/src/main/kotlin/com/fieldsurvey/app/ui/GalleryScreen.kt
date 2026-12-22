@@ -8,6 +8,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
@@ -118,8 +119,9 @@ fun GalleryScreen(c: AppContainer, onBack: () -> Unit, onRepeat: (CaptureRecord)
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = if (selected.isEmpty()) onBack else ({ selected = emptySet() })) { Text(if (selected.isEmpty()) "‹ Camera" else "Clear (${selected.size})") }
-                Text("Gallery", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).padding(start = 4.dp))
+                TextButton(onClick = if (selected.isEmpty()) onBack else ({ selected = emptySet() })) { Text(if (selected.isEmpty()) "‹ Camera" else "Clear (${selected.size})", maxLines = 1, softWrap = false) }
+                Text("Gallery", style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 4.dp))
+                Spacer(Modifier.weight(1f))
                 Box {
                     TextButton({ overflow = true }, modifier = Modifier.semantics { contentDescription = "More actions" }) { Text("⋮") }
                     DropdownMenu(overflow, { overflow = false }) {
@@ -141,7 +143,7 @@ fun GalleryScreen(c: AppContainer, onBack: () -> Unit, onRepeat: (CaptureRecord)
                     }
                 }
                 Box {
-                    TextButton({ sortMenu = true }) { Text(sort.label) }
+                    TextButton({ sortMenu = true }) { Text(sort.label, maxLines = 1, softWrap = false) }
                     DropdownMenu(sortMenu, { sortMenu = false }) {
                         SortMode.values().forEach { m -> DropdownMenuItem(text = { Text(m.label) }, onClick = { sort = m; sortMenu = false }) }
                     }
@@ -189,6 +191,7 @@ fun GalleryScreen(c: AppContainer, onBack: () -> Unit, onRepeat: (CaptureRecord)
                     TextButton({ confirmDelete = true }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
                 }
             }
+            if (LocalSurveyLook.current != SurveyLook.Classic) LogStatsCard(shown.size, shown.count { it.location.latitude != null }, shown.count { it.orientation.bearingStatus != "UNAVAILABLE" }, Modifier.padding(top = 4.dp))
             Text("${shown.size} of ${snap.records.size} captures" +
                 (if (snap.unreadable.isNotEmpty()) " — ${snap.unreadable.size} unreadable record(s), see Settings › Diagnostics" else "") +
                 (if (hidden > 0) " — $hidden photo(s) not shown" else ""),
