@@ -324,11 +324,11 @@ class DatasetStore(private val context: Context, private val hgt: () -> Pair<Ele
     }
 
     private fun demLayer(info: DatasetInfo): TerrainLayer? {
-        // computeIfAbsent opens each file once even when several tiles ask at the same moment; a failed open stores nothing
-        val t = tiffs.computeIfAbsent(info.id) { _ ->
-            runCatching { GeoTiff.open(FileSource(original(info).toPath()), cacheBlocks = 64) }.onFailure {
+        // opened under a lock, so two tiles asking at the same moment open the file once; a failed open stores nothing
+        val t = tiffs[info.id] ?: synchronized(tiffs) {
+            tiffs[info.id] ?: runCatching { GeoTiff.open(FileSource(original(info).toPath()), cacheBlocks = 64) }.onFailure {
                 DiagnosticLog.add("Could not open DEM ${info.name}: ${it.message}")
-            }.getOrNull()
+            }.getOrNull()?.also { tiffs[info.id] = it }
         } ?: return null
         return GeoTiffLayer(t, ElevationSource(info.id, info.name, info.resolutionM ?: t.cellSizeM, info.verticalInfo ?: t.verticalInfo, info.surface))
     }
