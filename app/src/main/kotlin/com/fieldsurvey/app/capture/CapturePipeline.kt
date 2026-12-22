@@ -113,8 +113,31 @@ class CapturePipeline(
     private fun process(frame: CapturedFrame, rotation: ScreenRotation, title: String?, notes: String?, tags: List<String>, group: Pair<String, Double>?,
                         reference: CaptureRecord?): CaptureOutcome {
         val cfg = settings.current
-        val warnings = ArrayList<String>()
         if (storage.freeBytes() < frame.jpeg.size * 3L) return CaptureOutcome.Failed("Not enough free storage to save the photo safely")
+
+        // ---- Image bytes to disk first, before anything else can fail (the irreplaceable part) -------------------------
+        val instant = Instant.ofEpochMilli(frame.pressWallMs)
+        val zone = ZoneId.systemDefault()
+        val base = storage.reserveBase(java.time.LocalDateTime.ofInstant(instant, zone))
+        val names = CaptureNaming.files(base)
+        try { storage.writeJpegPart(base, frame.jpeg) } catch (e: java.io.IOException) {
+            storage.discardPartial(base); return CaptureOutcome.Failed("Could not write the photo: ${e.message}")
+        }
+        val part = storage.jpegPart(base)
+
+        // Everything after this point only adds measurements. If any of it fails, the photo is still published with a minimal
+        // record (never left as a hidden .part file).
+        return try {
+            measureAndSave(frame, rotation, title, notes, tags, group, reference, cfg, instant, zone, base, names, part)
+        } catch (e: Throwable) {
+            rescue(frame, cfg, instant, zone, base, names, part, e)
+        }
+    }
+
+    private fun measureAndSave(frame: CapturedFrame, rotation: ScreenRotation, title: String?, notes: String?, tags: List<String>, group: Pair<String, Double>?,
+                               reference: CaptureRecord?, cfg: com.fieldsurvey.app.settings.AppSettings, instant: Instant, zone: ZoneId, base: String,
+                               names: com.fieldsurvey.core.CaptureFileNames, part: java.io.File): CaptureOutcome {
+        val warnings = ArrayList<String>()
 
         // ---- 1. Camera result for THIS frame (exposure etc.), matched by sensor timestamp; null if it never arrives ------
         val t0 = android.os.SystemClock.elapsedRealtimeNanos()
@@ -144,18 +167,6 @@ class CapturePipeline(
             expectedUt = LocationSource.expectedFieldUt(assessment.fix, frame.pressWallMs),
             expectedSource = LocationSource.DECLINATION_SOURCE,
         )
-
-        // ---- 4. Names, time ----------------------------------------------------------------------------------------------
-        val instant = Instant.ofEpochMilli(frame.pressWallMs)
-        val zone = ZoneId.systemDefault()
-        val base = storage.reserveBase(java.time.LocalDateTime.ofInstant(instant, zone))
-        val names = CaptureNaming.files(base)
-
-        // ---- 5. Image bytes to disk first (the irreplaceable part) -----------------------------------------------------
-        try { storage.writeJpegPart(base, frame.jpeg) } catch (e: java.io.IOException) {
-            storage.discardPartial(base); return CaptureOutcome.Failed("Could not write the photo: ${e.message}")
-        }
-        val part = storage.jpegPart(base)
 
         // ---- 6. EXIF orientation: keep what the pipeline wrote; add it only if missing --------------------------------
         val derived = ExifWriter.orientationFor(frame.rotationDegrees)
@@ -249,6 +260,38 @@ class CapturePipeline(
             "timing: press->frame ${(frame.callbackElapsedNs - frame.pressElapsedNs) / 1_000_000} ms, metadata wait ${(tMeta - t0) / 1_000_000} ms, " +
             "save ${(tDone - tMeta) / 1_000_000} ms, camera result ${if (camResult != null) "matched" else "not matched"}")
         return CaptureOutcome.Saved(record, warnings)
+    }
+
+    /**
+     * The picture is on storage but building its record failed. Publish it with a minimal record that says what is missing
+     * (tagged "recovered"); if even that fails, publish the JPEG alone so the gallery's Recover can pick it up later.
+     */
+    private fun rescue(frame: CapturedFrame, cfg: com.fieldsurvey.app.settings.AppSettings, instant: Instant, zone: ZoneId, base: String,
+                       names: com.fieldsurvey.core.CaptureFileNames, part: java.io.File, error: Throwable): CaptureOutcome {
+        val reason = "${error.javaClass.simpleName}: ${error.message}"
+        DiagnosticLog.add("Capture record failed for $base after the image was saved ($reason); saving a minimal record")
+        if (!part.exists()) {
+            storage.release(base)
+            return CaptureOutcome.Failed("Photo saved, but a later step failed: $reason")
+        }
+        return try {
+            val loc = runCatching { LocationPolicy.assess(location.latest, frame.pressElapsedNs) }.getOrElse { LocationPolicy.assess(null, 0L) }
+            val orientationTag = runCatching { ExifWriter.readExisting(part.path).orientation }.getOrNull()
+                ?: runCatching { ExifWriter.orientationFor(frame.rotationDegrees) }.getOrDefault(1)
+            val record = com.fieldsurvey.core.PhotoRescue.record(
+                appInfo, names.original, instant, zone, frame.widthPx, frame.heightPx, orientationTag, part.length(), reason, loc,
+                cfg.project.takeIf { it.isNotBlank() },
+                com.fieldsurvey.core.DeviceInfo(android.os.Build.MANUFACTURER, android.os.Build.MODEL, android.os.Build.VERSION.SDK_INT),
+            )
+            storage.finalizeCapture(base, CaptureJson.encode(record))
+            repository.add(record)
+            CaptureOutcome.Saved(record, listOf("Photo saved, but its measurements could not be recorded ($reason). Direction and tilt are missing for this one; it is tagged \"recovered\"."))
+        } catch (e2: Throwable) {
+            DiagnosticLog.add("Minimal record also failed for $base: ${e2.message}")
+            try { Files.move(part.toPath(), storage.original(base).toPath(), StandardCopyOption.ATOMIC_MOVE) } catch (e3: Exception) { /* part file stays for Recover */ }
+            storage.release(base)
+            CaptureOutcome.Failed("Photo saved without its record ($reason). Gallery › Recover adds a basic one.")
+        }
     }
 
     /** Derived copies, after the shutter is released. Never touch the original or its record. */

@@ -54,14 +54,20 @@ class CaptureStorage(context: Context) {
     }
 
     @Synchronized
-    fun release(base: String) { reserved -= base }
+    /** Holds a base that has a leftover part file (so it is "taken" on disk) for recovery; false if a save holds it. */
+    @Synchronized fun tryReserveForRecovery(base: String): Boolean = reserved.add(base)
+
+    @Synchronized fun release(base: String) { reserved -= base }
+
+    /** Bases held by a save in progress (never recovered from under it). */
+    @Synchronized fun inUse(): Set<String> = reserved.toSet()
 
     fun file(name: String) = File(dir, name)
     fun original(base: String) = file(CaptureNaming.files(base).original)
     fun overlay(base: String) = file(CaptureNaming.files(base).overlay)
     fun sidecar(base: String) = file(CaptureNaming.files(base).sidecar)
     fun jpegPart(base: String) = file(CaptureNaming.files(base).original + ".part")
-    private fun jsonPart(base: String) = file(CaptureNaming.files(base).sidecar + ".part")
+    fun jsonPart(base: String) = file(CaptureNaming.files(base).sidecar + ".part")
 
     fun writeJpegPart(base: String, bytes: ByteArray) {
         FileOutputStream(jpegPart(base)).use { it.write(bytes); it.fd.sync() }
