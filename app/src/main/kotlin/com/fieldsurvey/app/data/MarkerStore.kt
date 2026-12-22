@@ -36,8 +36,8 @@ class MarkerStore(private val context: Context) {
         _markers.value = list
     }
 
-    @Synchronized fun add(name: String, lat: Double, lon: Double, altMsl: Double?, note: String?, source: String, tag: String? = null): Marker {
-        val m = Marker(UUID.randomUUID().toString(), name, lat, lon, altMsl, note, source, tag?.trim()?.ifEmpty { null })
+    @Synchronized fun add(name: String, lat: Double, lon: Double, altMsl: Double?, note: String?, source: String, tag: String? = null, uncertaintyM: Double? = null): Marker {
+        val m = Marker(UUID.randomUUID().toString(), name, lat, lon, altMsl, note, source, tag?.trim()?.ifEmpty { null }, uncertaintyM?.takeIf { it.isFinite() && it > 0 })
         save(_markers.value + m); return m
     }
 
