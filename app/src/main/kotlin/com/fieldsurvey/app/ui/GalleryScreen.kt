@@ -68,6 +68,10 @@ fun GalleryScreen(c: AppContainer, onBack: () -> Unit, onRepeat: (CaptureRecord)
     val settings by c.settings.state.collectAsStateWithLifecycle()
     val exports = rememberExportActions(c)
     val scope = rememberCoroutineScope()
+    val galleryCtx = androidx.compose.ui.platform.LocalContext.current
+    // photos on storage that the gallery cannot list (no record, or a save that stopped half way)
+    var hidden by remember { mutableStateOf(0) }
+    LaunchedEffect(snap.scan) { hidden = c.recovery.count() }
 
     var query by remember { mutableStateOf("") }
     var sort by remember { mutableStateOf(SortMode.NEWEST) }
@@ -187,8 +191,19 @@ fun GalleryScreen(c: AppContainer, onBack: () -> Unit, onRepeat: (CaptureRecord)
             }
             Text("${shown.size} of ${snap.records.size} captures" +
                 (if (snap.unreadable.isNotEmpty()) " — ${snap.unreadable.size} unreadable record(s), see Settings › Diagnostics" else "") +
-                (snap.scan?.imagesWithoutSidecar?.takeIf { it.isNotEmpty() }?.let { " — ${it.size} image(s) without a record" } ?: ""),
+                (if (hidden > 0) " — $hidden photo(s) not shown" else ""),
                 fontSize = 12.sp, modifier = Modifier.padding(vertical = 4.dp))
+            if (hidden > 0) Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Saved but missing their record, for example after a crash. Recover gives each a basic record (time, place if known), tagged recovered.",
+                    fontSize = 12.sp, modifier = Modifier.weight(1f))
+                TextButton({
+                    scope.launch {
+                        val (n, failed) = c.recovery.recoverAll()
+                        hidden = c.recovery.count()
+                        android.widget.Toast.makeText(galleryCtx, "Recovered $n photo(s)" + (if (failed.isNotEmpty()) "; ${failed.size} could not be read: ${failed.first()}" else ""), android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }, modifier = Modifier.testTag("gallery_recover")) { Text("Recover") }
+            }
 
             if (snap.records.isEmpty()) Text("No photos yet. Captures appear here with their bearing and GPS status; long-press to select several for export.",
                 fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), modifier = Modifier.padding(vertical = 16.dp))
