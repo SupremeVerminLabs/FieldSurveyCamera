@@ -23,6 +23,8 @@ data class Feature(
     val references: List<FeatureRef> = emptyList(),
     /** Saved multi-photo position estimates (design 8.1). Optional and additive: absent in older files. */
     val estimates: List<StoredReconcile> = emptyList(),
+    /** Mine site form (opening type, direction, size, condition, hazards, access); null when never filled in. Additive. */
+    val mineSite: MineSite? = null,
 )
 
 object FeatureJson {
@@ -34,7 +36,8 @@ object FeatureJson {
             "created_utc_iso" to s(f.createdUtcIso), "notes" to s(f.notes),
             "references" to JsonArray(f.references.map { JsonObject(linkedMapOf("text" to JsonPrimitive(it.text), "url" to s(it.url))) }))).let { base ->
             // the key is written only when there is something to store, so files without estimates are byte-for-byte what they were
-            if (f.estimates.isEmpty()) base else JsonObject(base + ("estimates" to JsonArray(f.estimates.map { ReconcileJson.encode(it) })))
+            val withEst = if (f.estimates.isEmpty()) base else JsonObject(base + ("estimates" to JsonArray(f.estimates.map { ReconcileJson.encode(it) })))
+            f.mineSite?.takeIf { !it.isEmpty }?.let { JsonObject(withEst + ("mine_site" to MineSites.encode(it))) } ?: withEst
         }
     }).toString()
 
@@ -55,7 +58,8 @@ object FeatureJson {
                 FeatureRef(t, (ro["url"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() })
             } ?: emptyList()
             val est = (o["estimates"] as? JsonArray)?.mapNotNull { (it as? JsonObject)?.let { x -> ReconcileJson.decode(x) } } ?: emptyList()
-            Feature(id, name, str("description"), str("project"), dbl("latitude"), dbl("longitude"), dbl("altitude_msl_m"), str("created_utc_iso"), str("notes"), refs, est)
+            val site = (o["mine_site"] as? JsonObject)?.let { MineSites.decode(it) }?.takeIf { !it.isEmpty }
+            Feature(id, name, str("description"), str("project"), dbl("latitude"), dbl("longitude"), dbl("altitude_msl_m"), str("created_utc_iso"), str("notes"), refs, est, site)
         }
     }
 }

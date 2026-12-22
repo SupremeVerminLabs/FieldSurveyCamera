@@ -75,6 +75,9 @@ fun FeatureSection(c: AppContainer, record: CaptureRecord) {
                 "\n${s.photoCount} photo(s) over ${s.visitCount} visit day(s)" + (s.firstDate?.let { ", $it to ${s.lastDate}" } ?: "") +
                 (if (s.repeatPhotoCount > 0) ", ${s.repeatPhotoCount} repeat photo(s)" else ""), fontSize = 13.sp)
             feature?.description?.let { Text(it, fontSize = 12.sp) }
+            feature?.mineSite?.let { m ->
+                com.fieldsurvey.core.MineSites.lines(m, c.settings.current.unitSystem).forEach { Text(it, fontSize = 12.sp, color = if (it.startsWith("Hazards")) HudColors.Caution else androidx.compose.ui.graphics.Color.Unspecified) }
+            }
             feature?.references?.forEach { Text("Reference: ${it.text}" + (it.url?.let { u -> " ($u)" } ?: ""), fontSize = 12.sp) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -89,11 +92,12 @@ fun FeatureSection(c: AppContainer, record: CaptureRecord) {
             c.repository.update(record.captureId) { cur -> if (f == null) Features.unassign(cur) else Features.assign(cur, f) }
         }
     }
-    if (editing && feature != null) FeatureEditDialog(feature, onDismiss = { editing = false }) { c.features.update(it); editing = false }
+    if (editing && feature != null) FeatureEditDialog(feature, c.settings.current.unitSystem == com.fieldsurvey.core.UnitSystem.IMPERIAL, onDismiss = { editing = false }) { c.features.update(it); editing = false }
 }
 
 @Composable
-fun FeatureEditDialog(f: Feature, onDismiss: () -> Unit, onSave: (Feature) -> Unit) {
+fun FeatureEditDialog(f: Feature, imperial: Boolean = false, onDismiss: () -> Unit, onSave: (Feature) -> Unit) {
+    var site by remember { mutableStateOf(MineSiteDraft.of(f.mineSite, imperial)) }
     var name by remember { mutableStateOf(f.name) }
     var desc by remember { mutableStateOf(f.description ?: "") }
     var notes by remember { mutableStateOf(f.notes ?: "") }
@@ -106,6 +110,7 @@ fun FeatureEditDialog(f: Feature, onDismiss: () -> Unit, onSave: (Feature) -> Un
                 OutlinedTextField(desc, { desc = it }, label = { Text("Description") }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(notes, { notes = it }, label = { Text("Notes") }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(refs, { refs = it }, label = { Text("Historical references (one per line, optional | link)", fontSize = 12.sp) }, modifier = Modifier.fillMaxWidth())
+                MineSiteFields(site, imperial) { site = it }
                 Text("Renaming does not change the name stored on photos already assigned; deleting a feature never deletes photos.", fontSize = 12.sp)
             }
         },
@@ -115,7 +120,7 @@ fun FeatureEditDialog(f: Feature, onDismiss: () -> Unit, onSave: (Feature) -> Un
                     val parts = line.split('|', limit = 2).map { it.trim() }
                     FeatureRef(parts[0], parts.getOrNull(1)?.takeIf { it.isNotEmpty() })
                 }.filter { it.text.isNotEmpty() }
-                onSave(f.copy(name = name.trim(), description = desc.trim().ifEmpty { null }, notes = notes.trim().ifEmpty { null }, references = parsed))
+                onSave(f.copy(name = name.trim(), description = desc.trim().ifEmpty { null }, notes = notes.trim().ifEmpty { null }, references = parsed, mineSite = site.toSite(imperial)))
             }) { Text("Save") }
         },
         dismissButton = { TextButton(onDismiss) { Text("Cancel") } })

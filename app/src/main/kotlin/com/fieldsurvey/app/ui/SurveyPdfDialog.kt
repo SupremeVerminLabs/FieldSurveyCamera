@@ -99,6 +99,7 @@ fun SurveyPdfDialog(c: AppContainer, records: List<CaptureRecord>, onDismiss: ()
         includeSiteMap = siteMap, includeDataCharts = charts, includeMethods = methods,
         generatedLocal = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")),
         appLabel = c.appLabel,
+        siteLines = { id -> c.features.features.value.firstOrNull { it.id == id }?.mineSite?.let { com.fieldsurvey.core.MineSites.lines(it, s.unitSystem) } ?: emptyList() },
     )
 
     val onProgress: (Int, Int) -> Boolean = { d, _ -> done = d; !cancel.get() }

@@ -39,7 +39,11 @@ enum class ExportKind(val label: String, val mime: String, val extension: String
 /** Kept free after a share copy, so captures (which check free space themselves) keep working. */
 private const val SHARE_RESERVE_BYTES = 500L * 1024 * 1024
 
-class Exporter(private val context: Context, private val storage: CaptureStorage, private val jsonCompanion: () -> Boolean = { false }) {
+class Exporter(
+    private val context: Context, private val storage: CaptureStorage, private val jsonCompanion: () -> Boolean = { false },
+    /** A photo's mine site summary from its feature (metric), for CSV, KML and GeoJSON; null when it has none. */
+    private val siteOf: (CaptureRecord) -> String? = { null },
+) {
 
     fun baseOf(r: CaptureRecord) = CaptureNaming.baseOf(r.originalFilename) ?: r.originalFilename.substringBeforeLast('.')
 
@@ -55,11 +59,11 @@ class Exporter(private val context: Context, private val storage: CaptureStorage
         if (kind == ExportKind.ORIGINAL) storage.writePortableJpeg(baseOf(r), out) else f.inputStream().use { it.copyTo(out) }
     }
 
-    fun csv(records: List<CaptureRecord>): ByteArray = CsvExport.write(records).toByteArray(Charsets.UTF_8)
+    fun csv(records: List<CaptureRecord>): ByteArray = CsvExport.write(records, siteOf).toByteArray(Charsets.UTF_8)
     fun kml(records: List<CaptureRecord>, includeDirection: Boolean = true): ByteArray =
-        KmlExport.build(records, KmlOptions(includeDirection = includeDirection)).toByteArray(Charsets.UTF_8)
+        KmlExport.build(records, KmlOptions(includeDirection = includeDirection, siteOf = siteOf)).toByteArray(Charsets.UTF_8)
     fun geojson(records: List<CaptureRecord>, includeDirection: Boolean = false): ByteArray =
-        GeoJsonExport.build(records, GeoOptions(includeDirection = includeDirection)).toByteArray(Charsets.UTF_8)
+        GeoJsonExport.build(records, GeoOptions(includeDirection = includeDirection, siteOf = siteOf)).toByteArray(Charsets.UTF_8)
 
     /** Bundle: originals with their records inside, separate .json sidecars if switched on, overlay copies (if any) and the three table/map formats. Entry names are our own safe filenames. */
     fun writeZip(records: List<CaptureRecord>, out: OutputStream, includeOverlays: Boolean) {
@@ -85,7 +89,7 @@ class Exporter(private val context: Context, private val storage: CaptureStorage
      */
     fun writeKmz(records: List<CaptureRecord>, out: OutputStream) {
         ZipOutputStream(out.buffered()).use { zip ->
-            val kml = KmlExport.build(records, KmlOptions(photoHref = { "files/${it.originalFilename}" })).toByteArray(Charsets.UTF_8)
+            val kml = KmlExport.build(records, KmlOptions(photoHref = { "files/${it.originalFilename}" }, siteOf = siteOf)).toByteArray(Charsets.UTF_8)
             zip.putNextEntry(ZipEntry("doc.kml")); zip.write(kml); zip.closeEntry()
             for (r in records) {
                 val f = storage.original(baseOf(r)).takeIf { it.exists() } ?: continue
