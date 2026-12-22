@@ -32,13 +32,13 @@ enum class ExportKind(val label: String, val mime: String, val extension: String
     KMZ("Google Earth KMZ (photos in 3D)", "application/vnd.google-earth.kmz", "kmz"),
 }
 
+/** Kept free after a share copy, so captures (which check free space themselves) keep working. */
+private const val SHARE_RESERVE_BYTES = 500L * 1024 * 1024
+
 /**
  * Builds export payloads. Text formats come from the unit-tested :core exporters. The ZIP is streamed (never held in memory)
  * so large batches of full-resolution photos cannot exhaust the heap.
  */
-/** Kept free after a share copy, so captures (which check free space themselves) keep working. */
-private const val SHARE_RESERVE_BYTES = 500L * 1024 * 1024
-
 class Exporter(
     private val context: Context, private val storage: CaptureStorage, private val jsonCompanion: () -> Boolean = { false },
     /** A photo's mine site summary from its feature (metric), for CSV, KML and GeoJSON; null when it has none. */
