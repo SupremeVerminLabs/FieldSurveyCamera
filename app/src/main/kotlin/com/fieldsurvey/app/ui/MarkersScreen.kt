@@ -40,6 +40,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -100,6 +101,7 @@ fun MarkersScreen(c: AppContainer, onBack: () -> Unit) {
     LaunchedEffect(Unit) { while (true) { delay(1000); tick++ } }
     var status by remember { mutableStateOf<String?>(null) }
     var addDialog by remember { mutableStateOf(false) }
+    var averageDialog by remember { mutableStateOf(false) }
     var showCalc by remember { mutableStateOf(false) }
     var showRange by remember { mutableStateOf(false) }
     var rangeTarget by remember { mutableStateOf<RangeTarget?>(null) }
@@ -126,6 +128,7 @@ fun MarkersScreen(c: AppContainer, onBack: () -> Unit) {
             }
             Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Button({ addDialog = true }, enabled = here != null) { Text("Add here") }
+                TextButton({ averageDialog = true }, modifier = Modifier.testTag("markers_average")) { Text("Average here") }
                 TextButton({ importer.launch(arrayOf("*/*")) }) { Text("Import KML/KMZ") }
                 TextButton({ exporter.launch("FieldSurvey_markers.kml") }, enabled = markers.isNotEmpty()) { Text("Save") }
                 TextButton({
@@ -167,6 +170,8 @@ fun MarkersScreen(c: AppContainer, onBack: () -> Unit) {
             }
         }
     }
+
+    if (averageDialog) AverageHereDialog(c, "Marker ${markers.size + 1}", imperial) { msg -> averageDialog = false; if (msg != null) status = msg }
 
     if (addDialog) {
         var name by remember { mutableStateOf("") }
