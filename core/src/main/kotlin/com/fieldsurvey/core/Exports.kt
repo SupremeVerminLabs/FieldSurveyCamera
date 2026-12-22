@@ -57,9 +57,15 @@ object CsvExport {
         return if (s.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) "\"" + s.replace("\"", "\"\"") + "\"" else s
     }
 
-    fun write(records: List<CaptureRecord>): String {
-        val sb = StringBuilder(); sb.append(COLUMNS.joinToString(",")).append("\r\n")
-        for (r in records) {
+    /**
+     * [siteOf] gives a photo's mine site summary (from its feature). The mine_site column is added at the end only when at least one
+     * photo has one, so other exports are byte-for-byte what they were.
+     */
+    fun write(records: List<CaptureRecord>, siteOf: (CaptureRecord) -> String? = { null }): String {
+        val sites = records.map(siteOf)
+        val withSite = sites.any { it != null }
+        val sb = StringBuilder(); sb.append(COLUMNS.joinToString(",")).append(if (withSite) ",mine_site" else "").append("\r\n")
+        for ((ri, r) in records.withIndex()) {
             val o = r.orientation; val l = r.location
             val cols: List<String?> = listOf(
                 r.captureId, r.originalFilename, r.time.localIso, r.time.utcIso, r.time.timezoneId,
@@ -80,7 +86,9 @@ object CsvExport {
                 PhotoNumbers.label(r), r.user.surveyor, r.user.organization, r.user.jobNumber,
             )
             check(cols.size == COLUMNS.size)
-            sb.append(cols.joinToString(",") { esc(it) }).append("\r\n")
+            sb.append(cols.joinToString(",") { esc(it) })
+            if (withSite) sb.append(',').append(esc(sites[ri]))
+            sb.append("\r\n")
         }
         return sb.toString()
     }
@@ -90,6 +98,8 @@ data class KmlOptions(
     val includeDirection: Boolean = true, val directionLengthM: Double = 50.0, val documentName: String = "Field Survey Camera",
     /** Length of the drawn view-cone sides. */
     val coneLengthM: Double = 150.0,
+    /** A photo's mine site summary (from its feature), written as mine_site data when present. */
+    val siteOf: (CaptureRecord) -> String? = { null },
     /** When set (KMZ export), each photo also becomes a Google Earth PhotoOverlay viewed from where it was taken. */
     val photoHref: ((CaptureRecord) -> String)? = null,
 )
@@ -120,7 +130,7 @@ object KmlExport {
             points.append(data("capture_id", r.captureId)).append(data("photo_filename", r.originalFilename))
             points.append(data("time_local", r.time.localIso)).append(data("time_utc", r.time.utcIso))
             points.append(data("magnetic_bearing_deg", plain(o.magneticBearingCorrectedDeg))).append(data("true_bearing_deg", plain(o.trueBearingCorrectedDeg)))
-            points.append(data("bearing_status", o.bearingStatus.lowercase()))
+            points.append(data("bearing_status", o.bearingStatus.lowercase())).append(data("mine_site", opt.siteOf(r)))
             points.append(data("elevation_angle_deg", plain(o.elevationCorrectedDeg))).append(data("roll_deg", plain(o.rollCorrectedDeg)))
             points.append(data("gps_altitude_m", plain(r.location.altitudeM))).append(data("gps_horizontal_accuracy_m", plain(r.location.horizontalAccuracyM)))
             points.append(data("location_status", r.location.status)).append(data("location_fix_age_ms", r.location.fixAgeMs?.toString()))
@@ -186,7 +196,7 @@ object KmlExport {
     }
 }
 
-data class GeoOptions(val includeDirection: Boolean = false, val directionLengthM: Double = 50.0)
+data class GeoOptions(val includeDirection: Boolean = false, val directionLengthM: Double = 50.0, val siteOf: (CaptureRecord) -> String? = { null })
 
 object GeoJsonExport {
     private fun n(v: Double?): JsonElement { val p = plain(v) ?: return JsonNull; return JsonPrimitive(v) }
@@ -211,7 +221,8 @@ object GeoJsonExport {
                 "target_method" to s(r.target?.method?.name?.lowercase()), "target_latitude" to n(r.target?.latitude), "target_longitude" to n(r.target?.longitude),
                 "target_altitude_msl_m" to n(r.target?.altitudeMslM), "target_range_m" to n(r.target?.horizontalRangeM), "target_uncertainty_m" to n(r.target?.uncertaintyM),
                 "target_status" to s(r.target?.let { "estimated" }),
-                "photo_number" to s(PhotoNumbers.label(r)), "surveyor" to s(r.user.surveyor), "organization" to s(r.user.organization), "job_number" to s(r.user.jobNumber)))
+                "photo_number" to s(PhotoNumbers.label(r)), "surveyor" to s(r.user.surveyor), "organization" to s(r.user.organization), "job_number" to s(r.user.jobNumber)
+            ).let { p -> opt.siteOf(r)?.let { JsonObject(p + ("mine_site" to JsonPrimitive(it))) } ?: p })
             val trueB = o.trueBearingCorrectedDeg
             if (opt.includeDirection && lat != null && lon != null && trueB != null) {
                 val (lat2, lon2) = Geo.destination(lat, lon, trueB, opt.directionLengthM)

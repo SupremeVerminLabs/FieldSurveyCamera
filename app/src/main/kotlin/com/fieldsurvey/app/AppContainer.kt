@@ -31,7 +31,9 @@ class AppContainer(val app: Application) {
     val recovery = com.fieldsurvey.app.data.PhotoRecovery(storage, repository)
     val appLabel = "${BuildConfig.APP_NAME} ${BuildConfig.VERSION_NAME}"
     val overlays = OverlayService(storage, appLabel)
-    val exporter = Exporter(app, storage) { settings.current.jsonCompanion }
+    val exporter = Exporter(app, storage, { settings.current.jsonCompanion }) { r ->
+        r.user.featureId?.let { id -> features.features.value.firstOrNull { it.id == id }?.mineSite?.let { com.fieldsurvey.core.MineSites.oneLine(it) } }
+    }
     val targets = com.fieldsurvey.app.target.TargetService(app)
     val datasets = com.fieldsurvey.app.map.DatasetStore(app) { targets.srtm() }
     val streetMap = com.fieldsurvey.app.map.StreetMapStore(app)

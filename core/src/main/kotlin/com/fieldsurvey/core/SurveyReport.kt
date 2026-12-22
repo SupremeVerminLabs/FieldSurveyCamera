@@ -51,6 +51,8 @@ data class SurveyReportOptions(
     val generatedLocal: String = "",
     /** e.g. "Field Survey Camera 1.4.0". */
     val appLabel: String = "Field Survey Camera",
+    /** Mine site lines for a feature id (opening, direction, size, hazards, access), shown under the photo's feature name. */
+    val siteLines: (String) -> List<String> = { emptyList() },
 )
 
 /** Supplies each photo as an upright JPEG no larger than [maxPx] on its longest side; null when the file is missing. */
@@ -1092,6 +1094,7 @@ object SurveyReport {
         r.user.notes?.takeIf { it.isNotBlank() }?.let { n -> PdfText.wrap(n, 8.3, w).forEach { lines += it to INK } }
         if (r.user.tags.isNotEmpty()) PdfText.wrap("Tags: " + r.user.tags.joinToString(", "), 8.3, w).forEach { lines += it to GREY }
         r.user.featureName?.let { PdfText.wrap("Feature: $it", 8.3, w).forEach { s -> lines += s to GREY } }
+        r.user.featureId?.let { id -> o.siteLines(id).forEach { t -> PdfText.wrap(t, 8.3, w).forEach { s -> lines += s to (if (t.startsWith("Hazards")) WARN else INK) } } }
         val results = resultLines(r, o)
         if (lines.isEmpty() && results.isEmpty()) lines += "No notes." to GREY
         for ((t, warn) in results) PdfText.wrap(t, 8.3, w).forEach { lines += it to (if (warn) WARN else ACCENT) }
