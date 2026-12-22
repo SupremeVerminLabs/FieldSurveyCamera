@@ -29,6 +29,7 @@ import com.fieldsurvey.core.TrackPreset
 import com.fieldsurvey.core.TrackWaypoint
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 
 enum class RecStatus { IDLE, RECORDING, PAUSED }
 
@@ -49,7 +50,8 @@ object TrackState {
     private val _state = MutableStateFlow(TrackUiState())
     val state: StateFlow<TrackUiState> = _state
     internal fun set(s: TrackUiState) { _state.value = s }
-    internal fun update(f: (TrackUiState) -> TrackUiState) { _state.value = f(_state.value) }
+    // one atomic step, so a GPS fix landing at the same moment as Pause cannot write "recording" back over "paused"
+    internal fun update(f: (TrackUiState) -> TrackUiState) { _state.update(f) }
 }
 
 /**

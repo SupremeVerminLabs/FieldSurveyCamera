@@ -88,7 +88,7 @@ class CaptureRepository(private val storage: CaptureStorage) {
             records.forEach { storage.deleteCapture(baseOf(it)) }
             _state.update { s -> s.copy(records = s.records.filterNot { it.captureId in ids }) }
         }
-        refresh()
+        // no full rescan: the deleted photos are already off the list, and re-reading every record gets slow on big libraries
     }
 
     /** Adds a freshly saved capture without re-reading the whole folder. */

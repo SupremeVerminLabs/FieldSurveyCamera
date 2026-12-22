@@ -88,4 +88,9 @@ class VectorImportTest {
         assertEquals(6, f.size)
         assertTrue(f[1].toString().contains("\"stroke\":\"#FF0000\""))
     }
+    @Test fun cappedReadStopsAtTheLimit() {
+        val data = ByteArray(1000) { it.toByte() }
+        assertArrayEquals(data, VectorImport.readCapped(java.io.ByteArrayInputStream(data), 1000))
+        assertNull(VectorImport.readCapped(java.io.ByteArrayInputStream(data), 999))
+    }
 }

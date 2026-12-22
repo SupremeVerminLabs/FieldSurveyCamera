@@ -36,6 +36,9 @@ enum class ExportKind(val label: String, val mime: String, val extension: String
  * Builds export payloads. Text formats come from the unit-tested :core exporters. The ZIP is streamed (never held in memory)
  * so large batches of full-resolution photos cannot exhaust the heap.
  */
+/** Kept free after a share copy, so captures (which check free space themselves) keep working. */
+private const val SHARE_RESERVE_BYTES = 500L * 1024 * 1024
+
 class Exporter(private val context: Context, private val storage: CaptureStorage, private val jsonCompanion: () -> Boolean = { false }) {
 
     fun baseOf(r: CaptureRecord) = CaptureNaming.baseOf(r.originalFilename) ?: r.originalFilename.substringBeforeLast('.')
@@ -115,9 +118,28 @@ class Exporter(private val context: Context, private val storage: CaptureStorage
         )
     }
 
+    /**
+     * Sharing copies the files into the cache first. On a nearly full phone a big share would fill storage part way and then
+     * block new captures, so it is refused up front with a plain reason. Saving to a folder streams and needs no copy.
+     */
+    private fun checkShareSpace(kind: ExportKind, records: List<CaptureRecord>, includeOverlays: Boolean) {
+        val need = when (kind) {
+            ExportKind.ORIGINAL, ExportKind.OVERLAY, ExportKind.JSON -> records.sumOf { r -> fileFor(kind, r)?.length() ?: 0L }
+            ExportKind.ZIP -> records.sumOf { r -> storage.original(baseOf(r)).length() + if (includeOverlays) storage.overlay(baseOf(r)).length() else 0L }
+            else -> 0L
+        }
+        if (need == 0L) return
+        val dir = File(context.cacheDir, "share").apply { mkdirs() }
+        val free = dir.usableSpace
+        if (need + SHARE_RESERVE_BYTES > free) {
+            throw java.io.IOException("not enough free space to copy ${need / 1_000_000} MB for sharing (${free / 1_000_000} MB free). Use Save to folder instead, which needs no copy, or share fewer photos")
+        }
+    }
+
     fun clearShareCache() { File(context.cacheDir, "share").deleteRecursively() }
 
     fun shareIntent(kind: ExportKind, records: List<CaptureRecord>, includeOverlays: Boolean): Intent {
+        checkShareSpace(kind, records, includeOverlays)
         val uris: List<Uri> = when (kind) {
             ExportKind.ORIGINAL, ExportKind.OVERLAY, ExportKind.JSON -> records.mapNotNull { r ->
                 fileFor(kind, r)?.let { f -> cacheShare(f.name) { out -> writeFile(kind, r, f, out) } }
