@@ -39,6 +39,11 @@ object HudColors {
     var night: Boolean by androidx.compose.runtime.mutableStateOf(false)
     /** The user's colour choices (Settings > HUD colours). Empty = every built-in colour, exactly as before. Ignored at night. */
     @Volatile var custom: Map<HudRole, Int> = emptyMap()
+    /**
+     * The chosen look's screen colour, set by the theme. Panels on the camera and the map are drawn from it, so the camera, the map and
+     * the settings screens share one scheme (and night mode reaches all of them through the same few colours).
+     */
+    var lookBase: Color by androidx.compose.runtime.mutableStateOf(Color(0xFF101510))
     private fun day(role: HudRole, builtIn: Color) = custom[role]?.let { Color(it) } ?: builtIn
     private val R1 = Color(0xFFFF4040); private val R2 = Color(0xFFB02020)
     val Text get() = if (night) R1 else day(HudRole.TEXT, Color(0xFFF2F5F2))
@@ -62,7 +67,7 @@ object HudColors {
     val Card get() = if (night) Color(0xFF1C0606) else Color(0x14FFFFFF)
     val Placeholder get() = if (night) Color(0xFF1C0606) else Color(0xFF303030)
     val Panel = Color(0x8C000000)
-    val PanelStrong = Color(0xCC0B0F0B)
+    val PanelStrong get() = if (night) Color(0xCC140404) else lookBase.copy(alpha = 0.8f)
     val Shadow = Color(0xAA000000)
     /** Photos shown at night (gallery button, gallery, photo screen, map popup): brightness kept, drawn in red only. Null by day. */
     val PhotoFilter: ColorFilter? get() = if (night) NIGHT_PHOTO else null

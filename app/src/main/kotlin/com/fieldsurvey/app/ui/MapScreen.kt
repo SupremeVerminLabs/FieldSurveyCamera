@@ -375,7 +375,7 @@ fun MapScreen(c: AppContainer, onBack: () -> Unit, onCamera: () -> Unit, onOpenP
         markerPts.map { Label(it.name, it.lat, it.lon, 0xFFFF8A80.toInt()) } + vec + (if (baseOn && !streetNames) baseLabels else emptyList()) + (if (streetNames) emptyList() else detailLabels)
     }
 
-    Box(Modifier.fillMaxSize().background(if (HudColors.night) Color(0xFF140000) else Color(0xFF1E2328))) {
+    Box(Modifier.fillMaxSize().background(if (HudColors.night) Color(0xFF140000) else HudColors.lookBase)) {
         AndroidView({ mapView }, Modifier.fillMaxSize().testTag("map_view"))
         if (mapReady) Box(Modifier.size(1.dp).testTag("map_ready"))
 
@@ -932,8 +932,8 @@ private fun ParamSlider(label: String, value: Float, range: ClosedFloatingPointR
     }
 }
 
-/** Map panel background: the usual dark blue grey by day, near-black red at night. */
-private fun mapPanel(alpha: Int): Color = if (HudColors.night) Color((alpha shl 24) or 0x140404) else Color((alpha shl 24) or 0x101418)
+/** Map panels take the look's own screen colour (one scheme with the settings screens and the camera), near-black red at night. */
+private fun mapPanel(alpha: Int): Color = if (HudColors.night) Color((alpha shl 24) or 0x140404) else HudColors.lookBase.copy(alpha = alpha / 255f)
 
 /** Save raw lidar heights for the area on screen, so distances, profiles and heights work offline with 1 m lidar. */
 @Composable

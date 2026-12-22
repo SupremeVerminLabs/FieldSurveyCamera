@@ -74,6 +74,7 @@ fun FieldSurveyTheme(night: Boolean = false, hudColors: Map<com.fieldsurvey.core
     HudColors.night = night   // set before the content composes so the HUD and the screens switch together
     NightWindow(night)
     val look = LocalSurveyLook.current
+    HudColors.lookBase = look.screenBg
     MaterialTheme(colorScheme = if (night) Night else schemeFor(look), typography = typographyFor(look), content = content)
 }
 
