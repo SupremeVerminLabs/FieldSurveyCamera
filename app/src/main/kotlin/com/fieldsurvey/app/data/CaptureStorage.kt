@@ -53,11 +53,11 @@ class CaptureStorage(context: Context) {
         }
     }
 
-    @Synchronized
     /** Holds a base that has a leftover part file (so it is "taken" on disk) for recovery; false if a save holds it. */
     @Synchronized fun tryReserveForRecovery(base: String): Boolean = reserved.add(base)
 
-    @Synchronized fun release(base: String) { reserved -= base }
+    @Synchronized
+    fun release(base: String) { reserved -= base }
 
     /** Bases held by a save in progress (never recovered from under it). */
     @Synchronized fun inUse(): Set<String> = reserved.toSet()
