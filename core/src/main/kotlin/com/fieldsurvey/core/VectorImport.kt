@@ -35,18 +35,34 @@ data class VectorData(val features: List<VFeature>, val overlays: List<ImageOver
 class VectorImportException(msg: String) : Exception(msg)
 
 object VectorImport {
+    const val MAX_KMZ_ENTRY = 64L * 1024 * 1024
+    const val MAX_KMZ_TOTAL = 192L * 1024 * 1024
+
+    /** Reads at most [limit] bytes; null if the stream has more. */
+    internal fun readCapped(input: java.io.InputStream, limit: Long): ByteArray? {
+        val out = java.io.ByteArrayOutputStream(); val buf = ByteArray(64 * 1024); var n = 0L
+        while (true) {
+            val r = input.read(buf); if (r < 0) break
+            n += r; if (n > limit) return null
+            out.write(buf, 0, r)
+        }
+        return out.toByteArray()
+    }
+
     private fun valid(lat: Double, lon: Double) = lat.isFinite() && lon.isFinite() && lat in -90.0..90.0 && lon in -180.0..180.0
 
     // ---------------------------------------------------------------- KML / KMZ
     /** KMZ: the first .kml in the archive (doc.kml by convention); [images] receives every other entry for GroundOverlays. */
     fun kmz(bytes: ByteArray, images: MutableMap<String, ByteArray>? = null): VectorData {
-        var kml: ByteArray? = null; var kmlName = ""
+        var kml: ByteArray? = null; var kmlName = ""; var total = 0L
         ZipInputStream(ByteArrayInputStream(bytes)).use { z ->
             while (true) {
                 val e = z.nextEntry ?: break
                 if (e.isDirectory) continue
-                val data = z.readBytes()
-                if (data.size > 200 * 1024 * 1024) throw VectorImportException("KMZ entry ${e.name} is too large")
+                // capped while reading, so one huge entry is refused before it fills memory
+                val data = readCapped(z, MAX_KMZ_ENTRY) ?: throw VectorImportException("KMZ entry ${e.name} is larger than ${MAX_KMZ_ENTRY / 1_000_000} MB")
+                total += data.size
+                if (total > MAX_KMZ_TOTAL) throw VectorImportException("This KMZ unpacks to more than ${MAX_KMZ_TOTAL / 1_000_000} MB")
                 val n = e.name
                 if (n.lowercase().endsWith(".kml") && (kml == null || n.equals("doc.kml", true))) { kml = data; kmlName = n }
                 else images?.put(n.replace('\\', '/'), data)

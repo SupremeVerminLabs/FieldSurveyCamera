@@ -18,6 +18,8 @@ import java.util.concurrent.ConcurrentHashMap
 
 /** Largest side, in pixels, of a ground-overlay image kept for drawing (4096² ARGB is 64 MB in memory). */
 private const val MAX_OVERLAY_PX = 4096
+private const val MAX_KMZ_BYTES = 256L * 1024 * 1024
+private const val MAX_VECTOR_TEXT_BYTES = 96L * 1024 * 1024
 
 enum class DatasetKind(val label: String) { DEM("Elevation (GeoTIFF)"), IMAGERY("Imagery (MBTiles)"), VECTOR("Vector (KML/KMZ/GPX/GeoJSON)") }
 
@@ -84,7 +86,10 @@ class DatasetStore(private val context: Context, private val hgt: () -> Pair<Ele
 
     init {
         preferredDem = prefs.getString("preferred_dem", null)
-        (root.listFiles() ?: emptyArray()).filter { it.isDirectory && !File(it, "manifest.json").exists() }.forEach { it.deleteRecursively() }   // interrupted imports
+        // interrupted imports: found now, deleted on a background thread, since a half-copied map of several GB can take long enough
+        // to freeze the start. Only folders that exist now are touched, so an import started meanwhile is safe.
+        val leftovers = (root.listFiles() ?: emptyArray()).filter { it.isDirectory && !File(it, "manifest.json").exists() }
+        if (leftovers.isNotEmpty()) Thread({ leftovers.forEach { it.deleteRecursively() } }, "dataset-cleanup").apply { isDaemon = true; start() }
         reload()
     }
 
@@ -258,11 +263,15 @@ class DatasetStore(private val context: Context, private val hgt: () -> Pair<Ele
     }
 
     private fun validateVector(base: DatasetInfo, f: File, ext: String): DatasetInfo {
-        val bytes = f.readBytes()
+        // checked before reading: the whole file is read into memory, and KML/GPX/GeoJSON are parsed as one document
+        val limit = if (ext == "kmz") MAX_KMZ_BYTES else MAX_VECTOR_TEXT_BYTES
+        if (f.length() > limit) throw IllegalArgumentException("This ${ext.uppercase()} file is ${f.length() / 1_000_000} MB; the phone can import up to ${limit / 1_000_000} MB. Split it or simplify it on a computer first")
+        val bytes = try { f.readBytes() } catch (e: OutOfMemoryError) { throw IllegalArgumentException("This ${ext.uppercase()} file is too large for the phone's memory; split it on a computer first") }
         val images = HashMap<String, ByteArray>()
         val data = try {
             when (ext) { "kmz" -> VectorImport.kmz(bytes, images); "kml" -> VectorImport.kml(bytes); "gpx" -> VectorImport.gpx(bytes); else -> VectorImport.geoJson(bytes) }
         } catch (e: VectorImportException) { throw IllegalArgumentException(e.message) }
+        catch (e: OutOfMemoryError) { throw IllegalArgumentException("This file has too much in it for the phone's memory; split it on a computer first") }
         val warn = data.warnings.toMutableList()
         val imgDir = File(dir(base.id), "img"); var overlays = 0
         val kept = JSONArray()
@@ -306,7 +315,8 @@ class DatasetStore(private val context: Context, private val hgt: () -> Pair<Ele
 
     fun mbtilesTile(id: String, z: Int, x: Int, y: Int): ByteArray? {
         val info = _list.value.firstOrNull { it.id == id && it.kind == DatasetKind.IMAGERY } ?: return null
-        val db = mbtiles.getOrPut(id) { SQLiteDatabase.openDatabase(original(info).path, null, SQLiteDatabase.OPEN_READONLY) }
+        // computeIfAbsent: two tiles drawn at once must not both open the file and leave one copy open
+        val db = mbtiles.computeIfAbsent(id) { SQLiteDatabase.openDatabase(original(info).path, null, SQLiteDatabase.OPEN_READONLY) }
         val row = (1 shl z) - 1 - y
         return db.rawQuery("SELECT tile_data FROM tiles WHERE zoom_level = ? AND tile_column = ? AND tile_row = ?", arrayOf(z.toString(), x.toString(), row.toString())).use { c ->
             if (c.moveToFirst()) c.getBlob(0) else null
@@ -314,9 +324,12 @@ class DatasetStore(private val context: Context, private val hgt: () -> Pair<Ele
     }
 
     private fun demLayer(info: DatasetInfo): TerrainLayer? {
-        val t = tiffs[info.id] ?: runCatching { GeoTiff.open(FileSource(original(info).toPath()), cacheBlocks = 64) }.onFailure {
-            DiagnosticLog.add("Could not open DEM ${info.name}: ${it.message}")
-        }.getOrNull()?.also { tiffs[info.id] = it } ?: return null
+        // computeIfAbsent opens each file once even when several tiles ask at the same moment; a failed open stores nothing
+        val t = tiffs.computeIfAbsent(info.id) { _ ->
+            runCatching { GeoTiff.open(FileSource(original(info).toPath()), cacheBlocks = 64) }.onFailure {
+                DiagnosticLog.add("Could not open DEM ${info.name}: ${it.message}")
+            }.getOrNull()
+        } ?: return null
         return GeoTiffLayer(t, ElevationSource(info.id, info.name, info.resolutionM ?: t.cellSizeM, info.verticalInfo ?: t.verticalInfo, info.surface))
     }
 

@@ -66,6 +66,10 @@ class Updater(private val context: Context, private val channel: () -> UpdateCha
 
     fun check(): UpdateCheck = try {
         val c = open("$base/version.json")
+        try { readCheck(c) } finally { c.disconnect() }
+    } catch (e: Exception) { UpdateCheck.Failed("Could not check: ${e.javaClass.simpleName}: ${e.message}") }
+
+    private fun readCheck(c: HttpURLConnection): UpdateCheck =
         if (c.responseCode == 404) UpdateCheck.Failed("No ${channel().label} build has been published yet" + if (channel() != UpdateChannel.ALPHA) " (promote one in GitHub → Actions → Promote build)" else "")
         else if (c.responseCode != 200) UpdateCheck.Failed("Server answered HTTP ${c.responseCode}")
         else {
@@ -75,7 +79,6 @@ class Updater(private val context: Context, private val channel: () -> UpdateCha
                 j["commit"]?.jsonPrimitive?.contentOrNull, j["signing"]?.jsonPrimitive?.contentOrNull, j["apk"]?.jsonPrimitive?.contentOrNull)
             if (info.versionCode > BuildConfig.VERSION_CODE) UpdateCheck.Available(info) else UpdateCheck.UpToDate(info)
         }
-    } catch (e: Exception) { UpdateCheck.Failed("Could not check: ${e.javaClass.simpleName}: ${e.message}") }
 
     private val apkFile get() = File(File(context.cacheDir, "update"), "update.apk")
 
@@ -93,6 +96,7 @@ class Updater(private val context: Context, private val channel: () -> UpdateCha
         // the versioned file named by the manifest, so the APK always matches the version that was checked
         val name = info.apk?.takeIf { Regex("""^[A-Za-z0-9._-]+\.apk$""").matches(it) } ?: "FieldSurveyCamera-latest.apk"
         val c = open("$base/$name")
+        try {
         if (c.responseCode != 200) throw java.io.IOException("Download failed: HTTP ${c.responseCode}")
         val total = c.contentLengthLong
         var lastReport = 0L
@@ -107,10 +111,10 @@ class Updater(private val context: Context, private val channel: () -> UpdateCha
                 }
             }
         } }
-        c.disconnect()
         if (total > 0 && part.length() != total) throw java.io.IOException("Download incomplete (${part.length()} of $total bytes); try again")
         if (!part.renameTo(out)) throw java.io.IOException("Could not save the download; try again")
         return out
+        } finally { c.disconnect() }      // also on an error, so the connection is not left open
     }
 
     private fun certs(info: PackageInfo?): Set<String> =
