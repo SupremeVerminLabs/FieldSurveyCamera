@@ -65,4 +65,22 @@ class Usgs3depTest {
     @Test fun ruleIsTheServicesJsonEncoded() {
         assertEquals("%7B%22rasterFunction%22%3A%22Hillshade%20Multidirectional%22%7D", Usgs3dep.rule("Hillshade Multidirectional"))
     }
+    @Test fun coverageTilesComeFromTheIndexService() {
+        val u = Usgs3dep.urlFor(Usgs3dep.COVERAGE_KEY, 14, 2700, 6250)!!
+        assertTrue(u.startsWith("https://index.nationalmap.gov/arcgis/rest/services/3DEPElevationIndex/MapServer/export?"))
+        assertTrue(u.contains("layers=show:1") && u.contains("transparent=true") && u.contains("bboxSR=3857"))
+        assertNull(Usgs3dep.urlFor(Usgs3dep.COVERAGE_KEY, 3, 0, 0))
+    }
+
+    @Test fun projectsAtAPointAreReadNewestFirst() {
+        val u = Usgs3dep.projectsUrl(38.9, -120.8)
+        assertTrue(u.contains("/18/query?geometry=-120.800000,38.900000"))
+        val json = """{"features":[{"attributes":{"project":"CA_NoCAL_Wildfires_2018","pub_date":"2019-06-01"}},
+            {"attributes":{"project":"CA_SierraNevada_B22","pub_date":"2023-05-10"}},{"attributes":{"project":null}}]}"""
+        val p = Usgs3dep.parseProjects(json)!!
+        assertEquals(listOf("CA_SierraNevada_B22", "CA_NoCAL_Wildfires_2018"), p.map { it.name })
+        assertEquals("CA_SierraNevada_B22 (published 2023)", p[0].line)
+        assertEquals(emptyList<Usgs3dep.LidarProject>(), Usgs3dep.parseProjects("""{"features":[]}"""))
+        assertNull(Usgs3dep.parseProjects("""{"error":{"code":400}}"""))
+    }
 }

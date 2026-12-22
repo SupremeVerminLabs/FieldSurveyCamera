@@ -105,6 +105,13 @@ class LocalTileServer(private val context: Context, private val store: DatasetSt
      * Cities and places by name, for the map's search box (see [PlaceSearch]). Null when there's no signal or the service said no.
      * Answers are remembered until the app closes, so going back over the same words asks nothing again.
      */
+    /** The 1 m lidar projects covering a point (newest first), or null with no signal or a refused answer. */
+    fun lidarProjectsAt(lat: Double, lon: Double): List<Usgs3dep.LidarProject>? {
+        val (code, bytes) = fetchBytes(Usgs3dep.projectsUrl(lat, lon))
+        if (bytes == null) { if (code > 0) logRefusal(code, "3DEP index"); return null }
+        return Usgs3dep.parseProjects(bytes.toString(Charsets.UTF_8))
+    }
+
     fun searchPlaces(query: String, nearLat: Double?, nearLon: Double?): List<PlaceSearch.Place>? {
         val key = query.trim().lowercase()
         synchronized(placeAnswers) { placeAnswers[key]?.let { return it } }
@@ -146,6 +153,11 @@ class LocalTileServer(private val context: Context, private val store: DatasetSt
         }
         if (url.host == PlaceSearch.HOST && url.encodedPath == "/api/") {
             // place search for the map's search box, asked for by this server itself
+            if (testOffline) throw java.io.IOException("offline (test)")
+            return chain.proceed(chain.request().newBuilder().header("User-Agent", userAgent).build())
+        }
+        if (url.host == Usgs3dep.INDEX_HOST && url.encodedPath.startsWith(Usgs3dep.INDEX_PATH)) {
+            // where 1 m lidar exists (outline pictures and project lookups), asked for by this server itself
             if (testOffline) throw java.io.IOException("offline (test)")
             return chain.proceed(chain.request().newBuilder().header("User-Agent", userAgent).build())
         }

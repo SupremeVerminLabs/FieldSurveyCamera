@@ -847,11 +847,32 @@ private fun StreetMapOffline(c: AppContainer, visibleBox: () -> DoubleArray?) {
 private fun LidarControls(c: AppContainer, cfg: com.fieldsurvey.app.map.MapConfig, visibleBox: () -> DoubleArray?) {
     val lidarOn = cfg.layers.any { it.id == MapLayerStore.LIDAR && it.visible }
     val contoursOn = cfg.layers.any { it.id == MapLayerStore.LIDAR_CONTOURS && it.visible }
+    val coverageOn = cfg.layers.any { it.id == MapLayerStore.LIDAR_COVERAGE && it.visible }
     val areas by c.lidarAreas.areas.collectAsStateWithLifecycle()
     val dl by c.lidarAreas.download.collectAsStateWithLifecycle()
-    if (!lidarOn && !contoursOn && areas.isEmpty() && dl == null) return
+    val scope = rememberCoroutineScope()
+    var projects by remember { mutableStateOf<String?>(null) }
+    if (!lidarOn && !contoursOn && !coverageOn && areas.isEmpty() && dl == null) return
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(HudColors.OnPanel.copy(alpha = 0.13f)).padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("Lidar", color = HudColors.OnPanel, fontSize = 14.sp)
+        if (coverageOn) {
+            Text("The light fill shows where USGS has 1 m lidar elevation.", color = HudColors.Hint, fontSize = 12.sp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton({
+                    val b = visibleBox() ?: run { projects = "Open the map first."; return@TextButton }
+                    projects = "Looking up…"
+                    scope.launch {
+                        val r = withContext(Dispatchers.IO) { c.tileServer.lidarProjectsAt((b[0] + b[2]) / 2, (b[1] + b[3]) / 2) }
+                        projects = when {
+                            r == null -> "Couldn't look it up; this needs signal."
+                            r.isEmpty() -> "No 1 m lidar at the map centre."
+                            else -> "1 m lidar at the map centre: " + r.joinToString("; ") { it.line }
+                        }
+                    }
+                }, Modifier.testTag("lidar_projects")) { Text("Which lidar is at the centre?") }
+            }
+            projects?.let { Text(it, color = HudColors.Info, fontSize = 12.sp) }
+        }
         if (lidarOn) {
             Text("How it's drawn", color = HudColors.Muted, fontSize = 12.sp)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

@@ -35,6 +35,8 @@ class MapLayerStore(context: Context) {
         const val LIDAR = "lidar:hillshade"
         /** Contour lines drawn from the same lidar. */
         const val LIDAR_CONTOURS = "lidar:contours"
+        /** Where 1 m lidar has been flown (USGS 3DEP index), as a light fill. */
+        const val LIDAR_COVERAGE = "lidar:coverage"
         const val OPENTOPO = "online:opentopo"
         const val HYDRO = "online:hydro"
         val SURVEY = listOf("srv:tracks", "srv:cones", "srv:photos", "srv:targets", "srv:recon", "srv:markers")
@@ -47,6 +49,7 @@ class MapLayerStore(context: Context) {
             id == "online:imagery" -> "Online satellite imagery (USGS, US only; needs signal)"
             id == LIDAR -> "Lidar (USGS 3DEP, US only; needs signal unless saved)"
             id == LIDAR_CONTOURS -> "Lidar contour lines (USGS 3DEP; close in only)"
+            id == LIDAR_COVERAGE -> "Where 1 m lidar exists (USGS 3DEP index; needs signal)"
             id == OPENTOPO -> "OpenTopoMap (contours and trails; needs signal)"
             id == HYDRO -> "Streams and lakes (USGS; needs signal)"
             id.startsWith("ter:") -> runCatching { TerrainStyle.valueOf(id.removePrefix("ter:")).label }.getOrDefault(id)
@@ -57,7 +60,7 @@ class MapLayerStore(context: Context) {
 
     private fun defaults(): List<LayerState> = listOf(LayerState("base:usa", true, 1f), LayerState("base:detail", true, 1f), LayerState("osm:streets", true, 1f),
         LayerState("online:topo", false, 1f), LayerState(OPENTOPO, false, 1f), LayerState("online:imagery", false, 1f), LayerState(LIDAR, false, 0.55f),
-        LayerState(LIDAR_CONTOURS, false, 1f), LayerState(HYDRO, false, 1f), LayerState("osm:overlay", false, 1f)) +
+        LayerState(LIDAR_CONTOURS, false, 1f), LayerState(LIDAR_COVERAGE, false, 0.35f), LayerState(HYDRO, false, 1f), LayerState("osm:overlay", false, 1f)) +
         TerrainStyle.values().map { LayerState("ter:${it.name}", it == TerrainStyle.HILLSHADE, if (it == TerrainStyle.HILLSHADE) 0.6f else 0.7f) } +
             SURVEY.map { LayerState(it, true, 1f) }
 
@@ -114,6 +117,11 @@ class MapLayerStore(context: Context) {
         for ((nid, after) in listOf(OPENTOPO to "online:topo", LIDAR_CONTOURS to LIDAR, HYDRO to LIDAR_CONTOURS)) if (l0.none { it.id == nid }) {
             val i = l0.indexOfFirst { it.id == after }
             l0 = if (i < 0) l0 + LayerState(nid, false, 1f) else l0.take(i + 1) + LayerState(nid, false, 1f) + l0.drop(i + 1)
+        }
+        // saved layouts from before the lidar coverage outline: just above the contours, light (off)
+        if (l0.none { it.id == LIDAR_COVERAGE }) {
+            val i = l0.indexOfFirst { it.id == LIDAR_CONTOURS }
+            l0 = if (i < 0) l0 + LayerState(LIDAR_COVERAGE, false, 0.35f) else l0.take(i + 1) + LayerState(LIDAR_COVERAGE, false, 0.35f) + l0.drop(i + 1)
         }
         // saved layouts from before reconciled positions: add the layer just above the estimated targets
         if (l0.none { it.id == "srv:recon" }) { val i = l0.indexOfFirst { it.id == "srv:targets" }; l0 = if (i < 0) l0 + LayerState("srv:recon", true, 1f) else l0.take(i + 1) + LayerState("srv:recon", true, 1f) + l0.drop(i + 1) }
