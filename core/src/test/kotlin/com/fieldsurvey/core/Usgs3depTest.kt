@@ -83,4 +83,22 @@ class Usgs3depTest {
         assertEquals(emptyList<Usgs3dep.LidarProject>(), Usgs3dep.parseProjects("""{"features":[]}"""))
         assertNull(Usgs3dep.parseProjects("""{"error":{"code":400}}"""))
     }
+
+    @Test fun heightsForASmallBoxAreOneMetreInTheRightUtmZone() {
+        // about 2 km by 2 km near Georgetown, CA (UTM zone 10N)
+        val r = Usgs3dep.heightsRequest(38.90, -120.85, 38.918, -120.827)!!
+        assertEquals(32610, r.epsg)
+        assertEquals(1.0, r.cellM, 1e-9)
+        assertTrue(r.widthPx in 1900..2100 && r.heightPx in 1900..2100)
+        assertTrue(r.url.contains("bboxSR=32610&imageSR=32610") && r.url.contains("format=tiff&pixelType=F32"))
+        assertTrue(r.url.contains("size=${r.widthPx},${r.heightPx}"))
+    }
+
+    @Test fun aBigBoxGetsCoarserCellsAndANonsenseBoxNone() {
+        val r = Usgs3dep.heightsRequest(38.8, -121.0, 39.0, -120.7)!!          // about 26 km across
+        assertTrue(r.cellM > 8.0 && r.cellM < 10.0)
+        assertTrue(maxOf(r.widthPx, r.heightPx) <= Usgs3dep.HEIGHTS_MAX_PX)
+        assertNull(Usgs3dep.heightsRequest(39.0, -120.0, 38.0, -121.0))
+        assertNull(Usgs3dep.heightsRequest(30.0, -125.0, 40.0, -110.0))
+    }
 }

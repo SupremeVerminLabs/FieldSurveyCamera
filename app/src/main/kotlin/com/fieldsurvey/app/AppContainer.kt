@@ -38,6 +38,7 @@ class AppContainer(val app: Application) {
     val lidarAreas = com.fieldsurvey.app.map.LidarAreaStore(app)
     val recentPlaces = com.fieldsurvey.app.map.RecentPlaces(app)
     val tileServer = com.fieldsurvey.app.map.LocalTileServer(app, datasets, streetMap, lidarAreas)
+    val lidarHeights = com.fieldsurvey.app.map.LidarHeights(app.cacheDir, tileServer, datasets)
     val mapLayers = com.fieldsurvey.app.map.MapLayerStore(app)
     /** Set by the map to open one photo in the gallery. */
     val openPhotoRequest = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)

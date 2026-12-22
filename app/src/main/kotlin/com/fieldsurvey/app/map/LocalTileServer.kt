@@ -83,6 +83,31 @@ class LocalTileServer(private val context: Context, private val store: DatasetSt
         client.newCall(req).execute().use { r -> r.code to (if (r.isSuccessful) r.body?.bytes() else null) }
     } catch (e: java.io.IOException) { -1 to null }
 
+    /**
+     * Streams a larger download (lidar heights) to [to] through this server's client, which only lets the allowed hosts through.
+     * Generous timeouts: USGS builds the file on request. False on any failure or when [cancelled]; a partial file is deleted.
+     */
+    fun download(url: String, to: File, cancelled: () -> Boolean, progress: (Long) -> Unit): Boolean = try {
+        val slow = client.newBuilder().readTimeout(180, java.util.concurrent.TimeUnit.SECONDS).callTimeout(15, java.util.concurrent.TimeUnit.MINUTES).build()
+        slow.newCall(okhttp3.Request.Builder().url(url).build()).execute().use { r ->
+            if (!r.isSuccessful) { logRefusal(r.code, "3DEP heights"); false }
+            else {
+                val body = r.body ?: return false
+                var n = 0L; var last = 0L
+                body.byteStream().use { input -> to.outputStream().use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        if (cancelled()) break
+                        val k = input.read(buf); if (k < 0) break
+                        out.write(buf, 0, k); n += k
+                        if (n - last > 512 * 1024) { last = n; progress(n) }
+                    }
+                } }
+                !cancelled() && n > 0
+            }
+        }
+    } catch (e: java.io.IOException) { false }.also { if (!it) to.delete() }
+
     /** One street map tile from OpenFreeMap, or from the online cache when there is no signal. */
     fun onlineStreetTile(z: Int, x: Int, y: Int): ByteArray? {
         val t = streets.template { fetchBytes(it).second ?: fetchBytes(it, cacheOnly = true).second } ?: return null

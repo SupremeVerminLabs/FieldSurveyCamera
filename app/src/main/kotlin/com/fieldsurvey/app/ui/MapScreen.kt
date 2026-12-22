@@ -881,6 +881,7 @@ private fun LidarControls(c: AppContainer, cfg: com.fieldsurvey.app.map.MapConfi
                 }
             }
             Text("Zoom in until the screen shows about 3 km across or less to see 1 m lidar, where USGS has flown it. Elsewhere it shows about 10 m detail. US only.", color = HudColors.Hint, fontSize = 12.sp)
+            LidarHeightsRow(c, visibleBox)
         }
         if (contoursOn) {
             Text("Contour lines every", color = HudColors.Muted, fontSize = 12.sp)
@@ -935,3 +936,30 @@ private fun ParamSlider(label: String, value: Float, range: ClosedFloatingPointR
 
 /** Map panel background: the usual dark blue grey by day, near-black red at night. */
 private fun mapPanel(alpha: Int): Color = if (HudColors.night) Color((alpha shl 24) or 0x140404) else Color((alpha shl 24) or 0x101418)
+
+/** Save raw lidar heights for the area on screen, so distances, profiles and heights work offline with 1 m lidar. */
+@Composable
+private fun LidarHeightsRow(c: AppContainer, visibleBox: () -> DoubleArray?) {
+    val st by c.lidarHeights.status.collectAsStateWithLifecycle()
+    val box = remember { visibleBox() }
+    val req = remember(box) { box?.let { com.fieldsurvey.core.Usgs3dep.heightsRequest(it[0], it[1], it[2], it[3]) } }
+    val s = st
+    if (s?.running == true) {
+        Text(s.message, color = HudColors.Info, fontSize = 12.sp)
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+        TextButton({ c.lidarHeights.cancel() }) { Text("Stop") }
+        return
+    }
+    if (req != null) {
+        val cell = if (req.cellM <= 1.0) "1 m" else "${Math.round(req.cellM)} m"
+        Button({ val b = box!!; c.lidarHeights.save(b[0], b[1], b[2], b[3]) }, Modifier.testTag("save_lidar_heights")) {
+            Text("Save lidar heights here ($cell cells, about ${com.fieldsurvey.app.map.mb(req.approxBytes)})")
+        }
+        Text("Heights, not a picture: target distances, profiles and heights then use 1 m lidar here with no signal." +
+            if (req.cellM > 1.0) " Zoom in to about 3 km across for 1 m cells." else "", color = HudColors.Hint, fontSize = 12.sp)
+    }
+    s?.message?.let { m -> Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(m, color = if (m.startsWith("Saved")) HudColors.Info else HudColors.Caution, fontSize = 12.sp, modifier = Modifier.weight(1f))
+        TextButton({ c.lidarHeights.clearMessage() }) { Text("OK") }
+    } }
+}
