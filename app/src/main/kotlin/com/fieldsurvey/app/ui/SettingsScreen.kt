@@ -290,6 +290,9 @@ private fun SettingsTab(c: AppContainer, onTest: () -> Unit, onGuide: () -> Unit
             SwitchRow("Moon", s.layerMoon) { v -> c.settings.update { it.copy(layerMoon = v) } }
             SwitchRow("Planets (Mercury, Venus, Mars, Jupiter, Saturn)", s.layerPlanets) { v -> c.settings.update { it.copy(layerPlanets = v) } }
             Text("Accuracy: Sun and Moon within a fraction of a degree, planets within about half a degree. No atmospheric refraction, so objects near the horizon read slightly low.", fontSize = 12.sp)
+            SwitchRow("Skyline from elevation data (peaks and markers on it named)", s.layerSkyline) { v -> c.settings.update { it.copy(layerSkyline = v) } }
+            SwitchRow("Today's Sun path, with when it goes behind the ridge", s.layerSunPath) { v -> c.settings.update { it.copy(layerSunPath = v) } }
+            Text("The skyline is calculated out to 40 km from your elevation data: saved lidar heights and GeoTIFFs where you have them, else SRTM tiles. Trees and buildings aren't in it, so the real skyline can sit higher. With no elevation data the Sun path still shows, with level-horizon times.", fontSize = 12.sp)
         }
         Section("Display", defaultOpen = false) {
             CycleRow("North reference", s.northReference.name) { c.settings.update { it.copy(northReference = if (it.northReference == NorthReference.TRUE) NorthReference.MAGNETIC else NorthReference.TRUE) } }

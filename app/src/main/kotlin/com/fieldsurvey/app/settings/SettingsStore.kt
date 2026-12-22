@@ -50,6 +50,9 @@ data class AppSettings(
     val layerSun: Boolean = false,
     val layerMoon: Boolean = false,
     val layerPlanets: Boolean = false,
+    /** Terrain skyline from the elevation data (with peaks and markers on it) and today's Sun path, over the live view. Off by default. */
+    val layerSkyline: Boolean = false,
+    val layerSunPath: Boolean = false,
     val timerSeconds: Int = 0,
     val volumeKeyShutter: Boolean = true,
     val flash: FlashSetting = FlashSetting.OFF,
@@ -153,6 +156,8 @@ class SettingsStore(context: Context) {
             updateChannel = prefs.getString("update_channel", d.updateChannel) ?: d.updateChannel,
             layerSun = prefs.getBoolean("layer_sun", d.layerSun),
             layerMoon = prefs.getBoolean("layer_moon", d.layerMoon),
+            layerSkyline = prefs.getBoolean("layer_skyline", d.layerSkyline),
+            layerSunPath = prefs.getBoolean("layer_sun_path", d.layerSunPath),
             layerPlanets = prefs.getBoolean("layer_planets", d.layerPlanets),
             timerSeconds = prefs.getInt("timer_s", d.timerSeconds),
             volumeKeyShutter = prefs.getBoolean("volume_shutter", d.volumeKeyShutter),
@@ -198,7 +203,7 @@ class SettingsStore(context: Context) {
             putBoolean("keep_screen_on", s.keepScreenOn).putBoolean("show_hud", s.showHud)
             putString("hud_style", s.hudStyle).putBoolean("save_hud_copy", s.saveHudCopy).remove("auto_overlay")
             putString("reticle", s.reticle.name).putBoolean("heading_tape", s.showHeadingTape).putBoolean("horizon", s.showHorizon)
-            putBoolean("grid", s.showGrid).putBoolean("wide_elevation_ladder", s.wideElevationLadder).putString("track_preset", s.trackPreset).putString("update_channel", s.updateChannel).putBoolean("layer_sun", s.layerSun).putBoolean("layer_moon", s.layerMoon).putBoolean("layer_planets", s.layerPlanets).putInt("timer_s", s.timerSeconds).putBoolean("volume_shutter", s.volumeKeyShutter)
+            putBoolean("grid", s.showGrid).putBoolean("wide_elevation_ladder", s.wideElevationLadder).putString("track_preset", s.trackPreset).putString("update_channel", s.updateChannel).putBoolean("layer_sun", s.layerSun).putBoolean("layer_moon", s.layerMoon).putBoolean("layer_planets", s.layerPlanets).putBoolean("layer_skyline", s.layerSkyline).putBoolean("layer_sun_path", s.layerSunPath).putInt("timer_s", s.timerSeconds).putBoolean("volume_shutter", s.volumeKeyShutter)
             putString("flash", s.flash.name)
             putString("north_ref", s.northReference.name).putString("coord_mode", s.coordinateMode.name)
             putString("unit_system", s.unitSystem.name).putString("grade_mode", s.gradeMode.name)

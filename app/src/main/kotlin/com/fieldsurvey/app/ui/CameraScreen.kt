@@ -122,6 +122,58 @@ private class PinHolder {
     @Volatile var pins: List<PinTarget> = emptyList(); @Volatile var ref: RefTarget? = null
     /** The guided marker's search circle as world directions (TRUE bearing, elevation); null = no direction for that point. */
     @Volatile var ring: List<Pair<Double, Double>?> = emptyList()
+    /** Skyline and Sun path as world directions (TRUE bearing, elevation), and their labelled dots. */
+    @Volatile var lines: List<Pair<ArLineKind, List<Pair<Double, Double>?>>> = emptyList()
+    @Volatile var marks: List<Triple<String, Pair<Double, Double>, ArLineKind>> = emptyList()
+}
+
+/**
+ * Skyline and today's Sun path, CALCULATED. The skyline (out to 40 km from the elevation data) is redone when the camera has moved
+ * about 30 m or the elevation data changed; the Sun's day every 5 minutes.
+ */
+private class SkyCache(private val c: AppContainer) {
+    val busy = java.util.concurrent.atomic.AtomicBoolean(false)
+    @Volatile private var lat = Double.NaN; @Volatile private var lon = Double.NaN; @Volatile private var terrainV = -1; @Volatile private var atMs = 0L; @Volatile private var sunAtMs = 0L
+    @Volatile var skyline: List<com.fieldsurvey.core.SkylinePoint?> = emptyList(); private set
+    @Volatile var labels: List<com.fieldsurvey.core.SkylineLabel> = emptyList(); private set
+    @Volatile var sun: com.fieldsurvey.core.SunDay? = null; private set
+    private val peaks: List<Pair<Triple<String, Double, Double>, Double>> by lazy {
+        runCatching {
+            val o = org.json.JSONObject(c.app.assets.open("basemap/peaks.geojson").bufferedReader().use { it.readText() })
+            val f = o.getJSONArray("features")
+            (0 until f.length()).mapNotNull { i ->
+                val ft = f.getJSONObject(i); val p = ft.getJSONObject("properties"); val g = ft.getJSONObject("geometry").getJSONArray("coordinates")
+                val h = p.optDouble("elev", Double.NaN).takeIf { it.isFinite() } ?: return@mapNotNull null
+                Triple(p.optString("name", "Peak"), g.getDouble(1), g.getDouble(0)) to h
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun needsSkyline(here: NavPoint): Boolean = lat.isNaN() || c.datasets.terrainVersion.value != terrainV ||
+        Geo.distanceBearing(lat, lon, here.lat, here.lon).first > 30.0 || System.currentTimeMillis() - atMs > 10 * 60_000L
+
+    fun computeSkyline(here: NavPoint, camH: Double) {
+        val t = c.datasets.terrain()
+        val ground = t.elevationMslM(here.lat, here.lon)
+        val eye = (ground ?: here.altMsl ?: run { skyline = emptyList(); labels = emptyList(); return }) + camH
+        val f = { la: Double, lo: Double -> t.elevationMslM(la, lo) }
+        skyline = com.fieldsurvey.core.Skyline.compute(f, here.lat, here.lon, eye)
+        val markerPlaces = c.markers.markers.value.map { m -> Triple(m.name, m.latitude, m.longitude) to (m.altitudeMslM ?: t.elevationMslM(m.latitude, m.longitude)) }
+        val all = peaks + markerPlaces
+        val heights = all.associate { it.first to it.second }
+        labels = com.fieldsurvey.core.Skyline.labels(skyline, all.map { it.first }, { heights[it] }, here.lat, here.lon, eye)
+        lat = here.lat; lon = here.lon; terrainV = c.datasets.terrainVersion.value; atMs = System.currentTimeMillis()
+        sunAtMs = 0L
+    }
+
+    fun sunDay(here: NavPoint): com.fieldsurvey.core.SunDay {
+        val now = System.currentTimeMillis()
+        if (sun == null || now - sunAtMs > 5 * 60_000L) {
+            sun = com.fieldsurvey.core.SunPath.day(now, java.time.ZoneId.systemDefault(), here.lat, here.lon, skyline)
+            sunAtMs = now
+        }
+        return sun!!
+    }
 }
 
 /** The search circle is recomputed only when the camera has moved a couple of metres, the marker changed, or every 5 s. */
@@ -213,6 +265,9 @@ fun CameraScreen(
     var repeatLive by remember { mutableStateOf<com.fieldsurvey.core.RepeatSection?>(null) }
     var refPin by remember { mutableStateOf<ArPin?>(null) }
     var ring by remember { mutableStateOf(listOf<Pair<Double, Double>?>()) }
+    var arLines by remember { mutableStateOf(listOf<ArLine>()) }
+    var arMarks by remember { mutableStateOf(listOf<ArMark>()) }
+    val skyCache = remember { SkyCache(c) }
     var refMissing by remember { mutableStateOf(false) }
     val refImage by produceState<Bitmap?>(null, repeatRef?.captureId) {
         val ref = repeatRef
@@ -282,7 +337,7 @@ fun CameraScreen(
 
     fun reproject(d: HudState) {
         val fv = c.engine.fieldOfView(); val el = d.elevation; val rl = d.roll
-        if (fv == null || el == null || rl == null) { pins = emptyList(); refPin = null; ring = emptyList(); return }
+        if (fv == null || el == null || rl == null) { pins = emptyList(); refPin = null; ring = emptyList(); arLines = emptyList(); arMarks = emptyList(); return }
         val land = ctx.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val (hF, vF) = com.fieldsurvey.core.ScreenMapping.screenFov(fv.first, fv.second, land)
         val tb = d.trueBearing
@@ -290,6 +345,8 @@ fun CameraScreen(
             com.fieldsurvey.core.ViewGeometry.project(tb, el, rl, hF, vF, t.bearingDeg, t.elevationDeg)?.let { (u, v) -> ArPin(t.label, u, v, t.noHeight, t.active) }
         }
         ring = if (tb == null) emptyList() else pinHolder.ring.map { p -> p?.let { com.fieldsurvey.core.ViewGeometry.project(tb, el, rl, hF, vF, it.first, it.second) } }
+        arLines = if (tb == null) emptyList() else pinHolder.lines.map { (k, pts) -> ArLine(k, pts.map { p -> p?.let { com.fieldsurvey.core.ViewGeometry.project(tb, el, rl, hF, vF, it.first, it.second) } }) }
+        arMarks = if (tb == null) emptyList() else pinHolder.marks.mapNotNull { (t, d, k) -> com.fieldsurvey.core.ViewGeometry.project(tb, el, rl, hF, vF, d.first, d.second)?.let { (u, v) -> ArMark(t, u, v, k) } }
         refPin = pinHolder.ref?.let { r ->
             val useT = r.trueDeg != null && tb != null
             val rb = if (useT) r.trueDeg else r.magDeg
@@ -367,6 +424,30 @@ fun CameraScreen(
             repeatLive = ref?.let { rf -> record?.let { com.fieldsurvey.core.RepeatPhoto.compare(rf, it) } }
             pinHolder.ref = if (ref == null || ref.orientation.elevationCorrectedDeg == null) null
                 else RefTarget(ref.orientation.trueBearingCorrectedDeg, ref.orientation.magneticBearingCorrectedDeg, ref.orientation.elevationCorrectedDeg!!)
+            // skyline and Sun path (CALCULATED), kept as world directions like the pins
+            if (here != null && (sNow.layerSkyline || sNow.layerSunPath)) {
+                // a few seconds of terrain reads: done on the side, so the HUD keeps updating meanwhile
+                if (sNow.layerSkyline && skyCache.needsSkyline(here) && skyCache.busy.compareAndSet(false, true)) launch(Dispatchers.IO) {
+                    try { skyCache.computeSkyline(here, sNow.cameraHeightM) } catch (e: Exception) { com.fieldsurvey.app.data.DiagnosticLog.add("Skyline failed: ${e.message}") } finally { skyCache.busy.set(false) }
+                }
+                val lines = ArrayList<Pair<ArLineKind, List<Pair<Double, Double>?>>>(); val marks = ArrayList<Triple<String, Pair<Double, Double>, ArLineKind>>()
+                val hhmm = java.time.format.DateTimeFormatter.ofPattern(if (android.text.format.DateFormat.is24HourFormat(ctx)) "HH:mm" else "h:mm a")
+                fun clock(ms: Long) = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).format(hhmm)
+                if (sNow.layerSkyline && skyCache.skyline.isNotEmpty()) {
+                    val sk = skyCache.skyline
+                    lines += ArLineKind.SKYLINE to (sk + sk.take(1)).map { p -> p?.let { it.azimuthDeg to it.elevationDeg } }
+                    skyCache.labels.forEach { l -> marks += Triple("${l.name} ${distLabel(l.distanceM)}", l.azimuthDeg to l.elevationDeg, ArLineKind.SKYLINE) }
+                }
+                if (sNow.layerSunPath) {
+                    val day = skyCache.sunDay(here)
+                    lines += ArLineKind.SUN_PATH to day.path.map { it.azimuthDeg to it.elevationDeg }
+                    day.hours.forEach { h -> marks += Triple(clock(h.epochMs), h.azimuthDeg to h.elevationDeg, ArLineKind.SUN_PATH) }
+                    fun sunAt(ms: Long) = com.fieldsurvey.core.Celestial.positions(ms, here.lat, here.lon, includePlanets = false).first { it.kind == com.fieldsurvey.core.SkyBody.Kind.SUN }
+                    day.behindRidgeMs?.let { t -> val s = sunAt(t); marks += Triple("Sun behind ridge ${clock(t)}" + (day.setMs?.let { " (level sunset ${clock(it)})" } ?: ""), s.azimuthDeg to s.elevationDeg, ArLineKind.SUN_PATH) }
+                    day.overRidgeMs?.let { t -> val s = sunAt(t); marks += Triple("Sun over ridge ${clock(t)}", s.azimuthDeg to s.elevationDeg, ArLineKind.SUN_PATH) }
+                }
+                pinHolder.lines = lines; pinHolder.marks = marks
+            } else { pinHolder.lines = emptyList(); pinHolder.marks = emptyList() }
             reproject(display)
             guideLine = guided?.let { m ->
                 if (here == null) "→ ${m.name}: waiting for GPS"
@@ -565,6 +646,7 @@ fun CameraScreen(
                 ladderRangeDeg = if (settings.wideElevationLadder) 90 else 20,
                 focusPoint = focusPoint, focusLocked = st.focusLocked,
                 pins = pins + listOfNotNull(refPin), ring = ring, night = settings.nightMode,
+                lines = arLines, marks = arMarks,
             )
             val level = com.fieldsurvey.core.LiveHud.level(settings.liveHudItems, com.fieldsurvey.core.LiveHudInputs(
                 0L, 0, null, null, null, null, null, null, null, null, null, display.trueBearing, display.elevation, display.roll, null, null, null, null,
