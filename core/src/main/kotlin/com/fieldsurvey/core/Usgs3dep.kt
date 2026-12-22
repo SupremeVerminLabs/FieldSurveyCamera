@@ -25,6 +25,43 @@ object Usgs3dep {
     const val PIXELS = 512
     const val ATTRIBUTION = "USGS 3D Elevation Program (public domain)"
 
+    /** USGS 3DEP elevation index: outlines of where each product exists (refreshed weekly by USGS). */
+    const val INDEX_HOST = "index.nationalmap.gov"
+    const val INDEX_PATH = "/arcgis/rest/services/3DEPElevationIndex/MapServer/"
+    /** Store key of the coverage drawing: the "1 meter" DEM layer of the index, filled where 1 m lidar elevation exists. */
+    const val COVERAGE_KEY = "cov"
+    private const val COVERAGE_LAYER = 1
+    /** The "1 Meter" query layer: one polygon per lidar project, with its name and publication date. */
+    private const val PROJECT_LAYER = 18
+
+    fun coverageUrl(z: Int, x: Int, y: Int): String? {
+        if (z < MIN_ZOOM || z > MAX_ZOOM) return null
+        val bbox = TileMath.bbox3857(z, x, y).joinToString(",") { String.format(Locale.ROOT, "%.3f", it) }
+        return "https://$INDEX_HOST${INDEX_PATH}export?bbox=$bbox&bboxSR=3857&imageSR=3857&size=$PIXELS,$PIXELS&format=png32&transparent=true&layers=show:$COVERAGE_LAYER&f=image"
+    }
+
+    /** Which 1 m lidar projects cover a point (name and publication date); answered as JSON. */
+    fun projectsUrl(lat: Double, lon: Double): String =
+        "https://$INDEX_HOST${INDEX_PATH}$PROJECT_LAYER/query?geometry=" + String.format(Locale.ROOT, "%.6f,%.6f", lon, lat) +
+            "&geometryType=esriGeometryPoint&inSR=4326&spatialRel=esriSpatialRelIntersects&outFields=project,pub_date&returnGeometry=false&f=json"
+
+    data class LidarProject(val name: String, val published: String?) {
+        /** "CA_SierraNevada_B22, published 2023" style line; the year is enough for a field decision. */
+        val line: String get() = name + (published?.let { " (published ${it.take(4)})" } ?: "")
+    }
+
+    /** Projects from a [projectsUrl] answer, newest first; null if the answer is not a query result. */
+    fun parseProjects(json: String): List<LidarProject>? {
+        val o = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(json) as? kotlinx.serialization.json.JsonObject }.getOrNull() ?: return null
+        val feats = o["features"] as? kotlinx.serialization.json.JsonArray ?: return null
+        return feats.mapNotNull { f ->
+            val a = (f as? kotlinx.serialization.json.JsonObject)?.get("attributes") as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
+            fun s(k: String) = (a[k] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content?.trim()?.takeIf { it.isNotEmpty() }
+            val name = s("project") ?: return@mapNotNull null
+            LidarProject(name, s("pub_date"))
+        }.distinct().sortedByDescending { it.published ?: "" }
+    }
+
     /** How the lidar is drawn: each is one of the service's own drawing styles. [key] goes in file paths and saved settings. */
     enum class View(val key: String, val label: String, val rasterFunction: String) {
         MULTI("multi", "Hillshade, lit from all sides", "Hillshade Multidirectional"),
@@ -64,6 +101,7 @@ object Usgs3dep {
     fun urlFor(key: String, z: Int, x: Int, y: Int): String? {
         View.values().firstOrNull { it.key == key }?.let { return url(z, x, y, it.rasterFunction) }
         Contours.values().firstOrNull { it.key == key }?.let { return url(z, x, y, it.rasterFunction, CONTOUR_MIN_ZOOM) }
+        if (key == COVERAGE_KEY) return coverageUrl(z, x, y)
         return null
     }
 }

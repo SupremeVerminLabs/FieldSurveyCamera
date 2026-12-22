@@ -79,6 +79,12 @@ object MapStyle {
                         .put("minzoom", 0).put("maxzoom", 17).put("attribution", LocalTileServer.OPENTOPO_ATTRIBUTION))
                     layers.put(JSONObject().put("id", id).put("type", "raster").put("source", "s-$id").put("layout", vis(st.visible)).put("paint", JSONObject().put("raster-opacity", op)))
                 }
+                id == MapLayerStore.LIDAR_COVERAGE -> {
+                    // where 1 m lidar exists, from the USGS 3DEP index (kept once looked at, like the lidar pictures)
+                    sources.put("s-$id", JSONObject().put("type", "raster").put("tiles", JSONArray().put("${LocalTileServer.BASE}/lidar/${com.fieldsurvey.core.Usgs3dep.COVERAGE_KEY}/{z}/{x}/{y}.png")).put("tileSize", 256)
+                        .put("minzoom", com.fieldsurvey.core.Usgs3dep.MIN_ZOOM).put("maxzoom", com.fieldsurvey.core.Usgs3dep.MAX_ZOOM).put("attribution", com.fieldsurvey.core.Usgs3dep.ATTRIBUTION))
+                    layers.put(JSONObject().put("id", id).put("type", "raster").put("source", "s-$id").put("layout", vis(st.visible)).put("paint", JSONObject().put("raster-opacity", op)))
+                }
                 id == MapLayerStore.LIDAR || id == MapLayerStore.LIDAR_CONTOURS -> {
                     // lidar from USGS 3DEP, fetched by the phone's own tile server (saved areas first, then what was looked at); no signal and not saved: the map below shows through.
                     // The drawing is part of the address, so changing it loads fresh pictures and each drawing keeps its own.
