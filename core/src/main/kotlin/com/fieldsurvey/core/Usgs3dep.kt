@@ -82,6 +82,40 @@ object Usgs3dep {
         companion object { fun of(key: String?): Contours = values().firstOrNull { it.key == key } ?: FT5 }
     }
 
+    /** One download of raw lidar heights for a box: a GeoTIFF in a UTM zone the phone's elevation reader supports. */
+    data class HeightsRequest(val url: String, val widthPx: Int, val heightPx: Int, val cellM: Double, val epsg: Int, val widthM: Double, val heightM: Double) {
+        /** Rough download size (32-bit heights, deflate about halves them). */
+        val approxBytes: Long get() = widthPx.toLong() * heightPx * 2
+    }
+
+    /** Longest side of a heights download; 3,000 px of 4-byte heights is about 36 MB before compression. */
+    const val HEIGHTS_MAX_PX = 3000
+
+    /**
+     * The request for raw elevation (metres, NAVD88 where USGS has it) over a box (south, west, north, east): 1 m cells when the
+     * box fits [maxPx] cells across, coarser otherwise. WGS84 UTM of the box centre (USGS reprojects for us), so the phone imports
+     * it like any GeoTIFF elevation file. Null for a box that is empty or spans more than one UTM zone's usable width.
+     */
+    fun heightsRequest(s: Double, w: Double, n: Double, e: Double, maxPx: Int = HEIGHTS_MAX_PX): HeightsRequest? {
+        if (!(n > s && e > w) || e - w > 6.0 || n - s > 6.0) return null
+        val lat = (s + n) / 2; val lon = (w + e) / 2
+        if (lat < -80 || lat > 84) return null
+        val zone = (((lon + 180) / 6).toInt() % 60) + 1
+        val epsg = (if (lat >= 0) 32600 else 32700) + zone
+        val crs = Crs.fromEpsg(epsg) ?: return null
+        val corners = listOf(s to w, s to e, n to w, n to e).map { crs.fromLatLon(it.first, it.second) }
+        val x0 = corners.minOf { it.first }; val x1 = corners.maxOf { it.first }
+        val y0 = corners.minOf { it.second }; val y1 = corners.maxOf { it.second }
+        val wM = x1 - x0; val hM = y1 - y0
+        val cell = maxOf(1.0, maxOf(wM, hM) / maxPx)
+        val wp = maxOf(1, Math.ceil(wM / cell).toInt()); val hp = maxOf(1, Math.ceil(hM / cell).toInt())
+        val bbox = String.format(Locale.ROOT, "%.1f,%.1f,%.1f,%.1f", x0, y0, x0 + wp * cell, y0 + hp * cell)
+        val url = "https://$HOST$PATH?bbox=$bbox&bboxSR=$epsg&imageSR=$epsg&size=$wp,$hp&format=tiff&pixelType=F32" +
+            "&noData=-9999&noDataInterpretation=esriNoDataMatchAny&interpolation=RSP_BilinearInterpolation&compression=LZ77" +
+            "&renderingRule=${rule("None")}&f=image"
+        return HeightsRequest(url, wp, hp, cell, epsg, wM, hM)
+    }
+
     /** {"rasterFunction":"<name>"} written out URL-encoded, so MapLibre and URL parsers never see braces or spaces. */
     fun rule(rasterFunction: String): String =
         java.net.URLEncoder.encode("{\"rasterFunction\":\"$rasterFunction\"}", "UTF-8").replace("+", "%20")
