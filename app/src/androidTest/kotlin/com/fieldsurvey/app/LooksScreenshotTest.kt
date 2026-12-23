@@ -133,15 +133,17 @@ class LooksScreenshotTest {
                     }
                 }
                 if (look == "Engineering") {
-                    compose.onNodeWithTag("vf_choose").performClick(); settle(2500); shot("vf_picker")
-                    compose.onNodeWithTag("vf_part_TITLE").performClick(); Thread.sleep(1200)
-                    compose.onNodeWithTag("vf_part_TOOLS").performClick(); Thread.sleep(1200)
-                    // a tap outside the open menu only closes it
-                    compose.onNodeWithTag("vf_clear").performClick(); settle(2000); shot("vf_some_hidden")
                     compose.onNodeWithTag("vf_clear").performClick(); settle(2500); shot("vf_clear_view")
-                    ua.setRotation(UiAutomation.ROTATION_FREEZE_90); settle(5000); shot("vf_clear_view_landscape")
+                    ua.setRotation(UiAutomation.ROTATION_FREEZE_90); Thread.sleep(5000)
+                    compose.onNodeWithTag("vf_clear").assertExists(); settle(2000); shot("vf_clear_view_landscape")
                     compose.onNodeWithTag("vf_clear").performClick(); settle(2500); shot("vf_landscape_info")
-                    ua.setRotation(UiAutomation.ROTATION_FREEZE_0); Thread.sleep(1500)
+                    ua.setRotation(UiAutomation.ROTATION_FREEZE_0); Thread.sleep(5000)
+                    compose.onNodeWithTag("vf_choose").performClick()
+                    compose.onNodeWithTag("vf_part_TITLE").assertExists(); settle(2000); shot("vf_picker")
+                    compose.onNodeWithTag("vf_part_TITLE").performClick(); settle(800)
+                    compose.onNodeWithTag("vf_part_TOOLS").performClick(); settle(800)
+                    // a tap outside the open menu only closes it
+                    compose.onNodeWithTag("vf_clear").performClick(); settle(2500); shot("vf_some_hidden")
                 }
             }
             container.settings.update { it.copy(viewfinderHidden = emptySet(), viewfinderClear = false) }
