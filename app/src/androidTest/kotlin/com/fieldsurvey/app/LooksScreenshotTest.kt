@@ -10,6 +10,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
@@ -118,16 +119,22 @@ class LooksScreenshotTest {
             launch(null).use {
                 Thread.sleep(9000); shot("vf_${look}_after")
                 if (look == "Classic") {
-                    compose.onNodeWithTag("hud_readouts").performClick(); Thread.sleep(1200); shot("vf_Classic_folded")
-                    compose.onNodeWithTag("hud_readouts").performClick(); Thread.sleep(600)
+                    // the readouts only fold when they hold more than one line, so wait for the GPS fix first
+                    val fix = runCatching { compose.waitUntil(20_000) { compose.onAllNodesWithText("Altitude", substring = true).fetchSemanticsNodes().isNotEmpty() } }.isSuccess
+                    if (fix) {
+                        compose.onNodeWithTag("hud_readouts").performClick(); Thread.sleep(2000); shot("vf_Classic_folded")
+                        compose.onNodeWithTag("hud_readouts").performClick(); Thread.sleep(800)
+                    }
                 }
                 if (look == "Engineering") {
-                    compose.onNodeWithTag("vf_choose").performClick(); Thread.sleep(1200); shot("vf_picker")
-                    compose.onNodeWithTag("vf_part_TITLE").performClick(); Thread.sleep(400)
-                    compose.onNodeWithTag("vf_part_TOOLS").performClick(); Thread.sleep(400)
-                    ua.executeShellCommand("input keyevent 4").close(); Thread.sleep(1200); shot("vf_some_hidden")
-                    compose.onNodeWithTag("vf_clear").performClick(); Thread.sleep(1500); shot("vf_clear_view")
+                    compose.onNodeWithTag("vf_choose").performClick(); Thread.sleep(2500); shot("vf_picker")
+                    compose.onNodeWithTag("vf_part_TITLE").performClick(); Thread.sleep(1200)
+                    compose.onNodeWithTag("vf_part_TOOLS").performClick(); Thread.sleep(1200)
+                    // a tap outside the open menu only closes it
+                    compose.onNodeWithTag("vf_clear").performClick(); Thread.sleep(2000); shot("vf_some_hidden")
+                    compose.onNodeWithTag("vf_clear").performClick(); Thread.sleep(2500); shot("vf_clear_view")
                     ua.setRotation(UiAutomation.ROTATION_FREEZE_90); Thread.sleep(5000); shot("vf_clear_view_landscape")
+                    compose.onNodeWithTag("vf_clear").performClick(); Thread.sleep(2500); shot("vf_landscape_info")
                     ua.setRotation(UiAutomation.ROTATION_FREEZE_0); Thread.sleep(1500)
                 }
             }

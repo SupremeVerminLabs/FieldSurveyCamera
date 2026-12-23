@@ -803,7 +803,8 @@ fun CameraScreen(
         val zoom: @Composable () -> Unit = {
             Box(Modifier.fillMaxWidth()) {
                 if (vf(com.fieldsurvey.core.ViewfinderPart.ZOOM)) zoomBar() else Spacer(Modifier.height(48.dp))
-                ViewfinderControl(settings, onChange = { f -> c.settings.update(f) }, modifier = Modifier.align(Alignment.BottomEnd).padding(end = 6.dp))
+                // landscape keeps it in the shutter column instead, where a long stack can't scroll it out of view
+                if (!landscape) ViewfinderControl(settings, onChange = { f -> c.settings.update(f) }, modifier = Modifier.align(Alignment.BottomEnd).padding(end = 6.dp))
             }
         }
         val toggles: @Composable (Boolean) -> Unit = { vertical ->
@@ -882,6 +883,7 @@ fun CameraScreen(
                 Column(Modifier.width(96.dp).fillMaxHeight().then(barBg).padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.SpaceBetween) {
                     settingsButton()
+                    ViewfinderControl(settings, onChange = { f -> c.settings.update(f) }, stacked = true)
                     shutterButton()
                     galleryButton()
                 }
