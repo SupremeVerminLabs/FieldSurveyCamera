@@ -100,6 +100,10 @@ data class AppSettings(
     val hudTracking: HudTracking = HudTracking.SMOOTH,
     /** Optional extra lines on the live HUD. None by default, to keep the HUD clear. */
     val liveHudItems: Set<LiveHudItem> = emptySet(),
+    /** Viewfinder groups the user has hidden from the live camera screen (saved photos are unaffected). */
+    val viewfinderHidden: Set<com.fieldsurvey.core.ViewfinderPart> = emptySet(),
+    /** Clear view: everything but zoom, warnings and messages is folded away until the user taps Show info. */
+    val viewfinderClear: Boolean = false,
     /** Set once the first-run "look in Settings" reminder has been shown. */
     val guideSeen: Boolean = false,
     val quickTags: List<String> = listOf("portal", "shaft", "adit", "tailings", "structure", "equipment", "trail", "check later"),
@@ -194,6 +198,8 @@ class SettingsStore(context: Context) {
             cameraDisplayItems = prefs.getString("camera_display_items", null)?.let { CameraDisplayItem.parse(it) } ?: d.cameraDisplayItems,
             hudTracking = HudTracking.parse(prefs.getString("hud_tracking", null)),
             liveHudItems = LiveHudItem.parse(prefs.getString("live_hud_items", null)),
+            viewfinderHidden = com.fieldsurvey.core.ViewfinderPart.parse(prefs.getString("vf_hidden", null)),
+            viewfinderClear = prefs.getBoolean("vf_clear", d.viewfinderClear),
             guideSeen = prefs.getBoolean("guide_seen", d.guideSeen),
             quickTags = prefs.getString("quick_tags", null)?.split('|')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: d.quickTags,
             knownTargetElevationM = if (prefs.contains("known_target_elev_m")) prefs.getFloat("known_target_elev_m", 0f).toDouble() else null,
@@ -222,7 +228,8 @@ class SettingsStore(context: Context) {
             putString("quick_tags", s.quickTags.joinToString("|"))
             putBoolean("ar_spots", s.arMarkers).remove("ar_markers").putString("range_limits", RangeLimitsJson.encode(s.rangeLimits)).putBoolean("night_mode", s.nightMode)
             putString("hud_colors", com.fieldsurvey.core.HudPalette.encode(s.hudColors)).putBoolean("show_active_lens", s.showActiveLens).putBoolean("camera_settings_display", s.cameraSettingsDisplay).putString("camera_display_items", CameraDisplayItem.encode(s.cameraDisplayItems))
-            putString("hud_density", s.hudDensity.name).putString("hud_tracking", s.hudTracking.name).putString("live_hud_items", LiveHudItem.encode(s.liveHudItems)).putBoolean("guide_seen", s.guideSeen)
+            putString("hud_density", s.hudDensity.name).putString("hud_tracking", s.hudTracking.name).putString("live_hud_items", LiveHudItem.encode(s.liveHudItems))
+                .putString("vf_hidden", com.fieldsurvey.core.ViewfinderPart.encode(s.viewfinderHidden)).putBoolean("vf_clear", s.viewfinderClear).putBoolean("guide_seen", s.guideSeen)
             putString("target_method", s.targetMethod.name).putFloat("camera_height_m", s.cameraHeightM.toFloat())
             if (s.knownTargetElevationM != null) putFloat("known_target_elev_m", s.knownTargetElevationM.toFloat()) else remove("known_target_elev_m")
         }.apply()

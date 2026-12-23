@@ -90,6 +90,7 @@ fun SettingsScreen(c: AppContainer, onBack: () -> Unit, onTest: () -> Unit = {},
 }
 
 @Composable
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 private fun SettingsTab(c: AppContainer, onTest: () -> Unit, onGuide: () -> Unit) {
     val ctx = LocalContext.current
     val s by c.settings.state.collectAsStateWithLifecycle()
@@ -263,6 +264,16 @@ private fun SettingsTab(c: AppContainer, onTest: () -> Unit, onGuide: () -> Unit
                     FilterChip(s.hudDensity == d, { c.settings.update { it.copy(hudDensity = d) } }, { Text(d.label) }, modifier = Modifier.testTag("density_${d.name}"))
                 }
             }
+        }
+        Section("Viewfinder: what shows over the picture", defaultOpen = false) {
+            Text("Untick a group to take it off the camera screen. Each value shows once: when the position strip is on, the text readouts leave out the coordinates and height, and the compass, GPS chip and clock do the same for theirs. The eye button beside the zoom folds everything away in one tap (Clear view); warnings and messages always stay. Display only: photos and their records are not affected.", fontSize = 12.sp)
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                com.fieldsurvey.core.ViewfinderPart.entries.forEach { p ->
+                    val on = s.viewfinderTicked(p)
+                    FilterChip(on, { c.settings.update { it.withViewfinderPart(p, !on) } }, { Text(p.label) }, modifier = Modifier.testTag("vfset_${p.name}"))
+                }
+            }
+            SwitchRow("Clear view (only zoom, status chips, warnings and messages)", s.viewfinderClear) { v -> c.settings.update { it.copy(viewfinderClear = v) } }
         }
         Section("HUD tracking and extra items", defaultOpen = false) {
             Text("HUD tracking: how the live preview graphics follow the phone. Saved photos always use the sensor sample from the moment of exposure, whatever you pick here.", fontSize = 12.sp)

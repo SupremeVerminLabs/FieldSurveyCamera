@@ -10,6 +10,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -49,7 +50,7 @@ class LooksScreenshotTest {
     @After fun tearDown() {
         seeded.forEach { container.storage.deleteCapture(it) }
         runBlocking { container.repository.refresh() }
-        container.settings.update { it.copy(project = "", hudDensity = HudDensity.STANDARD, nightMode = false) }
+        container.settings.update { it.copy(project = "", hudDensity = HudDensity.STANDARD, nightMode = false, viewfinderHidden = emptySet(), viewfinderClear = false) }
         ctx.getSharedPreferences("fsc_ui", 0).edit().clear().commit()
         ua.setRotation(UiAutomation.ROTATION_FREEZE_0)
     }
@@ -109,6 +110,30 @@ class LooksScreenshotTest {
     @Test fun cameraClassic() = cameraSet("Classic")
     @Test fun cameraCamping() = cameraSet("Camping")
     @Test fun cameraEngineering() = cameraSet("Engineering")
+
+    /** The decluttered viewfinder: one coordinate readout, folded readouts, the picker, some groups hidden, and Clear view. */
+    @Test fun viewfinderDeclutter() {
+        for (look in listOf("Classic", "Camping", "Engineering")) {
+            configure(look)
+            launch(null).use {
+                Thread.sleep(9000); shot("vf_${look}_after")
+                if (look == "Classic") {
+                    compose.onNodeWithTag("hud_readouts").performClick(); Thread.sleep(1200); shot("vf_Classic_folded")
+                    compose.onNodeWithTag("hud_readouts").performClick(); Thread.sleep(600)
+                }
+                if (look == "Engineering") {
+                    compose.onNodeWithTag("vf_choose").performClick(); Thread.sleep(1200); shot("vf_picker")
+                    compose.onNodeWithTag("vf_part_TITLE").performClick(); Thread.sleep(400)
+                    compose.onNodeWithTag("vf_part_TOOLS").performClick(); Thread.sleep(400)
+                    ua.executeShellCommand("input keyevent 4").close(); Thread.sleep(1200); shot("vf_some_hidden")
+                    compose.onNodeWithTag("vf_clear").performClick(); Thread.sleep(1500); shot("vf_clear_view")
+                    ua.setRotation(UiAutomation.ROTATION_FREEZE_90); Thread.sleep(5000); shot("vf_clear_view_landscape")
+                    ua.setRotation(UiAutomation.ROTATION_FREEZE_0); Thread.sleep(1500)
+                }
+            }
+            container.settings.update { it.copy(viewfinderHidden = emptySet(), viewfinderClear = false) }
+        }
+    }
 
     @Test fun densityAndNight() {
         for ((look, d, night, tag) in listOf(
