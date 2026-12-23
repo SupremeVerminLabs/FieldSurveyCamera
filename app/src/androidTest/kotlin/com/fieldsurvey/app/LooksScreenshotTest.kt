@@ -10,6 +10,8 @@ import android.graphics.Color
 import android.graphics.Paint
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -49,7 +51,7 @@ class LooksScreenshotTest {
     @After fun tearDown() {
         seeded.forEach { container.storage.deleteCapture(it) }
         runBlocking { container.repository.refresh() }
-        container.settings.update { it.copy(project = "", hudDensity = HudDensity.STANDARD, nightMode = false) }
+        container.settings.update { it.copy(project = "", hudDensity = HudDensity.STANDARD, nightMode = false, viewfinderHidden = emptySet(), viewfinderClear = false) }
         ctx.getSharedPreferences("fsc_ui", 0).edit().clear().commit()
         ua.setRotation(UiAutomation.ROTATION_FREEZE_0)
     }
@@ -109,6 +111,44 @@ class LooksScreenshotTest {
     @Test fun cameraClassic() = cameraSet("Classic")
     @Test fun cameraCamping() = cameraSet("Camping")
     @Test fun cameraEngineering() = cameraSet("Engineering")
+
+    /** The decluttered viewfinder: one coordinate readout, folded readouts, the picker, some groups hidden, and Clear view. */
+    /** The test clock drives Compose frames here: advance it so a tap is actually drawn before the screenshot is taken. */
+    private fun settle(ms: Long) {
+        runCatching { compose.mainClock.advanceTimeBy(ms) }
+        Thread.sleep(ms)
+    }
+
+    @Test fun viewfinderDeclutter() {
+        for (look in listOf("Classic", "Camping", "Engineering")) {
+            configure(look)
+            launch(null).use {
+                settle(9000); shot("vf_${look}_after")
+                if (look == "Classic") {
+                    // the readouts only fold when they hold more than one line, so wait for the GPS fix first
+                    val fix = runCatching { compose.waitUntil(20_000) { compose.onAllNodesWithText("Altitude", substring = true).fetchSemanticsNodes().isNotEmpty() } }.isSuccess
+                    if (fix) {
+                        compose.onNodeWithTag("hud_readouts").performClick(); settle(2000); shot("vf_Classic_folded")
+                        compose.onNodeWithTag("hud_readouts").performClick(); Thread.sleep(800)
+                    }
+                }
+                if (look == "Engineering") {
+                    compose.onNodeWithTag("vf_clear").performClick(); settle(2500); shot("vf_clear_view")
+                    ua.setRotation(UiAutomation.ROTATION_FREEZE_90); Thread.sleep(5000)
+                    compose.onNodeWithTag("vf_clear").assertExists(); settle(2000); shot("vf_clear_view_landscape")
+                    compose.onNodeWithTag("vf_clear").performClick(); settle(2500); shot("vf_landscape_info")
+                    ua.setRotation(UiAutomation.ROTATION_FREEZE_0); Thread.sleep(5000)
+                    compose.onNodeWithTag("vf_choose").performClick()
+                    compose.onNodeWithTag("vf_part_TITLE").assertExists(); settle(2000); shot("vf_picker")
+                    compose.onNodeWithTag("vf_part_TITLE").performClick(); settle(800)
+                    compose.onNodeWithTag("vf_part_TOOLS").performClick(); settle(800)
+                    // a tap outside the open menu only closes it
+                    compose.onNodeWithTag("vf_clear").performClick(); settle(2500); shot("vf_some_hidden")
+                }
+            }
+            container.settings.update { it.copy(viewfinderHidden = emptySet(), viewfinderClear = false) }
+        }
+    }
 
     @Test fun densityAndNight() {
         for ((look, d, night, tag) in listOf(
