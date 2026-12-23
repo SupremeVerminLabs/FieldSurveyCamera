@@ -113,28 +113,34 @@ class LooksScreenshotTest {
     @Test fun cameraEngineering() = cameraSet("Engineering")
 
     /** The decluttered viewfinder: one coordinate readout, folded readouts, the picker, some groups hidden, and Clear view. */
+    /** The test clock drives Compose frames here: advance it so a tap is actually drawn before the screenshot is taken. */
+    private fun settle(ms: Long) {
+        runCatching { compose.mainClock.advanceTimeBy(ms) }
+        Thread.sleep(ms)
+    }
+
     @Test fun viewfinderDeclutter() {
         for (look in listOf("Classic", "Camping", "Engineering")) {
             configure(look)
             launch(null).use {
-                Thread.sleep(9000); shot("vf_${look}_after")
+                settle(9000); shot("vf_${look}_after")
                 if (look == "Classic") {
                     // the readouts only fold when they hold more than one line, so wait for the GPS fix first
                     val fix = runCatching { compose.waitUntil(20_000) { compose.onAllNodesWithText("Altitude", substring = true).fetchSemanticsNodes().isNotEmpty() } }.isSuccess
                     if (fix) {
-                        compose.onNodeWithTag("hud_readouts").performClick(); Thread.sleep(2000); shot("vf_Classic_folded")
+                        compose.onNodeWithTag("hud_readouts").performClick(); settle(2000); shot("vf_Classic_folded")
                         compose.onNodeWithTag("hud_readouts").performClick(); Thread.sleep(800)
                     }
                 }
                 if (look == "Engineering") {
-                    compose.onNodeWithTag("vf_choose").performClick(); Thread.sleep(2500); shot("vf_picker")
+                    compose.onNodeWithTag("vf_choose").performClick(); settle(2500); shot("vf_picker")
                     compose.onNodeWithTag("vf_part_TITLE").performClick(); Thread.sleep(1200)
                     compose.onNodeWithTag("vf_part_TOOLS").performClick(); Thread.sleep(1200)
                     // a tap outside the open menu only closes it
-                    compose.onNodeWithTag("vf_clear").performClick(); Thread.sleep(2000); shot("vf_some_hidden")
-                    compose.onNodeWithTag("vf_clear").performClick(); Thread.sleep(2500); shot("vf_clear_view")
-                    ua.setRotation(UiAutomation.ROTATION_FREEZE_90); Thread.sleep(5000); shot("vf_clear_view_landscape")
-                    compose.onNodeWithTag("vf_clear").performClick(); Thread.sleep(2500); shot("vf_landscape_info")
+                    compose.onNodeWithTag("vf_clear").performClick(); settle(2000); shot("vf_some_hidden")
+                    compose.onNodeWithTag("vf_clear").performClick(); settle(2500); shot("vf_clear_view")
+                    ua.setRotation(UiAutomation.ROTATION_FREEZE_90); settle(5000); shot("vf_clear_view_landscape")
+                    compose.onNodeWithTag("vf_clear").performClick(); settle(2500); shot("vf_landscape_info")
                     ua.setRotation(UiAutomation.ROTATION_FREEZE_0); Thread.sleep(1500)
                 }
             }
