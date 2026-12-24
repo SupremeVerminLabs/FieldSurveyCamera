@@ -6,9 +6,26 @@ name: Build APK
 # Without them the APK is signed with the runner's throw-away debug key (installable, but NOT update-compatible).
 on:
   workflow_dispatch:
+    inputs:
+      design_review:
+        description: "Upload emulator screenshots as an artifact (for design review)"
+        type: boolean
+        default: false
   push:
     branches: [main]
+    paths-ignore: ["**.md", "docs/**", "LICENSE"]   # docs-only changes don't rebuild
   pull_request:          # tests + APK for review; never publishes (the publish step is main-only)
+    paths-ignore: ["**.md", "docs/**", "LICENSE"]
+
+# A newer run on the same branch/PR cancels the older one. Main runs get their own group each, so they are never cancelled here
+# (the build job's own 'publish-latest' group below still orders publications exactly as before).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+# Artifacts: kept 1 day. Main's APK lives on the 'latest' release, so it is uploaded as an artifact only on PR/branch runs.
+# Test reports upload only when something failed; screenshots when something failed or a manual run ticks design_review.
+# continue-on-error on uploads: a full artifact quota must never fail a build.
 
 jobs:
   build:
@@ -99,17 +116,22 @@ jobs:
           gh release view latest --json assets --jq '.assets[].name' | grep -E '^FieldSurveyCamera-build-[0-9]+\.apk$' | sort -t- -k3 -n | head -n -3 | while read -r old; do gh release delete-asset latest "$old" -y; done || true
 
       - uses: actions/upload-artifact@v4
+        if: github.ref != 'refs/heads/main'   # main's APK is on the 'latest' release already
+        continue-on-error: true
         with:
           name: FieldSurveyCamera-apk
           path: dist/*.apk
           if-no-files-found: error
+          retention-days: 1
 
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: failure()
+        continue-on-error: true
         with:
           name: core-test-reports
           path: core/build/reports/tests/test
           if-no-files-found: ignore
+          retention-days: 1
 
   # Instrumented tests on an x86_64 emulator (API 34). Separate job: an emulator hiccup must never block the APK build.
   # Evidence scope: Android's own EXIF/Bitmap/ImageDecoder behaviour, file storage, overlay rendering, app start-up.
@@ -167,15 +189,19 @@ jobs:
           PY
 
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: failure() || inputs.design_review
+        continue-on-error: true
         with:
           name: screenshots
           path: shots
           if-no-files-found: ignore
+          retention-days: 1
 
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: failure()
+        continue-on-error: true
         with:
           name: androidTest-reports
           path: app/build/reports/androidTests
           if-no-files-found: ignore
+          retention-days: 1
